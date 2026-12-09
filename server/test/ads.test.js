@@ -255,3 +255,77 @@ test('POST /api/ads/event: KVなしでも200(アプリを失敗させない)', a
     assert.equal(res.statusCode, 200);
   });
 });
+
+// ---- platform=android(Android版向け: config-android キー) ----
+
+async function getAds(routes, query) {
+  const res = createMockRes();
+  await routes.match('GET', '/api/ads').handler({ query, headers: {} }, res);
+  return res;
+}
+
+test('GET /api/ads?platform=android は config-android を返す', async () => {
+  const android = { version: 3, slots: { banner: { adUnitId: 'android-unit' } }, affiliates: {} };
+  const ios = { version: 9, slots: { banner: { adUnitId: 'ios-unit' } }, affiliates: {} };
+  const kv = createMockKv({ 'config-android': JSON.stringify(android), config: JSON.stringify(ios) });
+  await withAdsKv(kv, async () => {
+    const res = await getAds(freshRoutes(), { platform: 'android' });
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(res.body, android);
+    assert.deepEqual(kv.getCalls, ['config-android']);
+  });
+});
+
+test('config-android が無いとき、空の設定を返し config を読まない', async () => {
+  const kv = createMockKv({ config: JSON.stringify({ version: 9, slots: { a: 1 }, affiliates: {} }) });
+  await withAdsKv(kv, async () => {
+    const res = await getAds(freshRoutes(), { platform: 'android' });
+    assert.deepEqual(res.body, { version: 0, slots: {}, affiliates: {} });
+    assert.deepEqual(kv.getCalls, ['config-android']);
+  });
+});
+
+test('config-android のJSONが壊れているときも空の設定を返す', async () => {
+  const kv = createMockKv({ 'config-android': '{bad', config: JSON.stringify({ version: 9 }) });
+  await withAdsKv(kv, async () => {
+    const res = await getAds(freshRoutes(), { platform: 'android' });
+    assert.deepEqual(res.body, { version: 0, slots: {}, affiliates: {} });
+    assert.deepEqual(kv.getCalls, ['config-android']);
+  });
+});
+
+test('platform 無しは今までどおり config を返す', async () => {
+  const ios = { version: 9, slots: {}, affiliates: {} };
+  const kv = createMockKv({ config: JSON.stringify(ios), 'config-android': JSON.stringify({ version: 3 }) });
+  await withAdsKv(kv, async () => {
+    const res = await getAds(freshRoutes(), {});
+    assert.deepEqual(res.body, ios);
+    assert.deepEqual(kv.getCalls, ['config']);
+  });
+});
+
+test('platform が android 以外の値でも config を返す', async () => {
+  const ios = { version: 9, slots: {}, affiliates: {} };
+  for (const platform of ['ios', 'ANDROID', '', 'android,ios']) {
+    const kv = createMockKv({ config: JSON.stringify(ios), 'config-android': JSON.stringify({ version: 3 }) });
+    await withAdsKv(kv, async () => {
+      const res = await getAds(freshRoutes(), { platform });
+      assert.deepEqual(res.body, ios, `platform=${platform}`);
+      assert.deepEqual(kv.getCalls, ['config']);
+    });
+  }
+});
+
+test('iOS と Android の設定は別々にキャッシュされ、交互に呼んでも KV を各1回しか読まない', async () => {
+  const ios = { version: 9, slots: {}, affiliates: {} };
+  const android = { version: 3, slots: {}, affiliates: {} };
+  const kv = createMockKv({ config: JSON.stringify(ios), 'config-android': JSON.stringify(android) });
+  await withAdsKv(kv, async () => {
+    const routes = freshRoutes();
+    for (let i = 0; i < 3; i++) {
+      assert.deepEqual((await getAds(routes, {})).body, ios);
+      assert.deepEqual((await getAds(routes, { platform: 'android' })).body, android);
+    }
+    assert.deepEqual([...kv.getCalls].sort(), ['config', 'config-android']);
+  });
+});

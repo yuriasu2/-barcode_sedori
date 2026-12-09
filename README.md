@@ -362,6 +362,8 @@ npx wrangler kv key get "config" --binding ADS_CONFIG --remote --text   # 現在
 npx wrangler kv key put "config" --binding ADS_CONFIG --remote --path <編集したファイル>
 ```
 
+Android 版向けの設定は別キー `config-android`(形式は `config` と同じ)で、アプリは `GET /api/ads?platform=android` で取得します。`config-android` が無い・JSON が壊れているときは空の設定(`{"version":0,"slots":{},"affiliates":{}}`)を返し、iOS 用の `config` へはフォールバックしません(iOS の広告ユニット ID を Android に配らないため)。`platform` が無い、または `android` 以外なら従来どおり `config` を返します。iOS 用と Android 用は別々に60秒キャッシュします。`config-android` キーは KV にまだ作成していません。
+
 本番の広告ユニットを自分でタップしないでください(無効トラフィックとして AdMob アカウント停止のリスクがあります)。`https://sellira.jp/app-ads.txt` は LP リポジトリ側で配信しています。
 
 ### 無料枠の調整とリセット
@@ -417,6 +419,7 @@ LP(sellira.jp、プライバシーポリシー、お知らせページ、お問�
 
 新しいものを上に追記します(日付、1〜2行)。
 
+- 2026-12-09 広告設定をプラットフォーム別に取得できるようにした(`GET /api/ads?platform=android` は KV の `config-android` を返し、無ければ空設定で `config` へは落とさない。`platform` 無しの iOS は不変)。**未デプロイ**で、KV の `config-android` キーも未作成。
 - 2026-12-09 Android 版に向けたサーバー側の下地として Google Play の購入検証ルート(`POST /api/billing/google/verify`、`/api/billing/session` の `platform: android`)を追加。**未デプロイ**で、本物の Google Play API では未検証(ライセンステスターでの実購入確認が必要)。Apple 向けの挙動は変更なし。
 - 2026-11-23 Keepaトークン残量が60を下回るとSlack(#keepaトークン通知)へ通知(1時間に1回まで)。Webhook URLはsecret `SLACK_WEBHOOK_URL`。
 

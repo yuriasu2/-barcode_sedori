@@ -47,7 +47,7 @@ const searchCache = new SharedCache({
 const graphCache = new LruCache({ ttlMs: 60 * 60 * 1000, maxSize: 200 });
 // グラフ生データ: 共有L2あり(Keepa共有トークンを最も節約できる経路)。
 const graphDataCache = new SharedCache({ name: 'graphdata', ttlMs: GRAPH_CACHE_TTL_MS, maxSize: 200 });
-const adsConfigCache = new LruCache({ ttlMs: 60 * 1000, maxSize: 1 }); // 広告配信設定: 60秒キャッシュ(KV読み取り抑制)
+const adsConfigCache = new LruCache({ ttlMs: 60 * 1000, maxSize: 2 }); // 広告配信設定(iOS用・Android用の2枠): 60秒キャッシュ(KV読み取り抑制)
 const noticeCache = new LruCache({ ttlMs: 60 * 1000, maxSize: 1 }); // 障害告知: 60秒キャッシュ(KV読み取り抑制。KV書き換え後、最大60秒は古い告知が配信され得る=ads設定と同じ挙動)
 
 /**
@@ -1756,6 +1756,9 @@ router.get('/api/keepa-test', async (req, res) => {
 
 const ADS_CONFIG_KV_KEY = 'config';
 const ADS_CONFIG_CACHE_KEY = 'ads_config';
+// Android用は別キー。無いときも iOS用 config へはフォールバックしない(iOSの広告ユニットIDを配らないため)。
+const ADS_CONFIG_KV_KEY_ANDROID = 'config-android';
+const ADS_CONFIG_CACHE_KEY_ANDROID = 'ads_config_android';
 // KV未設定・キー無し・JSON破損時の安全側デフォルト(=全スロット非表示・アフィリエイトなし)。
 const ADS_DEFAULT_CONFIG = { version: 0, slots: {}, affiliates: {} };
 
@@ -1778,19 +1781,22 @@ function getAdsKv() {
  * 持つものではないため、広告ユニットIDと同じくサーバー側で一元管理する
  * (アプリ本体に埋め込むとID変更のたびにアプリ更新・審査が必要になるため)。
  */
-async function loadAdsConfig() {
-  const cached = adsConfigCache.get(ADS_CONFIG_CACHE_KEY);
+async function loadAdsConfig(platform) {
+  const isAndroid = platform === 'android';
+  const kvKey = isAndroid ? ADS_CONFIG_KV_KEY_ANDROID : ADS_CONFIG_KV_KEY;
+  const cacheKey = isAndroid ? ADS_CONFIG_CACHE_KEY_ANDROID : ADS_CONFIG_CACHE_KEY;
+  const cached = adsConfigCache.get(cacheKey);
   if (cached) return cached;
 
   const kv = getAdsKv();
   if (!kv) {
-    adsConfigCache.set(ADS_CONFIG_CACHE_KEY, ADS_DEFAULT_CONFIG);
+    adsConfigCache.set(cacheKey, ADS_DEFAULT_CONFIG);
     return ADS_DEFAULT_CONFIG;
   }
 
   let config = ADS_DEFAULT_CONFIG;
   try {
-    const raw = await kv.get(ADS_CONFIG_KV_KEY);
+    const raw = await kv.get(kvKey);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object') {
@@ -1807,13 +1813,14 @@ async function loadAdsConfig() {
     config = ADS_DEFAULT_CONFIG;
   }
 
-  adsConfigCache.set(ADS_CONFIG_CACHE_KEY, config);
+  adsConfigCache.set(cacheKey, config);
   return config;
 }
 
 // GET /api/ads — 広告配信設定。認証不要(秘匿情報を含まない)。
 router.get('/api/ads', async (req, res) => {
-  const config = await loadAdsConfig();
+  const platform = req.query && req.query.platform === 'android' ? 'android' : undefined;
+  const config = await loadAdsConfig(platform);
   res.json(config);
 });
 
