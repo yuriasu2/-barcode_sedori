@@ -38,6 +38,7 @@ class BillingStore {
     if (input.provider === 'google' && input.purchaseToken && record.purchaseToken !== input.purchaseToken) {
       record.purchaseToken = input.purchaseToken; // persist before querying so a failed lookup can be retried by refresh
       await this.storage.put('subscription', record);
+      await this.storage.setAlarm(Math.max(now + 1, (record.state ? Math.max(record.state.expiresDate, record.state.validUntil) : now) + 90 * DAY));
     }
     const stale = now - record.checkedAt >= (input.force ? 5000 : 15 * MINUTE);
     if (!record.state || stale || record.dirty) {

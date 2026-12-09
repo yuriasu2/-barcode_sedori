@@ -4,8 +4,8 @@ const assert = require('node:assert/strict');
 const { BillingStore } = require('../src/billing/durable');
 const now = 1800000000000, MIN = 60000, DAY = 86400000;
 function storage() {
-  const data = new Map();
-  return { get: async k => structuredClone(data.get(k)), put: async (k, v) => { data.set(k, structuredClone(v)); }, setAlarm: async () => {} };
+  const data = new Map(), alarms = [];
+  return { alarms, get: async k => structuredClone(data.get(k)), put: async (k, v) => { data.set(k, structuredClone(v)); }, setAlarm: async t => { alarms.push(t); } };
 }
 const snap = (at, extra = {}) => ({ environment: 'Production', originalTransactionId: 'h', productId: 'p', expiresDate: now + 30 * DAY, validUntil: now + 30 * DAY, revocationDate: 0, signedDate: at, observedAt: at, provider: 'google', ...extra });
 const unreachable = async () => { throw new Error('apple must not be called'); };
@@ -50,4 +50,18 @@ test('Apple: provider 無しの入力は fetchLatest だけを呼び、fetchGoog
   const store = new BillingStore(storage(), {}, async (env, id) => { apple++; assert.equal(id, '1'); return snap(now, { provider: undefined }); }, () => now, async () => { throw new Error('google must not be called'); });
   await store.run({ environment: 'Production', originalTransactionId: '1', force: true });
   assert.equal(apple, 1);
+});
+test('Google: 照会が永続的に失敗しても保存レコードには90日のアラームが付く', async () => {
+  const db = storage();
+  const store = new BillingStore(db, {}, unreachable, () => now, async () => { throw new Error('invalid_purchase'); });
+  await assert.rejects(store.run({ provider: 'google', purchaseToken: 'bad', force: true }), /invalid_purchase/);
+  assert.ok((await db.get('subscription')).purchaseToken);
+  assert.equal(db.alarms.at(-1), now + 90 * DAY);
+});
+test('Google: 検証成功後のアラームは max(expiresDate, validUntil) + 90日', async () => {
+  const db = storage();
+  const store = new BillingStore(db, {}, unreachable, () => now, async () => snap(now));
+  await store.run({ provider: 'google', purchaseToken: 'tok', force: true });
+  assert.equal(db.alarms[0], now + 90 * DAY);
+  assert.equal(db.alarms.at(-1), now + 30 * DAY + 90 * DAY);
 });
