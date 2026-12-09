@@ -1,4 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">セラーレンズ</string>
+
+    <string name="tab_search">検索</string>
+    <string name="tab_products">履歴</string>
+    <string name="tab_purchase">仕入れ</string>
+    <string name="tab_settings">設定</string>
+
+    <string name="settings_title">設定</string>
+    <string name="settings_section_server">サーバー設定</string>
+    <string name="settings_server_url_label">サーバーURL</string>
+    <string name="settings_connection_test">接続テスト</string>
+    <string name="settings_server_footnote">通常は変更不要です(既定: %1$s)。開発時にローカルサーバーへ向ける場合のみ変更してください。</string>
+    <string name="settings_section_app_info">アプリ情報</string>
+    <string name="settings_version">バージョン</string>
 </resources>

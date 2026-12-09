@@ -2,7 +2,9 @@
 
 Amazonせどり向けの仕入れリサーチiPhoneアプリです。店頭で商品のバーコード(ISBN/JAN)をかざすと、Amazonでの価格一覧・価格とランキングの推移グラフ・見込み利益をその場で確認でき、そのまま仕入れリストへ追加して Amazon へ出品するところまで行えます。
 
-このリポジトリには、iOSアプリ本体、バックエンドAPI(Cloudflare Workers)、App Store Connect 用の補助ツール、デザイン素材、設計・運用ドキュメントが入っています。
+Android 版は開発中で、現時点では土台(4タブの枠・設定の保存・API クライアント・サーバー疎通確認)だけで未公開です。
+
+このリポジトリには、iOSアプリ本体、Android アプリ(開発中)、バックエンドAPI(Cloudflare Workers)、App Store Connect 用の補助ツール、デザイン素材、設計・運用ドキュメントが入っています。
 
 > 状態は 2026-10-23 時点です。コードとドキュメントが食い違う場合はコードを正としています。
 
@@ -157,6 +159,11 @@ Amazonせどり向けの仕入れリサーチiPhoneアプリです。店頭で�
 │   │   ├── BarcodeSedori.storekit ローカル StoreKit 構成(通常の実行では None を使用)
 │   │   └── BarcodeSedori.xcodeproj  xcodegen で生成(git 管理外)
 │   └── tests/                     swiftc 単体で実行する Swift テスト
+├── android/                       Android アプリ(Kotlin + Jetpack Compose。開発中・未公開)
+│   ├── app/src/main/              アプリ本体(`api/` 通信、`store/` 設定と端末識別子、`ui/` 画面とテーマ)
+│   ├── app/src/test/              JVM 単体テスト(JUnit 4、MockWebServer)
+│   ├── app/src/androidTest/       端末・エミュレータで動かすテスト(Keystore)
+│   └── scripts/env.sh             ビルド用の環境変数(`source scripts/env.sh`)
 ├── server/                        Cloudflare Workers の API
 │   ├── src/                       routes.js、keepa/、spapi/、billing/、各 Durable Object、oauth.js ほか
 │   ├── test/                      node:test のテスト(`worker/` は workerd での Apple 署名検証の互換性試験)
@@ -201,6 +208,24 @@ xcodebuild -project ios/BarcodeSedori/BarcodeSedori.xcodeproj \
 
 - 接続先は Release では `https://api.sellira.jp` に固定です。DEBUG ビルドだけ、設定タブの「サーバー設定」で別 URL(ステージング Worker など)へ切り替えられます。DEBUG には Pro 強制トグルや無料枠リセットなどの開発者向け機能もありますが、`#if DEBUG` で囲んであり Release には含まれません。
 - 依存パッケージ(Swift Package Manager): `GoogleMobileAds`(11 系に固定)、`PostHog`(3 系)。
+
+### Android アプリ
+
+必要なもの(この Mac には次を導入済み): Homebrew の `openjdk@17`、`gradle`、cask `android-commandlinetools`。Android SDK は `sdkmanager` で次を入れています: `platform-tools`、`platforms;android-36`、`platforms;android-37.1`、`build-tools;36.1.0`、`emulator`、システムイメージ `system-images;android-36;google_apis;arm64-v8a`。エミュレータ(AVD)の名前は `sellerlens_api36` です。
+
+```bash
+cd android
+source scripts/env.sh                  # JAVA_HOME / ANDROID_HOME / PATH を設定(各コマンドの前に必要)
+./gradlew assembleDebug                # デバッグ版 APK
+./gradlew assembleRelease              # リリース版(R8 で縮小。署名なし)
+emulator -avd sellerlens_api36 &       # エミュレータを起動
+./gradlew installDebug                 # 起動中のエミュレータへインストール
+adb shell am start -n jp.sellira.sellerlens/.MainActivity --ei debugTab 3   # 設定タブで起動(デバッグ版のみ有効)
+```
+
+- アプリ ID は `jp.sellira.sellerlens`(iOS と同じ)、minSdk 26、縦向きのみ。依存のバージョンは `android/gradle/libs.versions.toml` の1か所で管理します。
+- 接続先は Release では `https://api.sellira.jp` に固定です。デバッグ版だけ、設定タブの「サーバー設定」で別 URL へ切り替えて「接続テスト」(`GET /health`)を試せます。
+- `android/local.properties`、`*.jks`、`*.keystore` は git 管理外です。署名鍵や SDK のパスをコミットしないでください。
 
 ### サーバー
 
@@ -255,6 +280,15 @@ cd server && npm test        # node --test test/*.test.js。520件(2026-12-09 �
 cd server
 npx wrangler dev --config test/worker/wrangler.json --local --port 8793
 curl http://127.0.0.1:8793
+```
+
+### Android
+
+```bash
+cd android && source scripts/env.sh
+./gradlew testDebugUnitTest          # JVM 単体テスト(JUnit 4、MockWebServer、kotlinx-coroutines-test)
+./gradlew lintDebug                  # 静的検査
+./gradlew connectedDebugAndroidTest  # Keystore の暗号化テスト。エミュレータ(または実機)が起動している必要がある
 ```
 
 ### iOS
@@ -420,6 +454,7 @@ LP(sellira.jp、プライバシーポリシー、お知らせページ、お問�
 
 新しいものを上に追記します(日付、1〜2行)。
 
+- 2026-12-09 Android 版の土台(段階0)を `android/` に追加: 検索・履歴・仕入れ・設定の4タブの枠、Material 3 のテーマ(ダーク対応)、設定の保存、API クライアント、デバッグ版の接続テスト。画面の中身はまだ無く、アプリは未公開。
 - 2026-12-09 全体レビューの指摘対応: Google 購入検証だけに専用の回数制限(ネットワーク /64 単位10回/分、全体300回/分・50,000回/日)、Google 認証失敗(400/401)を `billing_not_configured` にして診断ログへ出す、運用手順書の撤退手順などを訂正。**未デプロイ**。Apple 向けは不変。
 - 2026-12-09 Amazon 連携の戻りを Android 向けに暗号化(`/oauth/login?platform=android&pk=…` でアプリの公開鍵を state に署名付きで埋め込み、コールバックは ECDH+HKDF+AES-GCM の `v=2` リンクで返す)。**未デプロイ**。iOS 向け(3要素 state・平文リンク)は不変。
 - 2026-12-09 広告設定をプラットフォーム別に取得できるようにした(`GET /api/ads?platform=android` は KV の `config-android` を返し、無ければ空設定で `config` へは落とさない。`platform` 無しの iOS は不変)。**未デプロイ**で、KV の `config-android` キーも未作成。
