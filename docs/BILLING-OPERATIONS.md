@@ -72,6 +72,18 @@ TestFlight/審査のSandboxも署名検証し、検証済みのSandbox購読はP
 - 認証401時の自動再送はGETだけ1回。Amazonへの出品POSTは自動再送しない。
 - ロールバック時は購読DOを削除しない。旧サーバーコードへ戻すと自己申告Proの脆弱性が再開するため、通常の障害フォールバックとしては行わない。
 
+## Google Play(Android版・2026-12-09追加、未デプロイ)
+
+状態: サーバーのコードとテストのみ追加済み。デプロイ、Secrets登録、本物のGoogle Play APIでの検証はいずれも未実施。`subscriptionState` のうち `ACTIVE` 以外(`IN_GRACE_PERIOD`、`CANCELED` など)の列挙名は公式リファレンスで完全には確認できていない。公開前にライセンステスターで実購入し、Proが付与されることを確認すること。
+
+- API: `POST /api/billing/session`(本文 `{"platform":"android"}`)、`POST /api/billing/google/verify`(`X-Billing-Session`、JSON `purchaseToken`)。更新は共通の `POST /api/billing/refresh`。購読DOのキーは `subscription:google:<purchaseTokenのSHA-256>`。purchaseToken(1〜2,000文字)はDOに保存し、更新時の再照会に使う。
+- 必要なSecrets(名前のみ。値はGit・チャット・ログへ載せない): `GOOGLE_PLAY_SERVICE_ACCOUNT_EMAIL`(サービスアカウントのメール)、`GOOGLE_PLAY_SERVICE_ACCOUNT_KEY`(そのJSON鍵の秘密鍵)。`wrangler secret put NAME` の標準入力で登録する。どちらかが未設定だと `platform: android` のセッション作成は503(Appleの鍵の有無は見ない)。
+- サービスアカウントの権限: Play Consoleの「ユーザーと権限」へサービスアカウントを招待し、対象アプリ(`jp.sellira.sellerlens`)の購読の閲覧と承認(acknowledge)に必要な権限(財務データ/注文と購読の管理など)を付与する。権限の反映には時間がかかることがある。Google Cloud側ではAndroid Publisher APIを有効にする。購入は未承認だと3日で返金されるため、サーバーが有効な購読を初回照会時に承認する。
+- 鍵の更新: Google Cloudで新しいJSON鍵を作成して `GOOGLE_PLAY_SERVICE_ACCOUNT_KEY` を登録し直し、購入検証が通ることを確認してから旧鍵を削除する。鍵が漏れた場合は即時に旧鍵を削除する。
+- 撤退手順: 2つのSecretsを削除すれば `platform: android` のセッション作成は503になり、Android側の購入検証は止まる(Apple向けは影響なし)。購読DOの `subscription:google:*` は90日の保持期限で消える。Play Consoleでサービスアカウントの権限も外す。
+- 障害時: Googleへ照会できない場合は、検証済みの状態を最終照会から最大24時間まで暫定で返す(Appleと同じ)。未検証の購入は503 `billing_unavailable`。
+- sidと購入の `obfuscatedExternalAccountId` の一致は要求しない(再インストール後の復元でsidが変わるため。Appleと同じ扱い)。
+
 ## プライバシー説明の更新
 
 本番反映時はプライバシーポリシーの「端末識別子は無料枠管理にのみ使用」という説明と区別して、購入検証用の匿名セッションおよび購読状態のサーバー保存を追記する。記載案:

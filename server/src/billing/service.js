@@ -3,6 +3,7 @@ const { randomUUID, createHash } = require('node:crypto');
 const tokens = require('./tokens');
 const apple = require('./apple');
 const { evaluate } = require('./state');
+const google = require('./google');
 const { report } = require('./diagnostics');
 const DAY = 86400000;
 const verifiedRequests = new WeakMap();
@@ -54,21 +55,37 @@ function register(router) {
       return res.json(await handler(req));
     } catch (e) { return sendError(res, e); }
   });
-  route('/api/billing/session', async () => {
-    if (!process.env.APPLE_IAP_PRIVATE_KEY || !process.env.APPLE_IAP_KEY_ID || !process.env.APPLE_IAP_ISSUER_ID) throw new Error('billing_not_configured');
+  route('/api/billing/session', async req => {
+    const configured = req.body?.platform === 'android'
+      ? process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_EMAIL && process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_KEY
+      : process.env.APPLE_IAP_PRIVATE_KEY && process.env.APPLE_IAP_KEY_ID && process.env.APPLE_IAP_ISSUER_ID;
+    if (!configured) throw new Error('billing_not_configured');
     const sid = randomUUID();
     return { session: tokens.issue('session', { sid }, Date.now() + 365 * DAY), appAccountToken: sid };
   });
-  async function entitlement(s, environment, originalTransactionId, force) {
-    const result = await call(`subscription:${environment}:${originalTransactionId}`, { environment, originalTransactionId, force });
+  function grant(result, common) {
     const now = Date.now();
     const expiresAt = Math.floor(Math.min(now + 15 * 60000, result.state.validUntil) / 1000) * 1000;
     const pro = expiresAt > now;
-    const common = { sid: s.sid, environment, originalTransactionId };
     return { pro, pending: false, provisional: result.provisional, expiresAt: pro ? expiresAt : 0,
       accessToken: pro ? tokens.issue('access', common, expiresAt) : null,
       refreshToken: tokens.issue('refresh', common, now + 90 * DAY) };
   }
+  async function entitlement(s, environment, originalTransactionId, force) {
+    const result = await call(`subscription:${environment}:${originalTransactionId}`, { environment, originalTransactionId, force });
+    return grant(result, { sid: s.sid, environment, originalTransactionId });
+  }
+  async function googleEntitlement(s, hash, input) {
+    const result = await call(`subscription:google:${hash}`, { provider: 'google', ...input });
+    return grant(result, { sid: s.sid, provider: 'google', environment: result.state.environment, originalTransactionId: hash });
+  }
+  route('/api/billing/google/verify', async req => {
+    const s = session(req.headers);
+    await limit(`session:${s.sid}`, 10);
+    const purchaseToken = req.body?.purchaseToken;
+    if (typeof purchaseToken !== 'string' || purchaseToken.length < 1 || purchaseToken.length > 2000) throw new Error('invalid_purchase');
+    return googleEntitlement(s, google.tokenHash(purchaseToken), { purchaseToken, force: true });
+  });
   route('/api/billing/verify', async req => {
     const s = session(req.headers);
     await limit(`session:${s.sid}`, 10);
@@ -81,6 +98,7 @@ function register(router) {
     await limit(`session:${s.sid}`, 10);
     const r = tokens.verify(req.body?.refreshToken, 'refresh');
     if (r.sid !== s.sid) throw new Error('billing_unauthorized');
+    if (r.provider === 'google') return googleEntitlement(s, r.originalTransactionId, { force: false });
     return entitlement(s, r.environment, r.originalTransactionId, false);
   });
   route('/api/apple/notifications', async req => {

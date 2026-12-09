@@ -31,6 +31,10 @@
         <mxCell id="b-e4" value="購読照会 / 署名付き通知&#xa;OCSP失効確認: 標準fetchアダプター" edge="1" parent="1" source="b-worker" target="b-apple" style="endArrow=classic;startArrow=classic;"><mxGeometry relative="1" as="geometry"/></mxCell>
         <mxCell id="b-e5" value="検証済みPro" edge="1" parent="1" source="b-worker" target="b-api" style="endArrow=classic;edgeStyle=orthogonalEdgeStyle;"><mxGeometry relative="1" as="geometry"/></mxCell>
         <mxCell id="b-staging" value="検証Worker（2026-09-10公開）&#xa;barcode-sedori-api-staging&#xa;.saastids2025.workers.dev&#xa;4つのDOは本番と独立 / 課金Secrets登録済" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;" vertex="1" parent="1"><mxGeometry x="40" y="420" width="320" height="100" as="geometry"/></mxCell>
+        <mxCell id="b-android" value="Android（未デプロイ・計画）&#xa;Google Play Billing&#xa;purchaseToken" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;dashed=1;" vertex="1" parent="1"><mxGeometry x="40" y="212" width="240" height="78" as="geometry"/></mxCell>
+        <mxCell id="b-google" value="Google Play Developer API（未デプロイ・計画）&#xa;purchases.subscriptionsv2 / acknowledge&#xa;サービスアカウント認証" style="rounded=1;whiteSpace=wrap;html=1;dashed=1;" vertex="1" parent="1"><mxGeometry x="830" y="228" width="260" height="84" as="geometry"/></mxCell>
+        <mxCell id="b-e6" value="/api/billing/google/verify&#xa;purchaseToken / HTTPS" edge="1" parent="1" source="b-android" target="b-worker" style="endArrow=classic;startArrow=classic;dashed=1;"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="b-e7" value="購読照会・承認" edge="1" parent="1" source="b-worker" target="b-google" style="endArrow=classic;startArrow=classic;dashed=1;"><mxGeometry relative="1" as="geometry"/></mxCell>
         <mxCell id="b-note" value="本番: health/session 200、購入検証コード反映済。検証環境: Sandbox購入・Pro反映確認済。&#xa;Apple API鍵とAPI資格署名鍵は別のWorker Secrets。生JWSはサーバーへ永続保存しない。&#xa;本番通知後の既発行資格は最長15分残る。Sandboxの検証済みProはProductionと同じ無制限利用資格。" style="text;whiteSpace=wrap;html=1;" vertex="1" parent="1"><mxGeometry x="40" y="550" width="1050" height="100" as="geometry"/></mxCell>
       </root>
     </mxGraphModel>
