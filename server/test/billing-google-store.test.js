@@ -36,14 +36,14 @@ test('Google: 障害中は24時間以内の検証済み状態を暫定で返し�
   const fresh = new BillingStore(storage(), {}, unreachable, () => now, async () => { throw new Error('google_unavailable'); });
   await assert.rejects(fresh.run({ provider: 'google', purchaseToken: 'x', force: true }), /google_unavailable/);
 });
-test('Google: 照会が失敗しても purchaseToken は保存されている', async () => {
-  const db = storage(); let fail = true, seen;
-  const store = new BillingStore(db, {}, unreachable, () => now, async (input) => { seen = input; if (fail) throw new Error('invalid_purchase'); return snap(now); });
-  await assert.rejects(store.run({ provider: 'google', purchaseToken: 'tok', force: true }), /invalid_purchase/);
-  assert.equal((await db.get('subscription')).purchaseToken, 'tok');
-  fail = false;
-  await store.run({ provider: 'google', force: false });
-  assert.deepEqual(seen, { purchaseToken: 'tok' });
+test('Google: 初回の照会が失敗したら何も保存せず、アラームも付けない', async () => {
+  for (const code of ['invalid_purchase', 'google_unavailable', 'purchase_not_found']) {
+    const db = storage();
+    const store = new BillingStore(db, {}, unreachable, () => now, async () => { throw new Error(code); });
+    await assert.rejects(store.run({ provider: 'google', purchaseToken: 'bad', force: true }), new RegExp(code));
+    assert.equal(await db.get('subscription'), undefined);
+    assert.deepEqual(db.alarms, []);
+  }
 });
 test('Apple: provider 無しの入力は fetchLatest だけを呼び、fetchGoogle を呼ばない', async () => {
   let apple = 0;
@@ -51,17 +51,10 @@ test('Apple: provider 無しの入力は fetchLatest だけを呼び、fetchGoog
   await store.run({ environment: 'Production', originalTransactionId: '1', force: true });
   assert.equal(apple, 1);
 });
-test('Google: 照会が永続的に失敗しても保存レコードには90日のアラームが付く', async () => {
-  const db = storage();
-  const store = new BillingStore(db, {}, unreachable, () => now, async () => { throw new Error('invalid_purchase'); });
-  await assert.rejects(store.run({ provider: 'google', purchaseToken: 'bad', force: true }), /invalid_purchase/);
-  assert.ok((await db.get('subscription')).purchaseToken);
-  assert.equal(db.alarms.at(-1), now + 90 * DAY);
-});
 test('Google: 検証成功後のアラームは max(expiresDate, validUntil) + 90日', async () => {
   const db = storage();
   const store = new BillingStore(db, {}, unreachable, () => now, async () => snap(now));
   await store.run({ provider: 'google', purchaseToken: 'tok', force: true });
-  assert.equal(db.alarms[0], now + 90 * DAY);
-  assert.equal(db.alarms.at(-1), now + 30 * DAY + 90 * DAY);
+  assert.equal((await db.get('subscription')).purchaseToken, 'tok');
+  assert.deepEqual(db.alarms, [now + 30 * DAY + 90 * DAY]);
 });

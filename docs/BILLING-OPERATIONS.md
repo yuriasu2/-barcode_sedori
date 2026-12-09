@@ -82,6 +82,7 @@ TestFlight/審査のSandboxも署名検証し、検証済みのSandbox購読はP
 - 鍵の更新: Google Cloudで新しいJSON鍵を作成して `GOOGLE_PLAY_SERVICE_ACCOUNT_KEY` を登録し直し、購入検証が通ることを確認してから旧鍵を削除する。鍵が漏れた場合は即時に旧鍵を削除する。
 - 撤退手順: 2つのSecretsを削除すれば `platform: android` のセッション作成は503になり、Android側の購入検証は止まる(Apple向けは影響なし)。購読DOの `subscription:google:*` は90日の保持期限で消える。Play Consoleでサービスアカウントの権限も外す。
 - 障害時: Googleへ照会できない場合は、検証済みの状態を最終照会から最大24時間まで暫定で返す(Appleと同じ)。未検証の購入は503 `billing_unavailable`。
+- 既知のリスク: 未検証の purchaseToken でもリクエストごとにGoogle APIへの照会が1回発生し、既存の制限(IPごと20回/分、セッションごと10回/分)でしか抑えられない。分散したクライアントがPlay Developer APIのクォータを消費し得る。Googleが拒否したトークンは何も保存しない(照会に成功したときだけ purchaseToken を保存する)。
 - sidと購入の `obfuscatedExternalAccountId` の一致は要求しない(再インストール後の復元でsidが変わるため。Appleと同じ扱い)。
 
 ## プライバシー説明の更新

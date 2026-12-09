@@ -9,8 +9,8 @@ const service = require('../src/billing/service');
 const { MiniRouter } = require('../src/miniRouter');
 const DAY = 86400000;
 function storage() {
-  const data = new Map();
-  return { get: async k => structuredClone(data.get(k)), put: async (k, v) => { data.set(k, structuredClone(v)); }, setAlarm: async () => {} };
+  const data = new Map(), alarms = [];
+  return { alarms, get: async k => structuredClone(data.get(k)), put: async (k, v) => { data.set(k, structuredClone(v)); }, setAlarm: async t => { alarms.push(t); } };
 }
 const ENV_KEYS = ['APPLE_IAP_PRIVATE_KEY', 'APPLE_IAP_KEY_ID', 'APPLE_IAP_ISSUER_ID', 'GOOGLE_PLAY_SERVICE_ACCOUNT_EMAIL', 'GOOGLE_PLAY_SERVICE_ACCOUNT_KEY'];
 // Runs fn with the billing DO replaced by in-memory BillingStores; fakes count Apple/Google lookups.
@@ -20,8 +20,8 @@ async function harness(opts, fn) {
   ENV_KEYS.forEach(k => delete process.env[k]);
   for (const [k, v] of Object.entries(opts.env || {})) process.env[k] = v;
   const original = globalThis.__billingDO;
-  const stores = new Map(), names = [], bodies = [];
-  const h = { googleCalls: [], appleCalls: 0, names, bodies, google: opts.google, doCalls: 0 };
+  const stores = new Map(), names = [], bodies = [], stored = new Map();
+  const h = { stored, googleCalls: [], appleCalls: 0, names, bodies, google: opts.google, doCalls: 0 };
   const fetchGoogle = async input => { h.googleCalls.push(input); return h.google(input); };
   const fetchApple = async () => { h.appleCalls++; throw new Error('apple must not be called'); };
   globalThis.__billingDO = {
@@ -29,7 +29,7 @@ async function harness(opts, fn) {
     get: name => ({ fetch: async (_, options) => {
       const body = JSON.parse(options.body);
       if (body.op !== 'limit') { h.doCalls++; names.push(name); bodies.push(body); }
-      if (!stores.has(name)) stores.set(name, new BillingStore(storage(), {}, opts.apple || fetchApple, Date.now, fetchGoogle));
+      if (!stores.has(name)) { const db = storage(); if (body.op !== 'limit') stored.set(name, db); stores.set(name, new BillingStore(db, {}, opts.apple || fetchApple, Date.now, fetchGoogle)); }
       try { return Response.json(await stores.get(name).run(body)); }
       catch (e) { return Response.json({ error: e.message }, { status: 503 }); }
     } }),
@@ -182,5 +182,15 @@ test('Android: Google 障害で未検証なら 503 billing_unavailable', async (
     const s = await h.session('android');
     const r = await h.post('/api/billing/google/verify', { purchaseToken: 't' }, s.session);
     assert.equal(r.status, 503); assert.equal((await r.json()).error, 'billing_unavailable');
+  });
+});
+test('Google が拒否した purchaseToken は 400 で、DO に何も保存されない', async () => {
+  await harness({ env: GOOGLE_ENV, google: async () => { throw new Error('purchase_not_found'); } }, async h => {
+    const s = await h.session('android');
+    const r = await h.post('/api/billing/google/verify', { purchaseToken: 'unknown' }, s.session);
+    assert.equal(r.status, 400); assert.equal((await r.json()).error, 'purchase_not_found');
+    assert.equal(h.googleCalls.length, 1);
+    assert.equal(h.stored.size, 1);
+    for (const db of h.stored.values()) { assert.equal(await db.get('subscription'), undefined); assert.deepEqual(db.alarms, []); }
   });
 });

@@ -35,18 +35,15 @@ class BillingStore {
       await this.storage.put('subscription', record);
       await this.storage.setAlarm(Math.max(now + 1, (record.state ? Math.max(record.state.expiresDate, record.state.validUntil) : now) + 90 * DAY));
     }
-    if (input.provider === 'google' && input.purchaseToken && record.purchaseToken !== input.purchaseToken) {
-      record.purchaseToken = input.purchaseToken; // persist before querying so a failed lookup can be retried by refresh
-      await this.storage.put('subscription', record);
-      await this.storage.setAlarm(Math.max(now + 1, (record.state ? Math.max(record.state.expiresDate, record.state.validUntil) : now) + 90 * DAY));
-    }
     const stale = now - record.checkedAt >= (input.force ? 5000 : 15 * MINUTE);
     if (!record.state || stale || record.dirty) {
       try {
         let latest;
         if (input.provider === 'google') {
-          if (!record.purchaseToken) throw new Error('purchase_not_found');
-          latest = await this.fetchGoogle({ purchaseToken: record.purchaseToken }, this.env);
+          const purchaseToken = input.purchaseToken || record.purchaseToken;
+          if (!purchaseToken) throw new Error('purchase_not_found');
+          latest = await this.fetchGoogle({ purchaseToken }, this.env);
+          record.purchaseToken = purchaseToken; // persisted only after Google accepted it (with the verified state below)
         } else latest = await this.fetchLatest(input.environment, input.originalTransactionId, this.env);
         record.state = mergeState(record.state, latest);
         record.checkedAt = this.now();
