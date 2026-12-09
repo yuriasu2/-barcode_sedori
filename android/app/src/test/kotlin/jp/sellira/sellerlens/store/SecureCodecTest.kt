@@ -3,6 +3,7 @@ package jp.sellira.sellerlens.store
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -23,6 +24,13 @@ class SecureCodecTest {
 
     @Test fun sameInputGivesDifferentCiphertext() {
         assertNotEquals(codec.encrypt("a"), codec.encrypt("a"))
+    }
+
+    @Test fun ivIsFreshForEachEncryption() {
+        val decoder = java.util.Base64.getDecoder()
+        val a = decoder.decode(codec.encrypt("a")).copyOfRange(0, 12)
+        val b = decoder.decode(codec.encrypt("a")).copyOfRange(0, 12)
+        assertFalse(a.contentEquals(b))
     }
 
     @Test fun tamperedCiphertextGivesNull() {

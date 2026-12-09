@@ -4,7 +4,6 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import java.security.KeyStore
-import java.security.SecureRandom
 import java.util.Base64
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -22,16 +21,16 @@ interface SecureStore {
 }
 
 /**
- * AES-256-GCM。出力は Base64(12バイトの乱数 IV ‖ 暗号文+タグ)。
+ * AES-256-GCM。出力は Base64(12バイトの IV(プロバイダが乱数で生成) ‖ 暗号文+タグ)。
  * 鍵は呼び出しごとに [key] から取る(Keystore の鍵を差し込めるようにするため)。
  */
 class SecureCodec(private val key: () -> SecretKey) {
-    private val random = SecureRandom()
-
     fun encrypt(plain: String): String {
-        val iv = ByteArray(IV_BYTES).also { random.nextBytes(it) }
+        // IV は暗号プロバイダ(JVM / Android Keystore)に生成させる。呼び出し側で指定しない。
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, key(), GCMParameterSpec(TAG_BITS, iv))
+        cipher.init(Cipher.ENCRYPT_MODE, key())
+        val iv = cipher.iv
+        check(iv != null && iv.size == IV_BYTES) { "unexpected GCM IV length" }
         val sealed = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
         return Base64.getEncoder().encodeToString(iv + sealed)
     }
@@ -98,7 +97,6 @@ class KeystoreSecureStore(context: Context) : SecureStore {
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                 .setKeySize(256)
                 .setUserAuthenticationRequired(false)
-                .setRandomizedEncryptionRequired(false)
                 .build(),
         )
         return generator.generateKey()
