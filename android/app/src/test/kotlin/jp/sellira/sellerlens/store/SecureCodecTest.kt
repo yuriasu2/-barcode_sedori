@@ -33,31 +33,55 @@ class SecureCodecTest {
         assertFalse(a.contentEquals(b))
     }
 
+    private fun flipByte(encoded: String, index: Int): String {
+        val raw = java.util.Base64.getDecoder().decode(encoded)
+        val i = if (index >= 0) index else raw.size + index
+        raw[i] = (raw[i].toInt() xor 1).toByte()
+        return java.util.Base64.getEncoder().encodeToString(raw)
+    }
+
     @Test fun tamperedCiphertextGivesNull() {
-        val encoded = codec.encrypt("secret-value")
-        // 末尾の文字を、別の有効な Base64 文字に差し替える(Base64 として正しいまま、GCM タグの検証だけが失敗する)。
-        // パディング '=' を避けるため、末尾が '=' でない位置の文字を変える。
-        val idx = encoded.indexOfLast { it != '=' }
-        val replacement = if (encoded[idx] == 'A') 'B' else 'A'
-        val tampered = encoded.substring(0, idx) + replacement + encoded.substring(idx + 1)
-        assertNotEquals(encoded, tampered)
-        assertNull(codec.decrypt(tampered))
-        // 元の文字列は引き続き復号できる(改ざん判定が単なる形式エラーでないことの対照)
-        assertEquals("secret-value", codec.decrypt(encoded))
+        // 毎回ランダムな IV に対して決定的に GCM 認証失敗を起こすため、デコード後のバイトを1ビット反転する。
+        repeat(50) {
+            val encoded = codec.encrypt("secret-value")
+            for (index in listOf(12 /* 暗号文本体の先頭 */, -1 /* タグの末尾 */)) {
+                val tampered = flipByte(encoded, index)
+                assertNotEquals(encoded, tampered)
+                assertNull(codec.decrypt(tampered))
+                assertEquals(DecryptResult.BadData, codec.open(tampered))
+            }
+            assertEquals("secret-value", codec.decrypt(encoded))
+        }
     }
 
     @Test fun wrongKeyGivesNull() {
         val encoded = codec.encrypt("secret-value")
-        assertNull(SecureCodec { newKey() }.decrypt(encoded))
+        val other = SecureCodec { newKey() }
+        assertNull(other.decrypt(encoded))
+        assertEquals(DecryptResult.BadData, other.open(encoded))
     }
 
     @Test fun garbageGivesNull() {
-        for (s in listOf("", "x", "!!!not-base64!!!", "AAAA")) assertNull(codec.decrypt(s))
+        for (s in listOf("", "x", "!!!not-base64!!!", "AAAA")) {
+            assertNull(codec.decrypt(s))
+            assertEquals(DecryptResult.BadData, codec.open(s))
+        }
     }
 
     @Test fun tooShortValidBase64GivesNull() {
         // 12バイト未満(IV すら入らない)と、ちょうど IV だけ(タグ無し)
         assertNull(codec.decrypt(java.util.Base64.getEncoder().encodeToString(ByteArray(5))))
         assertNull(codec.decrypt(java.util.Base64.getEncoder().encodeToString(ByteArray(12))))
+    }
+
+    @Test fun validValueGivesOk() {
+        assertEquals(DecryptResult.Ok("v"), codec.open(codec.encrypt("v")))
+    }
+
+    @Test fun throwingKeySupplierGivesUnavailable() {
+        val encoded = codec.encrypt("v")
+        val broken = SecureCodec { throw java.security.ProviderException("keystore down") }
+        assertEquals(DecryptResult.Unavailable, broken.open(encoded))
+        assertNull(broken.decrypt(encoded))
     }
 }
