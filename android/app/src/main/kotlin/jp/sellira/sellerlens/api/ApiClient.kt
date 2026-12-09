@@ -191,13 +191,21 @@ class ApiClient(
         val builder = Request.Builder().url(buildUrl(path, query)).method(method, body)
         builder.header("Accept", "application/json")
         builder.header("X-Device-Id", deviceId)
+        // 設定由来の秘密値は、前後の空白を除いて送る。ヘッダーに使えない値は、そのヘッダーだけ付けずに送る
+        // (リクエスト全体は失敗させない)。リフレッシュトークンを付けないときはセラーIDも付けない。
         if (settings.isSpApiLinkUsable) {
-            safeHeader(builder, "X-Spapi-Refresh-Token", settings.spapiRefreshToken.value)
-            val sellerId = settings.spapiSellerId.value.trim()
-            if (sellerId.isNotEmpty()) safeHeader(builder, "X-Spapi-Seller-Id", sellerId)
+            val token = settings.spapiRefreshToken.value.trim()
+            if (isLegalHeaderValue(token)) {
+                builder.header("X-Spapi-Refresh-Token", token)
+                val sellerId = settings.spapiSellerId.value.trim()
+                if (sellerId.isNotEmpty() && isLegalHeaderValue(sellerId)) {
+                    builder.header("X-Spapi-Seller-Id", sellerId)
+                }
+            }
         }
         if (isProCached() && settings.isKeepaKeyUsable) {
-            safeHeader(builder, "X-Keepa-Key", settings.keepaApiKey.value)
+            val key = settings.keepaApiKey.value.trim()
+            if (key.isNotEmpty() && isLegalHeaderValue(key)) builder.header("X-Keepa-Key", key)
         }
         for ((name, value) in extraHeaders) safeHeader(builder, name, value)
         return builder.build()
@@ -221,6 +229,10 @@ class ApiClient(
             throw ApiError.Underlying(IllegalArgumentException("$name に使えない文字が含まれています。"))
         }
     }
+
+    /** OkHttp が値に課す規則と同じ(タブか、空白から ~ までの印字可能な ASCII)。値は例外にも出力にも載せない。 */
+    private fun isLegalHeaderValue(value: String): Boolean =
+        value.all { it == '\t' || it in '\u0020'..'\u007e' }
 
     /** 設定のサーバーURL(前後の空白を除く)に、末尾スラッシュを重ねずエンドポイントを連結する。 */
     private fun buildUrl(path: String, query: List<Pair<String, String>>): HttpUrl {
@@ -252,6 +264,10 @@ class ApiClient(
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
             .writeTimeout(10, TimeUnit.SECONDS)
+            // 転送しない。OkHttp はクロスホストの転送で Authorization しか外さず、
+            // X-Spapi-Refresh-Token などの秘密値が付いたまま転送先へ届いてしまう(API は転送しない)。
+            .followRedirects(false)
+            .followSslRedirects(false)
             .build()
     }
 }

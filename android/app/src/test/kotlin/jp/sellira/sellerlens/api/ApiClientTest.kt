@@ -72,14 +72,18 @@ class ApiClientTest {
 
     private val quotaJson = """{"unitsRemaining":1,"limit":3}"""
 
-    private fun <T : ApiError> expectError(block: suspend () -> Unit): ApiError =
-        try {
+    private inline fun <reified T : ApiError> expectError(noinline block: suspend () -> Unit): T {
+        val thrown: ApiError = try {
             runBlocking { block() }
-            fail("ApiError が投げられるはず")
-            throw AssertionError()
+            throw AssertionError("ApiError が投げられるはず")
         } catch (e: ApiError) {
             e
         }
+        if (thrown !is T) {
+            throw AssertionError("${T::class.simpleName} が投げられるはずだが ${thrown::class.simpleName} だった")
+        }
+        return thrown
+    }
 
     // ---- ヘッダー ----
 
@@ -153,13 +157,87 @@ class ApiClientTest {
     }
 
     @Test
-    fun headerValueWithIllegalCharsBecomesUnderlyingWithoutEchoingTheValue() {
+    fun spapiTokenIsSentTrimmed() {
         settings.setSpapiLinkEnabled(true)
-        settings.setSpapiRefreshToken("fake-bad\ntoken")
-        val e = expectError<ApiError.Underlying> { client().quota() }
-        assertTrue(e is ApiError.Underlying)
+        settings.setSpapiRefreshToken("  fake-refresh-token\n")
+        settings.setSpapiSellerId("A000FAKESELLER")
+        server.enqueue(ok(quotaJson))
+        runBlocking { client().quota() }
+        val r = next()
+        assertEquals("fake-refresh-token", r.headers["X-Spapi-Refresh-Token"])
+        assertEquals("A000FAKESELLER", r.headers["X-Spapi-Seller-Id"])
+    }
+
+    @Test
+    fun keepaKeyIsSentTrimmed() {
+        settings.setKeepaApiKey("fake-keepa-key\n")
+        server.enqueue(ok(quotaJson))
+        runBlocking { client(isPro = true).quota() }
+        assertEquals("fake-keepa-key", next().headers["X-Keepa-Key"])
+    }
+
+    @Test
+    fun illegalRefreshTokenOmitsTokenAndSellerIdButRequestSucceeds() {
+        for (bad in listOf("fake-bad\ntoken", "fake-bad-\u30c8\u30fc\u30af\u30f3")) {
+            settings.setSpapiLinkEnabled(true)
+            settings.setSpapiRefreshToken(bad)
+            settings.setSpapiSellerId("A000FAKESELLER")
+            server.enqueue(ok(quotaJson))
+            runBlocking { client().quota() }
+            val r = next()
+            assertNull(r.headers["X-Spapi-Refresh-Token"])
+            assertNull(r.headers["X-Spapi-Seller-Id"])
+            assertEquals("device-test-1", r.headers["X-Device-Id"])
+            assertEquals("application/json", r.headers["Accept"])
+        }
+    }
+
+    @Test
+    fun illegalKeepaKeyOmitsOnlyThatHeader() {
+        settings.setKeepaApiKey("fake-keepa-\u30ad\u30fc")
+        server.enqueue(ok(quotaJson))
+        runBlocking { client(isPro = true).quota() }
+        val r = next()
+        assertNull(r.headers["X-Keepa-Key"])
+        assertEquals("device-test-1", r.headers["X-Device-Id"])
+    }
+
+    @Test
+    fun illegalAdminTokenBecomesUnderlyingWithoutEchoingTheValue() {
+        val e = expectError<ApiError.Underlying> { client().resetQuota("fake-bad\ntoken") }
         assertFalse((e.message ?: "").contains("fake-bad"))
+        assertTrue((e.message ?: "").contains("X-Admin-Token"))
         assertEquals(0, server.requestCount)
+    }
+
+    // ---- defaultHttpClient ----
+
+    @Test
+    fun defaultHttpClientIsPinned() {
+        val c = ApiClient.defaultHttpClient()
+        assertEquals(10_000, c.connectTimeoutMillis)
+        assertEquals(10_000, c.readTimeoutMillis)
+        assertEquals(10_000, c.writeTimeoutMillis)
+        assertFalse(c.followRedirects)
+        assertFalse(c.followSslRedirects)
+    }
+
+    @Test
+    fun redirectIsNotFollowedAndSecretsDoNotLeak() {
+        val other = MockWebServer().also { it.start() }
+        try {
+            settings.setSpapiLinkEnabled(true)
+            settings.setSpapiRefreshToken("fake-refresh-token")
+            server.enqueue(
+                MockResponse.Builder().code(302).addHeader("Location", other.url("/stolen").toString()).build(),
+            )
+            val e = expectError<ApiError.Http> { client(http = ApiClient.defaultHttpClient()).quota() }
+            assertEquals(302, e.status)
+            assertEquals(1, server.requestCount)
+            assertEquals(0, other.requestCount)
+        } finally {
+            other.close()
+        }
     }
 
     // ---- URL ----
@@ -319,7 +397,7 @@ class ApiClientTest {
             .connectTimeout(300, TimeUnit.MILLISECONDS)
             .build()
         val e = expectError<ApiError.Underlying> { client(http = shortHttp).quota() }
-        assertTrue(e is ApiError.Underlying)
+        assertTrue("cause: ${e.cause}", e.cause is java.net.SocketTimeoutException)
     }
 
     @Test

@@ -1,5 +1,6 @@
 package jp.sellira.sellerlens.store
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
@@ -112,6 +113,8 @@ class KeystoreSecureStore internal constructor(
         }
     }
 
+    // commit() は意図的: 保存できたかどうかを戻り値で呼び出し側へ伝える必要がある。
+    @SuppressLint("ApplySharedPref")
     override fun set(key: String, value: String): Boolean = try {
         prefs.edit().putString(key, codec.encrypt(value)).commit()
     } catch (_: Exception) {

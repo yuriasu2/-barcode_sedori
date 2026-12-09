@@ -24,6 +24,18 @@ class DeviceIdentifierTest {
         assertEquals(36, deriveDeviceId("abc123")!!.length)
     }
 
+    // 注意: この値を変えると、サーバー側で Android 端末ごとの無料枠とリワード広告の付与が
+    // 全端末ぶん別の端末として数え直される(識別子が変わる)。導出方法を変えてはいけない。
+    // 期待値は Kotlin とは独立に Python で計算した:
+    //   MD5("jp.sellira.sellerlens.device:abc123" の UTF-8) に UUID バージョン3・バリアントのビットを立てる
+    @Test fun derivationMatchesGoldenValue() {
+        assertEquals("ce5f1130-9c0f-3cf1-b3fc-f67002b0b62f", deriveDeviceId("abc123"))
+    }
+
+    @Test fun androidIdWithSurroundingSpacesAndBadValueGivesNull() {
+        assertNull(deriveDeviceId(" 9774d56d682e549c "))
+    }
+
     @Test fun derivedIdDoesNotContainAndroidId() {
         assertFalse(deriveDeviceId("abc123")!!.contains("abc123"))
     }

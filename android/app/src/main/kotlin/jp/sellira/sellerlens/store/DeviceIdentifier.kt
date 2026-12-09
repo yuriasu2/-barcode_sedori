@@ -1,5 +1,6 @@
 package jp.sellira.sellerlens.store
 
+import android.annotation.SuppressLint
 import android.content.Context
 import java.util.UUID
 
@@ -24,6 +25,8 @@ class DeviceIdentifier(androidId: String?, fallback: FallbackIdStore) {
 class SharedPrefsFallbackIdStore(context: Context) : FallbackIdStore {
     private val prefs = context.applicationContext.getSharedPreferences("device", Context.MODE_PRIVATE)
 
+    // commit() は意図的: 識別子を使い始める前にディスクへ確実に書いておく必要がある。
+    @SuppressLint("ApplySharedPref")
     @Synchronized
     override fun getOrCreate(create: () -> String): String {
         prefs.getString(KEY, null)?.let { return it }

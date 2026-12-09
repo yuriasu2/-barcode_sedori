@@ -291,6 +291,8 @@ cd android && source scripts/env.sh
 ./gradlew connectedDebugAndroidTest  # Keystore の暗号化テスト。エミュレータ(または実機)が起動している必要がある
 ```
 
+`connectedDebugAndroidTest` は、エミュレータに入っているアプリの保存済みの秘密値(Amazon 連携のトークンなど)を消します(テストが本物の Keystore の鍵を作り直すため)。
+
 ### iOS
 
 `ios/tests/` の Swift ファイルは、対象のソースだけを `swiftc` でコンパイルして実行する単体テストです(Xcode のテストターゲットは使っていません)。リポジトリのルートで実行します。
