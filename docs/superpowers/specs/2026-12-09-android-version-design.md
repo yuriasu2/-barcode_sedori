@@ -107,7 +107,7 @@ App Store で公開中の iPhone アプリ「セラーレンズ」と同じこ�
 | Swift Charts(価格・ランキング・出品者数グラフ、履歴のミニグラフ) | Compose の Canvas で自前描画。グラフ用ライブラリは入れない【設計者判断】 |
 | StoreKit 2 | Play Billing Library(着手時点の最新安定版。廃止期限を公式 FAQ で確認) |
 | GoogleMobileAds(バナー / リワード) | Google Mobile Ads SDK(Android)。バナーはアダプティブ |
-| PostHog iOS | PostHog Android。同じプロジェクト、同じイベント名。`Analytics` は閉じた型だけを受ける設計を踏襲 |
+| PostHog iOS | PostHog Android。詳細は 5.9 |
 | Keychain(秘密値) | Android Keystore の鍵で AES-GCM 暗号化して保存する小さな `SecureStore`。Auto Backup の対象から除外。復号に失敗したら「未設定」として扱う |
 | UserDefaults(設定) | DataStore (Preferences) |
 | 履歴の分割ファイル / グラフ保存 / 仕入れリスト | iOS と同じファイル分割方式を移植する(Room は入れない)。上限値も同じ(履歴5,000件、グラフ5,000ファイル) |
@@ -156,6 +156,24 @@ App Store で公開中の iPhone アプリ「セラーレンズ」と同じこ�
 
 - デバッグビルドだけに、サーバー URL の切り替え、Pro 強制、無料枠リセットを入れる(iOS の `#if DEBUG` と同じ範囲)。リリースビルドには含めない。
 - 無料枠リセット用の管理トークンは `android/local.properties`(git 管理外)から読む。ソースに書かない。
+
+### 5.9 行動計測(PostHog)
+
+iOS の `Store/Analytics.swift` と同じ方針を Android でも構造で守る。
+
+- 送信先: iOS と同じ PostHog プロジェクト(同じ API キー、同じホスト `https://us.i.posthog.com`)。API キーが空のビルドでは初期化も送信もしない。
+- 送れるもの: iOS と同じ10種類のイベントを、同じ名前・同じプロパティで送る。
+  `app_launched` / `search_succeeded`(source) / `search_failed`(reason) / `purchase_list_added` / `bulk_listing_succeeded`(count) / `paywall_shown`(trigger) / `pro_purchased` / `amazon_link_completed` / `rewarded_ad_watched` / `quota_exhausted`。
+  プロパティの値は iOS と同じ列挙値に限る。Android だけのイベントや値を足すときは、実装せずに報告する。
+- 送れない作りにする: 呼び出し側に公開するのは閉じた型(Kotlin の `sealed` クラスと `enum`)を受け取る `capture` だけにする。任意の文字列や Map を受け取る口は公開しない。PostHog の SDK を import するのは `Analytics` の1ファイルだけにする。
+- 設定値(iOS と同じ):
+  - セッションリプレイは無効。画面に Amazon 由来のデータが映り込むため。
+  - 画面遷移の自動収集は無効。
+  - アプリのライフサイクルイベントの自動収集は有効。
+  - `distinct_id` は設定しない。PostHog が自動生成する匿名 ID に任せ、`identify` も呼ばない。無料枠用の端末識別子(5.5)と分析データを突き合わせられないようにするため。
+- iOS と Android の見分け方: SDK が自動で付ける OS のプロパティ(`$os` など)で見分ける。独自の `platform` プロパティは足さない【設計者判断】。
+  未確認事項: PostHog Android が OS 名を自動で付けることは、公式ドキュメントでまだ確認していない。段階3の着手時に確認し、付かない場合に限り、全イベントに固定値 `platform: "android"` を付ける(固定値なので Amazon 由来のデータは入らない)。その場合は iOS 側にも同じプロパティが要るかを依頼者に確認する。
+- 上記以外で SDK が既定で自動収集するもの(ディープリンク、アプリのインストール情報など)は、Amazon 連携の戻り URL(6.3)が記録されないことを確認する。記録されうる設定は無効にする。
 
 ## 6. サーバーの変更(すべて追加のみ)
 
