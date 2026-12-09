@@ -5,12 +5,13 @@ import androidx.lifecycle.viewModelScope
 import jp.sellira.sellerlens.api.ApiClient
 import jp.sellira.sellerlens.store.SettingsStore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** 設定タブの状態。サーバー URL の編集と接続テスト(デバッグビルドのみ使う)を扱う。 */
@@ -44,21 +45,32 @@ class SettingsViewModel(
 
     val serverURLString: StateFlow<String> = settings.serverURLString
 
+    private val lock = Any()
+    private var generation = 0
+    private var testJob: Job? = null
+
     fun setServerURLString(value: String) {
+        // Compose が同じ文字列を再送しても、実行中の確認や結果を消さない。
+        if (value == settings.serverURLString.value) return
         settings.setServerURLString(value)
-        // URL を変えたら以前の結果は無効。実行中(Testing)の確認は止めない。
-        _connectionState.update { if (it == ConnectionState.Testing) it else ConnectionState.Idle }
+        // URL を変えたら、実行中の確認を取り消して Idle に戻す(古い URL への結果を新しい URL の下に出さない)。
+        synchronized(lock) {
+            generation++
+            testJob?.cancel()
+            testJob = null
+            _connectionState.value = ConnectionState.Idle
+        }
     }
 
     /** GET /health で疎通を確認する。実行中に呼ばれたら無視する。 */
     fun testConnection() {
-        while (true) {
-            val current = _connectionState.value
-            if (current == ConnectionState.Testing) return
-            if (_connectionState.compareAndSet(current, ConnectionState.Testing)) break
+        val myGeneration = synchronized(lock) {
+            if (_connectionState.value == ConnectionState.Testing) return
+            _connectionState.value = ConnectionState.Testing
+            generation
         }
-        viewModelScope.launch {
-            _connectionState.value = try {
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            val result = try {
                 api.testConnection()
                 ConnectionState.Success
             } catch (e: CancellationException) {
@@ -66,7 +78,18 @@ class SettingsViewModel(
             } catch (e: Exception) {
                 ConnectionState.Failure(e.message ?: e.toString())
             }
+            // 取り消された(URL が変わった)確認の結果は、取り消しと同時に届いても書かない。
+            synchronized(lock) {
+                if (generation == myGeneration) {
+                    _connectionState.value = result
+                    testJob = null
+                }
+            }
         }
+        val stillCurrent = synchronized(lock) {
+            (generation == myGeneration).also { if (it) testJob = job }
+        }
+        if (stillCurrent) job.start() else job.cancel()
     }
 
     companion object {

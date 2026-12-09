@@ -8,6 +8,7 @@ import jp.sellira.sellerlens.store.SettingsStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -16,6 +17,7 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -130,6 +132,61 @@ class SettingsViewModelTest {
         assertNull(vm.connectionMessage.value)
         assertEquals("http://10.0.2.2:8787", vm.serverURLString.value)
         assertEquals("http://10.0.2.2:8787", settings.serverURLString.value)
+    }
+
+    /** OkHttp の実行中・待機中の呼び出しが無くなるまで待つ(実時間)。 */
+    private fun awaitNoRunningCalls(http: OkHttpClient) = runBlocking {
+        withTimeout(10_000) { while (http.dispatcher.runningCallsCount() > 0) delay(10) }
+    }
+
+    @Test
+    fun editingTheUrlDuringTestingResetsToIdleAndStaysIdle() {
+        val http = ApiClient.defaultHttpClient()
+        api = ApiClient(settings, deviceId = "test-device", http = http)
+        server.enqueue(MockResponse.Builder().code(200).body("ok").headersDelay(500, TimeUnit.MILLISECONDS).build())
+        val vm = viewModel()
+        vm.testConnection()
+        assertEquals(SettingsViewModel.ConnectionState.Testing, vm.connectionState.value)
+        vm.setServerURLString("http://10.0.2.2:8787")
+        assertEquals(SettingsViewModel.ConnectionState.Idle, vm.connectionState.value)
+        awaitNoRunningCalls(http)
+        assertEquals(SettingsViewModel.ConnectionState.Idle, vm.connectionState.value)
+        assertNull(vm.connectionMessage.value)
+    }
+
+    @Test
+    fun testAfterEditingDuringTestingReportsOnlyTheNewRequest() {
+        val http = ApiClient.defaultHttpClient()
+        api = ApiClient(settings, deviceId = "test-device", http = http)
+        val second = MockWebServer()
+        second.start()
+        try {
+            server.enqueue(MockResponse.Builder().code(200).body("ok").headersDelay(500, TimeUnit.MILLISECONDS).build())
+            second.enqueue(MockResponse.Builder().code(500).body("x").build())
+            val vm = viewModel()
+            vm.testConnection()
+            vm.setServerURLString(second.url("/").toString())
+            assertEquals(SettingsViewModel.ConnectionState.Idle, vm.connectionState.value)
+            vm.testConnection()
+            val expected = SettingsViewModel.ConnectionState.Failure(ApiError.Http(500, "").message!!)
+            assertEquals(expected, vm.awaitResult())
+            assertEquals(1, second.requestCount)
+            // 古いリクエストの結果が後から上書きしない
+            awaitNoRunningCalls(http)
+            assertEquals(expected, vm.connectionState.value)
+        } finally {
+            second.close()
+        }
+    }
+
+    @Test
+    fun settingTheSameUrlDoesNotCancelARunningTest() {
+        server.enqueue(MockResponse.Builder().code(200).body("ok").headersDelay(300, TimeUnit.MILLISECONDS).build())
+        val vm = viewModel()
+        vm.testConnection()
+        vm.setServerURLString(vm.serverURLString.value)
+        assertEquals(SettingsViewModel.ConnectionState.Testing, vm.connectionState.value)
+        assertEquals(SettingsViewModel.ConnectionState.Success, vm.awaitResult())
     }
 
     @Test

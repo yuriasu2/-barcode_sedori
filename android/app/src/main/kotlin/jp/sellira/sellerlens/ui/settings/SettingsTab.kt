@@ -68,7 +68,8 @@ private fun SettingsContent(viewModel: SettingsViewModel, modifier: Modifier = M
             modifier = Modifier.padding(top = 24.dp, bottom = 16.dp),
         )
 
-        if (viewModel.isDebug) {
+        // コンパイル時定数で囲み、リリースでは ServerSection を R8 が取り除けるようにする。
+        if (BuildConfig.DEBUG) {
             ServerSection(viewModel)
             Spacer(Modifier.height(24.dp))
         }

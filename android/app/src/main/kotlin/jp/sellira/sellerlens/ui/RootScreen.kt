@@ -1,5 +1,6 @@
 package jp.sellira.sellerlens.ui
 
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Inventory2
@@ -64,7 +65,7 @@ fun RootScreen(container: AppContainer) {
             }
         },
     ) { innerPadding ->
-        val contentModifier = Modifier.padding(innerPadding)
+        val contentModifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding)
         when (selected) {
             0 -> SearchTab(contentModifier)
             1 -> ProductsTab(contentModifier)
