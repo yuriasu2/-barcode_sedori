@@ -4,7 +4,7 @@ export class BillingDO {
   async fetch(request) {
     try { return Response.json(await this.store.run(await request.json())); }
     catch (e) {
-      const error = ['apple_unavailable', 'purchase_not_found', 'billing_not_configured', 'invalid_purchase'].includes(e.message) ? e.message : 'billing_unavailable';
+      const error = ['apple_unavailable', 'google_unavailable', 'purchase_not_found', 'billing_not_configured', 'invalid_purchase'].includes(e.message) ? e.message : 'billing_unavailable';
       return Response.json({ error }, { status: 503 });
     }
   }
