@@ -1,0 +1,34 @@
+{
+  "codeType": "jan",
+  "asin": "B000000002",
+  "title": "テスト用の商品タイトル",
+  "isbn13": null,
+  "imageUrl": "https://example.com/images/test-item.jpg",
+  "salesRank": 2500,
+  "releaseDate": null,
+  "modelNumber": "TEST-1234",
+  "prices": {
+    "cart": 1700,
+    "new": 1500,
+    "used": 1200,
+    "points": { "cart": 17, "new": 15, "used": 12 }
+  },
+  "offers": {
+    "source": "spapi",
+    "referencePrice": 1700,
+    "newCount": 1,
+    "usedCount": 1,
+    "new": [
+      { "price": 1500, "shipping": 0, "landed": 1500, "condition": "new", "isBuyBox": true, "isAmazon": false }
+    ],
+    "used": [
+      { "price": 1200, "shipping": 350, "landed": 1550, "condition": "good", "isBuyBox": false, "isAmazon": false }
+    ]
+  },
+  "profitInputs": {
+    "listPrice": 1980,
+    "sellerCounts": { "new": 1, "used": 1 },
+    "breakEven": { "new": 1100.25, "used": 1300 }
+  },
+  "source": "spapi"
+}

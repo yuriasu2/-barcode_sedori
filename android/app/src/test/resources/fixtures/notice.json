@@ -1,0 +1,9 @@
+{
+  "notice": {
+    "id": "notice-001",
+    "title": "テスト用のお知らせ",
+    "body": "テスト用の本文です。",
+    "url": null,
+    "level": "warning"
+  }
+}

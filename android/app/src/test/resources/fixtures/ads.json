@@ -1,0 +1,23 @@
+{
+  "version": 3,
+  "slots": {
+    "banner_home": {
+      "type": "admob",
+      "unitId": "ca-app-pub-0000000000000000/0000000000",
+      "size": "adaptive",
+      "audience": "all"
+    },
+    "banner_result": {
+      "type": "custom",
+      "id": "ad-001",
+      "imageUrl": "https://example.com/banner.png",
+      "linkUrl": "https://example.com/",
+      "width": 320,
+      "height": 50,
+      "fit": "fill",
+      "audience": "free"
+    },
+    "banner_off": null
+  },
+  "affiliates": { "rakuten": "0000.00000000.00000000.00000000" }
+}

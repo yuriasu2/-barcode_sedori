@@ -1,0 +1,33 @@
+{
+  "codeType": "isbn",
+  "asin": "B000000001",
+  "title": "テスト用の書籍タイトル",
+  "isbn13": "9780000000002",
+  "imageUrl": "https://example.com/images/test-book.jpg",
+  "salesRank": 12345,
+  "releaseDate": "2019-05-30",
+  "modelNumber": null,
+  "prices": {
+    "cart": null,
+    "new": 1500,
+    "used": 800,
+    "points": { "cart": null, "new": null, "used": null }
+  },
+  "feeInfo": { "referralFeePercent": 15, "hasClosingFee": true },
+  "landedPrices": { "new": 1850, "used": 1150 },
+  "profitInputs": {
+    "listPrice": 1980,
+    "sellerCounts": { "new": 5, "used": 12 },
+    "breakEven": { "new": 1210.5, "used": null }
+  },
+  "source": "keepa",
+  "quota": {
+    "unitsRemaining": 2,
+    "baseRemaining": 2,
+    "unitsUsed": 1,
+    "adGrantsToday": 0,
+    "adAvailable": true,
+    "capReached": false,
+    "limit": 3
+  }
+}
