@@ -6,7 +6,11 @@ plugins {
 
 android {
     namespace = "jp.sellira.sellerlens"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "jp.sellira.sellerlens"
