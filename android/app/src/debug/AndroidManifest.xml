@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- デバッグビルドだけ、ローカルの wrangler dev(10.0.2.2 / localhost)へ平文でつなげるようにする。
+         API 24 以降は networkSecurityConfig が usesCleartextTraffic より優先される -->
+    <application android:networkSecurityConfig="@xml/network_security_config" />
+
+</manifest>
