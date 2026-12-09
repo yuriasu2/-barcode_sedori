@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 (API 30) 以下。内容は data_extraction_rules.xml と同じ。 -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="secure_store.xml" />
+    <exclude domain="sharedpref" path="device.xml" />
+</full-backup-content>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12 (API 31) 以上。Keystore の鍵はバックアップに含まれないため、
+     暗号化済みの値(secure_store)と端末識別子(device)は復元先で意味を持たない。 -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="secure_store.xml" />
+        <exclude domain="sharedpref" path="device.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="secure_store.xml" />
+        <exclude domain="sharedpref" path="device.xml" />
+    </device-transfer>
+</data-extraction-rules>
