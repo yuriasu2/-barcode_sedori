@@ -78,3 +78,35 @@ test('鍵がPEMとして不正なら billing_not_configured', async () => {
   const { fetchImpl } = fake(() => ok());
   await assert.rejects(accessToken({ ...envOk, GOOGLE_PLAY_SERVICE_ACCOUNT_KEY: 'not a key' }, { fetchImpl }), { message: 'billing_not_configured' });
 });
+async function captureWarn(fn) {
+  const lines = []; const original = console.warn;
+  console.warn = (...a) => lines.push(a.join(' '));
+  try { await fn(); } finally { console.warn = original; }
+  return lines.join('\n');
+}
+for (const [status, expected] of [[400, 'billing_not_configured'], [401, 'billing_not_configured'], [500, 'google_unavailable']]) {
+  test(`I2: トークンエンドポイントが ${status} なら ${expected}。キャッシュせず、診断に HTTP ステータスだけを残す`, async () => {
+    const SECRET_BODY = 'invalid_grant-secret-body-text';
+    const { calls, fetchImpl } = fake(n => n === 1
+      ? { ok: false, status, json: async () => ({ error: SECRET_BODY }), text: async () => SECRET_BODY }
+      : ok());
+    const out = await captureWarn(async () => {
+      await assert.rejects(accessToken(envOk, { fetchImpl, now: () => T0 }), { message: expected });
+    });
+    const line = out.split('\n').find(l => l.includes('"stage":"google_token"'));
+    assert.ok(line, 'google_token diagnostic missing');
+    assert.equal(JSON.parse(line.slice(line.indexOf('{'))).httpStatus, status);
+    for (const secret of [SECRET_BODY, EMAIL, 'PRIVATE KEY', pem.split('\n')[1]]) assert.equal(out.includes(secret), false);
+    // nothing cached: the next call hits the endpoint again
+    await accessToken(envOk, { fetchImpl, now: () => T0 });
+    assert.equal(calls.length, 2);
+  });
+}
+test('I2: 通信失敗も google_token として診断され、失敗種別は google_unavailable', async () => {
+  const { fetchImpl } = fake(() => { throw new Error('network-secret'); });
+  const out = await captureWarn(async () => {
+    await assert.rejects(accessToken(envOk, { fetchImpl }), { message: 'google_unavailable' });
+  });
+  assert.ok(out.includes('"stage":"google_token"')); assert.ok(out.includes('"failure":"google_unavailable"'));
+  assert.equal(out.includes('network-secret'), false);
+});

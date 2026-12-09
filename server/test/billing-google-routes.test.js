@@ -21,13 +21,17 @@ async function harness(opts, fn) {
   for (const [k, v] of Object.entries(opts.env || {})) process.env[k] = v;
   const original = globalThis.__billingDO;
   const stores = new Map(), names = [], bodies = [], stored = new Map();
-  const h = { stored, googleCalls: [], appleCalls: 0, names, bodies, google: opts.google, doCalls: 0 };
+  const h = { limitCalls: [], refuse: new Set(), stored, googleCalls: [], appleCalls: 0, names, bodies, google: opts.google, doCalls: 0 };
   const fetchGoogle = async input => { h.googleCalls.push(input); return h.google(input); };
   const fetchApple = async () => { h.appleCalls++; throw new Error('apple must not be called'); };
   globalThis.__billingDO = {
     idFromName: name => name,
     get: name => ({ fetch: async (_, options) => {
       const body = JSON.parse(options.body);
+      if (body.op === 'limit') {
+        h.limitCalls.push({ name, daily: body.daily === true });
+        if (h.refuse.has(name)) return Response.json({ allowed: false });
+      }
       if (body.op !== 'limit') { h.doCalls++; names.push(name); bodies.push(body); }
       if (!stores.has(name)) { const db = storage(); if (body.op !== 'limit') stored.set(name, db); stores.set(name, new BillingStore(db, {}, opts.apple || fetchApple, Date.now, fetchGoogle)); }
       try { return Response.json(await stores.get(name).run(body)); }
@@ -35,7 +39,7 @@ async function harness(opts, fn) {
     } }),
   };
   try {
-    const router = new MiniRouter(service.authorize); service.register(router);
+    const router = new MiniRouter(service.authorize); service.register(router); h.router = router;
     h.post = (path, body, session) => router.fetchHandler()(new Request('https://test' + path, {
       method: 'POST', headers: session ? { 'x-billing-session': session } : {}, body: JSON.stringify(body) }));
     h.session = async (platform) => (await h.post('/api/billing/session', platform ? { platform } : {})).json();
@@ -193,4 +197,85 @@ test('Google が拒否した purchaseToken は 400 で、DO に何も保存さ�
     assert.equal(h.stored.size, 1);
     for (const db of h.stored.values()) { assert.equal(await db.get('subscription'), undefined); assert.deepEqual(db.alarms, []); }
   });
+});
+
+const { createHash } = require('node:crypto');
+const limitName = key => `limit:${createHash('sha256').update(key).digest('hex')}`;
+const { rateLimitKeyFor } = require('../src/ipRateLimit');
+const post = (h, path, body, session, ip) => h.router.fetchHandler()(new Request('https://test' + path, {
+  method: 'POST', headers: { ...(session ? { 'x-billing-session': session } : {}), ...(ip ? { 'cf-connecting-ip': ip } : {}) }, body: JSON.stringify(body) }));
+const GLOBAL_MIN = limitName('google-verify-global:minute'), GLOBAL_DAY = limitName('google-verify-global:day');
+function newLimitCalls(h, ips) {
+  const watched = new Set([GLOBAL_MIN, GLOBAL_DAY, ...ips.map(ip => limitName('google-ip:' + rateLimitKeyFor(ip)))]);
+  return h.limitCalls.filter(c => watched.has(c.name));
+}
+
+test('I1: 不正な purchaseToken は ip: の共有制限だけを消費し、session・network・global は呼ばれない', async () => {
+  await harness({ env: GOOGLE_ENV, google: async () => goodState() }, async h => {
+    const s = await h.session('android');
+    const sid = verify(s.session, 'session').sid;
+    h.limitCalls.length = 0;
+    for (const purchaseToken of ['', 123, 'a'.repeat(2001)]) {
+      assert.equal((await h.post('/api/billing/google/verify', { purchaseToken }, s.session)).status, 400);
+    }
+    const names = h.limitCalls.map(c => c.name);
+    assert.equal(names.length, 3);
+    assert.ok(names.every(n => n === limitName('ip:local')));
+    assert.ok(!names.includes(limitName('session:' + sid)));
+  });
+});
+test('I1: 同じ IPv6 /64 内の別アドレスは同じ google-ip: キーを使い、IPv4 は別キー', async () => {
+  await harness({ env: GOOGLE_ENV, google: async () => goodState() }, async h => {
+    const s = await h.session('android');
+    h.limitCalls.length = 0;
+    await post(h, '/api/billing/google/verify', { purchaseToken: 'a' }, s.session, '2001:db8:1:2:aaaa::1');
+    await post(h, '/api/billing/google/verify', { purchaseToken: 'b' }, s.session, '2001:db8:1:2:bbbb::9');
+    await post(h, '/api/billing/google/verify', { purchaseToken: 'c' }, s.session, '203.0.113.5');
+    const names = h.limitCalls.map(c => c.name);
+    const v6 = limitName('google-ip:2001:0db8:0001:0002'), v4 = limitName('google-ip:203.0.113.5');
+    assert.equal(names.filter(n => n === v6).length, 2);
+    assert.equal(names.filter(n => n === v4).length, 1);
+    assert.equal(rateLimitKeyFor('2001:db8:1:2:aaaa::1'), '2001:0db8:0001:0002');
+  });
+});
+for (const [label, refusedKey] of [['per-network', 'google-ip:203.0.113.5'], ['global minute', 'google-verify-global:minute'], ['global day', 'google-verify-global:day']]) {
+  test(`I1: ${label} の制限が拒否したら 429 billing_rate_limited で、Google も呼ばれず何も保存されない`, async () => {
+    await harness({ env: GOOGLE_ENV, google: async () => goodState() }, async h => {
+        const s = await h.session('android');
+      h.refuse.add(limitName(refusedKey));
+      h.limitCalls.length = 0;
+      const r = await post(h, '/api/billing/google/verify', { purchaseToken: 't' }, s.session, '203.0.113.5');
+      assert.equal(r.status, 429); assert.equal((await r.json()).error, 'billing_rate_limited');
+      assert.equal(h.googleCalls.length, 0); assert.equal(h.stored.size, 0); assert.equal(h.doCalls, 0);
+      if (refusedKey.endsWith('day')) assert.equal(h.limitCalls.find(c => c.name === limitName(refusedKey)).daily, true);
+      else assert.equal(h.limitCalls.find(c => c.name === limitName(refusedKey)).daily, false);
+    });
+  });
+}
+test('I1: refresh(Google)は新しい3つの制限を一切参照しない', async () => {
+  await harness({ env: GOOGLE_ENV, google: async () => goodState() }, async h => {
+    const s = await h.session('android');
+    const v = await (await post(h, '/api/billing/google/verify', { purchaseToken: 't' }, s.session, '203.0.113.5')).json();
+    h.limitCalls.length = 0;
+    const r = await post(h, '/api/billing/refresh', { refreshToken: v.refreshToken }, s.session, '203.0.113.5');
+    assert.equal(r.status, 200);
+    assert.deepEqual(newLimitCalls(h, ['203.0.113.5']), []);
+    assert.deepEqual(h.limitCalls.map(c => c.name).sort(), [limitName('ip:203.0.113.5'), limitName('session:' + verify(s.session, 'session').sid)].sort());
+  });
+});
+test('I1: Apple の /api/billing/verify は新しい3つの制限を一切参照しない', async () => {
+  const apple = require('../src/billing/apple');
+  const { evaluate } = require('../src/billing/state');
+  const n = Date.now();
+  const tx = { productId: 'jp.sellira.sellerlens.pro.monthly', type: 'Auto-Renewable Subscription', environment: 'Production', originalTransactionId: '1', transactionId: '2', signedDate: n, expiresDate: n + 60000 };
+  const originalDecode = apple.decode; apple.decode = async () => tx;
+  try {
+    await harness({ env: { APPLE_IAP_PRIVATE_KEY: 'k', APPLE_IAP_KEY_ID: 'k', APPLE_IAP_ISSUER_ID: 'k' }, apple: async () => evaluate(tx, {}, 1, n) }, async h => {
+        const s = await h.session();
+      h.limitCalls.length = 0;
+      const r = await post(h, '/api/billing/verify', { signedTransaction: 'p' }, s.session, '203.0.113.5');
+      assert.equal(r.status, 200);
+      assert.deepEqual(newLimitCalls(h, ['203.0.113.5']), []);
+    });
+  } finally { apple.decode = originalDecode; }
 });

@@ -121,6 +121,7 @@ Amazonせどり向けの仕入れリサーチiPhoneアプリです。店頭で�
      |--> Keepa API ................ 未連携ユーザーの検索・グラフ(共有キー or 利用者の自前キー)
      |--> Amazon SP-API (LWA OAuth) .. 連携済みユーザーの検索・手数料見積り・出品制限・出品
      |--> App Store Server API ..... 購読状態の照会(Apple からの通知 V2 も受信)
+     |--> Google Play (oauth2.googleapis.com / Play Developer API) .. Android の購読照会(未デプロイ)
      `--> Google (gstatic) .......... AdMob SSV 検証用の公開鍵取得
 ```
 
@@ -245,7 +246,7 @@ npx wrangler deploy
 ### サーバー
 
 ```bash
-cd server && npm test        # node --test test/*.test.js。439件(2026-10-23 時点ですべて成功)
+cd server && npm test        # node --test test/*.test.js。520件(2026-12-09 時点ですべて成功)
 ```
 
 購入検証のうち Workers 上の Apple 署名検証は、テスト用 Worker で別途確認します(テスト用ルート証明書を使うため、この Worker は絶対にデプロイしない)。
@@ -419,6 +420,7 @@ LP(sellira.jp、プライバシーポリシー、お知らせページ、お問�
 
 新しいものを上に追記します(日付、1〜2行)。
 
+- 2026-12-09 全体レビューの指摘対応: Google 購入検証だけに専用の回数制限(ネットワーク /64 単位10回/分、全体300回/分・50,000回/日)、Google 認証失敗(400/401)を `billing_not_configured` にして診断ログへ出す、運用手順書の撤退手順などを訂正。**未デプロイ**。Apple 向けは不変。
 - 2026-12-09 Amazon 連携の戻りを Android 向けに暗号化(`/oauth/login?platform=android&pk=…` でアプリの公開鍵を state に署名付きで埋め込み、コールバックは ECDH+HKDF+AES-GCM の `v=2` リンクで返す)。**未デプロイ**。iOS 向け(3要素 state・平文リンク)は不変。
 - 2026-12-09 広告設定をプラットフォーム別に取得できるようにした(`GET /api/ads?platform=android` は KV の `config-android` を返し、無ければ空設定で `config` へは落とさない。`platform` 無しの iOS は不変)。**未デプロイ**で、KV の `config-android` キーも未作成。
 - 2026-12-09 Android 版に向けたサーバー側の下地として Google Play の購入検証ルート(`POST /api/billing/google/verify`、`/api/billing/session` の `platform: android`)を追加。**未デプロイ**で、本物の Google Play API では未検証(ライセンステスターでの実購入確認が必要)。Apple 向けの挙動は変更なし。

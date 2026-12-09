@@ -1,4 +1,5 @@
 'use strict';
+const { report } = require('./diagnostics');
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const SCOPE = 'https://www.googleapis.com/auth/androidpublisher';
 let cache = null; // { email, token, until }
@@ -26,6 +27,15 @@ async function accessToken(env, deps = {}) {
   const unsigned = `${enc({ alg: 'RS256', typ: 'JWT' })}.${enc({ iss: email, scope: SCOPE, aud: TOKEN_URL, iat, exp: iat + 3600 })}`;
   const sig = await getSubtle().sign('RSASSA-PKCS1-v1_5', key, Buffer.from(unsigned));
   const assertion = `${unsigned}.${b64url(sig)}`;
+  // 診断にはHTTPステータスだけを渡す(応答本文・assertion・メール・鍵は渡さない)。
+  const fail = (message, httpStatusCode) => {
+    const error = new Error(message);
+    if (httpStatusCode !== undefined) error.httpStatusCode = httpStatusCode;
+    report('google_token', error);
+    const thrown = new Error(message);
+    thrown.reported = true;
+    return thrown;
+  };
   let data;
   try {
     const res = await fetchImpl(TOKEN_URL, {
@@ -34,10 +44,13 @@ async function accessToken(env, deps = {}) {
       body: `grant_type=${encodeURIComponent('urn:ietf:params:oauth:grant-type:jwt-bearer')}&assertion=${assertion}`,
       signal: AbortSignal.timeout(15000),
     });
-    if (!res.ok) throw new Error('bad_status');
+    if (!res.ok) throw fail(res.status === 400 || res.status === 401 ? 'billing_not_configured' : 'google_unavailable', res.status);
     data = await res.json();
-  } catch { throw new Error('google_unavailable'); }
-  if (!data || typeof data.access_token !== 'string' || !data.access_token) throw new Error('google_unavailable');
+  } catch (e) {
+    if (e.reported) throw e;
+    throw fail('google_unavailable');
+  }
+  if (!data || typeof data.access_token !== 'string' || !data.access_token) throw fail('google_unavailable');
   const ttl = Number(data.expires_in) > 0 ? Number(data.expires_in) : 3600;
   cache = { email, token: data.access_token, until: now() + (ttl - 60) * 1000 };
   return data.access_token;

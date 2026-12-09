@@ -87,7 +87,7 @@ App Store で公開中の iPhone アプリ「セラーレンズ」と同じこ�
 - **iOS 版のソースが仕様書である。** 画面構成・文言・計算・状態遷移は `ios/BarcodeSedori/Sources/` を読んで同じ挙動にする。この設計書は「Android で変わる点」と「決めておくべき境界」だけを書く。iOS 版に書かれていない挙動を新しく発明しない。
 - 置き場所: リポジトリ直下の `android/`。Gradle Wrapper を含める。
 - アプリ ID(パッケージ名): `jp.sellira.sellerlens`(iOS の Bundle ID と同じ)。表示名「セラーレンズ」。
-- 対応 OS: minSdk 26(Android 8.0)、compileSdk / targetSdk 36。【設計者判断】端末識別子の仕様(5.5)が Android 8.0 から安定するため。
+- 対応 OS: minSdk 26(Android 8.0)、compileSdk 37.1 / targetSdk 36(2026-12-09 変更: 最新安定版の Compose BOM が compileSdk 37.1 以上を要求するため。実行時の挙動を決める targetSdk は 36 のまま)。【設計者判断】端末識別子の仕様(5.5)が Android 8.0 から安定するため。
 - 縦向き固定。スマートフォン向けレイアウトのみ。
 - バージョンは 1.0.0 (versionCode 1) から始める。iOS とは独立に採番する。
 
@@ -221,6 +221,14 @@ iOS の `Store/Analytics.swift` と同じ方針を Android でも構造で守る
 ### 6.4 変えないもの
 
 検索、グラフ、無料枠、IP レート制限、告知、手数料見積り、出品制限、出品、AdMob SSV は Android からそのまま使える。変更しない。
+
+### 6.5 サーバー実装のレビューで決まった、アプリ側の契約(2026-12-09 追記)
+
+- `/api/billing/refresh` が 400 `purchase_not_found` を返したら、Pro ではない扱いにし、Play Billing から購入を取り直して `/api/billing/google/verify` を呼ぶ(購読終了から90日後に保存が消えた場合や、Google が購入を無効と返した場合に起きる。Apple は同じ場面で `pro:false` を返す)。
+- `/api/billing/google/verify` と `/api/billing/refresh` の 429 は待って再試行する。購入直後に 429 や 503 が続いても、同じ purchaseToken で検証をやり直す(承認はサーバーが行い、3日以内に成功しなければ Google が自動で返金する)。
+- `GET /api/ads?platform=android` の `slots` は、キーが無い枠も `null` の枠も非表示として扱う(`config-android` が無い間は `slots: {}` が返る)。
+- Amazon 連携の戻りは `v=2` で、自分が始めた流れの鍵で復号できたものだけを受け付ける。`refresh_token=` を含む平文の戻り(iOS 用の形式)は Android では拒否する(受け付けると、別のアプリが他人のトークンを差し込める)。
+- 実機・実環境で確かめること: 支払い失敗後の猶予期間中も Pro が付くか、4要素の `state`(約250文字)が Amazon を往復するか。
 
 ## 7. 検証の方法
 

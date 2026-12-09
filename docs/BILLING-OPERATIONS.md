@@ -77,12 +77,21 @@ TestFlight/審査のSandboxも署名検証し、検証済みのSandbox購読はP
 状態: サーバーのコードとテストのみ追加済み。デプロイ、Secrets登録、本物のGoogle Play APIでの検証はいずれも未実施。`subscriptionState` のうち `ACTIVE` 以外(`IN_GRACE_PERIOD`、`CANCELED` など)の列挙名は公式リファレンスで完全には確認できていない。公開前にライセンステスターで実購入し、Proが付与されることを確認すること。
 
 - API: `POST /api/billing/session`(本文 `{"platform":"android"}`)、`POST /api/billing/google/verify`(`X-Billing-Session`、JSON `purchaseToken`)。更新は共通の `POST /api/billing/refresh`。購読DOのキーは `subscription:google:<purchaseTokenのSHA-256>`。purchaseToken(1〜2,000文字)はDOに保存し、更新時の再照会に使う。
-- 必要なSecrets(名前のみ。値はGit・チャット・ログへ載せない): `GOOGLE_PLAY_SERVICE_ACCOUNT_EMAIL`(サービスアカウントのメール)、`GOOGLE_PLAY_SERVICE_ACCOUNT_KEY`(そのJSON鍵の秘密鍵)。`wrangler secret put NAME` の標準入力で登録する。どちらかが未設定だと `platform: android` のセッション作成は503(Appleの鍵の有無は見ない)。
+- 必要なSecrets(名前のみ。値はGit・チャット・ログへ載せない): `GOOGLE_PLAY_SERVICE_ACCOUNT_EMAIL`(サービスアカウントのJSON鍵ファイルの `client_email` の値)、`GOOGLE_PLAY_SERVICE_ACCOUNT_KEY`(同じJSON鍵ファイルの `private_key` の値、つまりPEM本文。JSONファイル全体ではない。JSON全体を貼ると `billing_not_configured` になる)。`wrangler secret put NAME` の標準入力で登録する。どちらかが未設定だと `platform: android` のセッション作成は503(Appleの鍵の有無は見ない)。
 - サービスアカウントの権限: Play Consoleの「ユーザーと権限」へサービスアカウントを招待し、対象アプリ(`jp.sellira.sellerlens`)の購読の閲覧と承認(acknowledge)に必要な権限(財務データ/注文と購読の管理など)を付与する。権限の反映には時間がかかることがある。Google Cloud側ではAndroid Publisher APIを有効にする。購入は未承認だと3日で返金されるため、サーバーが有効な購読を初回照会時に承認する。
 - 鍵の更新: Google Cloudで新しいJSON鍵を作成して `GOOGLE_PLAY_SERVICE_ACCOUNT_KEY` を登録し直し、購入検証が通ることを確認してから旧鍵を削除する。鍵が漏れた場合は即時に旧鍵を削除する。
-- 撤退手順: 2つのSecretsを削除すれば `platform: android` のセッション作成は503になり、Android側の購入検証は止まる(Apple向けは影響なし)。購読DOの `subscription:google:*` は90日の保持期限で消える。Play Consoleでサービスアカウントの権限も外す。
-- 障害時: Googleへ照会できない場合は、検証済みの状態を最終照会から最大24時間まで暫定で返す(Appleと同じ)。未検証の購入は503 `billing_unavailable`。
-- 既知のリスク: 未検証の purchaseToken でもリクエストごとにGoogle APIへの照会が1回発生し、既存の制限(IPごと20回/分、セッションごと10回/分)でしか抑えられない。分散したクライアントがPlay Developer APIのクォータを消費し得る。Googleが拒否したトークンは何も保存しない(照会に成功したときだけ purchaseToken を保存する)。
+- 撤退手順: 購読の検証はSecretsが無いと更新(refresh)も503になるため、Androidの有効な購読者がいる間は止められない。先にAndroid版の販売を止め、既存の購読がすべて終了するのを待ってから、2つのSecretsを削除する(`platform: android` のセッション作成が503になる。Apple向けは影響なし)。購読者がいる間にSecretsを削除すると、refreshが503になり、有料のAndroidユーザー全員が最長15分でProを失う。購読DOの `subscription:google:*` は90日の保持期限で消える。Play Consoleでサービスアカウントの権限も外す。
+- 障害時: Googleへ照会できない(`google_unavailable`: 5xx、通信失敗、タイムアウト)場合は、検証済みの状態を最終照会から最大24時間まで暫定で返す(Appleと同じ)。未検証の購入は503 `billing_unavailable`。トークンエンドポイントの400/401(鍵とメールの不一致、削除済みの鍵、時計のずれなど)とPlay APIの401/403は `billing_not_configured`(503)になり、24時間の暫定期間は適用されない(誤った鍵・差し替え後の鍵ではAndroidの購読者が保護されない)。診断ログは `google_token`(トークンエンドポイント)と既存の `google_subscription_api` に、失敗種別とHTTPステータスだけが出る(本文・鍵・メールは出さない)。鍵が漏れた場合は、鍵の削除に加えてサービスアカウント自体を無効化する(発行済みのアクセストークンは最長1時間有効なまま残る可能性がある。未確認)。
+- 既知のリスクと検証回数の上限: 未検証の purchaseToken でもリクエストごとにGoogle APIへの照会が1回発生する。`POST /api/billing/google/verify` だけに次の上限を課す(定数は `server/src/billing/service.js` の `GOOGLE_VERIFY_*`): 共有のIP単位20回/分(生のアドレス単位)、セッション10回/分、ネットワーク(IPv6は/64)単位10回/分、全体300回/分と50,000回/日。超えると429 `billing_rate_limited`。数値は実トラフィックにも、Googleの実際のクォータにも合わせていない(クォータは確認できていない)。全体の上限に達すると新規の検証は429で止まるが、`/api/billing/refresh` には新しい上限を課していないため既存購読者の更新は動き続ける。不正な purchaseToken(空・文字列以外・2,001文字以上)はセッション・ネットワーク・全体の枠を消費しない。Googleが拒否したトークンは何も保存しない(照会に成功したときだけ purchaseToken を保存する)。
+
+### デプロイ前に必要な作業(いずれも未実施)
+
+- 2つのSecretsを登録する。
+- Play Consoleでサービスアカウントに購読の閲覧と管理に必要な権限を付与し、Google CloudのプロジェクトでGoogle Play Android Developer APIを有効にする(正確な権限名は実際のコンソールで確認していない)。
+- ステージングでライセンステスターの購入を使い、次を確認する: 購入でProになり承認(acknowledge)される / 15分後のrefreshでもProが続く / 支払い失敗後の猶予期間中もProが続く / 解約後に期限が切れたらProでなくなる。
+- Android版の公開前にKVのキー `config-android` を作る。
+- Cloudflareのキャッシュルールが、クエリ文字列を無視して `/api/ads` を配信していないことを確認する。
+- 実際のAmazonで、4要素のOAuth `state`(約250文字)が往復で保たれることを確認する。
 - sidと購入の `obfuscatedExternalAccountId` の一致は要求しない(再インストール後の復元でsidが変わるため。Appleと同じ扱い)。
 
 ## プライバシー説明の更新

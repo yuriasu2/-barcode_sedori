@@ -15,7 +15,7 @@
 - iOS 版のソース(`ios/BarcodeSedori/Sources/`)が仕様書。文言・既定値・判定は iOS の該当ファイルを読んで同じにする。iOS に無い挙動を発明しない。
 - `ios/` と `server/` 以下のファイルを変更しない。
 - アプリ ID と namespace は `jp.sellira.sellerlens`。デバッグビルドにも `applicationIdSuffix` を付けない。表示名は「セラーレンズ」。
-- `minSdk = 26`、`compileSdk = 36`、`targetSdk = 36`、`versionCode = 1`、`versionName = "1.0.0"`。縦向き固定。
+- `minSdk = 26`、`compileSdk = 37.1`(2026-12-09 変更: 最新安定版の Compose BOM が compileSdk 37.1 以上を要求するため。実行時の挙動を決める targetSdk は 36 のまま)、`targetSdk = 36`、`versionCode = 1`、`versionName = "1.0.0"`。縦向き固定。
 - 依存ライブラリのバージョンは着手時点の最新安定版を公式ドキュメントで確認し、`android/gradle/libs.versions.toml` に1か所で書く。
 - アプリに入れてよい依存: Compose BOM 配下(ui、material3、ui-tooling)、activity-compose、lifecycle(viewmodel-compose、runtime-compose)、datastore-preferences、OkHttp、kotlinx-serialization-json、kotlinx-coroutines-android。テスト用に JUnit 4、kotlinx-coroutines-test、OkHttp MockWebServer。これ以外を足すときは実装せずに報告する(Hilt、Retrofit、Room、Robolectric は入れない)。
 - 秘密値をコミットしない。`android/local.properties`、`*.jks`、`*.keystore` は git 管理外にする。

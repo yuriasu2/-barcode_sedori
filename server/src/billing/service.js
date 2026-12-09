@@ -5,6 +5,13 @@ const apple = require('./apple');
 const { evaluate } = require('./state');
 const google = require('./google');
 const { report } = require('./diagnostics');
+const { rateLimitKeyFor } = require('../ipRateLimit');
+// Google検証の1ネットワーク(IPv6は/64)あたりの上限(回/分)。Play APIの照会の水増しを防ぐ。運用で調整できる。
+const GOOGLE_VERIFY_PER_NETWORK_PER_MINUTE = 10;
+// Google検証の全体上限(回/分)。Play APIのクォータ枯渇を防ぐ。実トラフィックでは未調整で、調整できる。
+const GOOGLE_VERIFY_GLOBAL_PER_MINUTE = 300;
+// Google検証の全体上限(回/日)。Play APIの日次クォータ枯渇を防ぐ。実クォータは未確認で、調整できる。
+const GOOGLE_VERIFY_GLOBAL_PER_DAY = 50000;
 const DAY = 86400000;
 const verifiedRequests = new WeakMap();
 async function call(name, body) {
@@ -81,9 +88,12 @@ function register(router) {
   }
   route('/api/billing/google/verify', async req => {
     const s = session(req.headers);
-    await limit(`session:${s.sid}`, 10);
     const purchaseToken = req.body?.purchaseToken;
     if (typeof purchaseToken !== 'string' || purchaseToken.length < 1 || purchaseToken.length > 2000) throw new Error('invalid_purchase');
+    await limit(`session:${s.sid}`, 10);
+    await limit(`google-ip:${rateLimitKeyFor(req.headers['cf-connecting-ip'] || 'local')}`, GOOGLE_VERIFY_PER_NETWORK_PER_MINUTE);
+    await limit('google-verify-global:minute', GOOGLE_VERIFY_GLOBAL_PER_MINUTE);
+    await limit('google-verify-global:day', GOOGLE_VERIFY_GLOBAL_PER_DAY, true);
     return googleEntitlement(s, google.tokenHash(purchaseToken), { purchaseToken, force: true });
   });
   route('/api/billing/verify', async req => {
