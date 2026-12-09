@@ -59,6 +59,7 @@ class DataStoreKeyValueStore internal constructor(
     }
 
     private val cache = ConcurrentHashMap<String, Any>()
+    private val lock = Any()
     private val queue = Channel<Op>(Channel.UNLIMITED)
 
     init {
@@ -88,8 +89,11 @@ class DataStoreKeyValueStore internal constructor(
         require(value == null || value is String || value is Boolean || value is Int) {
             "未対応の型: ${value?.javaClass?.name}"
         }
-        if (value == null) cache.remove(key) else cache[key] = value
-        queue.trySend(Op.Write(key, value))
+        // メモリへの反映とキューへの追加を不可分にし、並行する put でも最後にメモリへ入った値が最後にディスクへ書かれる
+        synchronized(lock) {
+            if (value == null) cache.remove(key) else cache[key] = value
+            queue.trySend(Op.Write(key, value))
+        }
     }
 
     /** これまでの `put` がすべてディスクへ書かれる(または失敗する)まで待つ。テスト用。 */
