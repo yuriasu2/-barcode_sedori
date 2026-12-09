@@ -32,6 +32,13 @@
  * 同じstateを何度でも検証に通せる)。これはAmazon側が同一state・同一認可コードを
  * 使った再送を許さない(認可コードは一度きりで無効化される)ため実害は無いと判断している。
  *
+ * Android向け(2026-12-09追加): Androidでは任意のアプリが同じカスタムスキームを登録できるため、
+ * refresh tokenを平文のディープリンクで返さない。/oauth/login?platform=android&pk=<公開鍵> で
+ * アプリの使い捨てP-256公開鍵(非圧縮点65バイトのbase64url)を受け取り、stateへ署名付きで埋め込む
+ * (4要素: `<issuedAtMs>.<nonce>.<payload>.<hmacHex>`、署名対象は`<issuedAtMs>.<nonce>.<payload>`)。
+ * コールバックでは ECDH(P-256) -> HKDF-SHA256 -> AES-256-GCM で暗号化して
+ * `barcodesedori://spapi-auth?v=2&epk=&iv=&ct=` を返す。iOS向け(3要素state・平文リンク)は不変。
+ *
  * 署名鍵はOAUTH_STATE_SECRET(既存のWorker secretとは別の専用環境変数)を使う。
  * 未設定時は署名できないため、黙って署名なしで通す(=誰でも偽造stateを作れてしまう)ことは
  * 絶対に避け、/oauth/login 自体を503で拒否する(フェイルセーフ優先)。
@@ -49,6 +56,9 @@ const crypto = require('crypto');
 const LWA_TOKEN_URL = 'https://api.amazon.com/auth/o2/token';
 
 const STATE_TTL_MS = 10 * 60 * 1000; // 10分
+
+// Android向け暗号化(サーバーとAndroidアプリで一致させる。変えない)
+const AUTH_V2_LABEL = 'sellerlens-spapi-auth-v2';
 
 /** globalThis.crypto.subtle優先、無ければNodeのwebcryptoへフォールバックする(admobSsv.jsと同じ)。 */
 function getSubtle() {
@@ -86,61 +96,158 @@ function hexToBytes(hex) {
   return bytes;
 }
 
+function bytesToBase64Url(buf) {
+  return Buffer.from(buf).toString('base64url');
+}
+
+/** base64url(パディング無し)文字列をUint8Arrayへ。形式が不正ならnull。 */
+function base64UrlToBytes(str) {
+  if (typeof str !== 'string' || str.length === 0 || !/^[A-Za-z0-9_-]+$/.test(str)) return null;
+  return new Uint8Array(Buffer.from(str, 'base64url'));
+}
+
+/** 公開鍵(65バイト・先頭0x04)の形をチェックする。曲線上の点かどうかは別途importKeyで確認する。 */
+function isUncompressedPointShape(bytes) {
+  return bytes instanceof Uint8Array && bytes.length === 65 && bytes[0] === 0x04;
+}
+
+/** アプリの公開鍵をP-256のECDH鍵としてインポートする(曲線上に無い点はここで例外になる)。 */
+async function importAppPublicKey(bytes) {
+  return getSubtle().importKey('raw', bytes, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+}
+
 /**
  * 新しいstateを生成する。OAUTH_STATE_SECRET未設定時はnullを返す
  * (呼び出し側=handleOAuthLoginがフェイルセーフに倒して503にする)。
  * @param {number} [nowOverride] テスト用: 発行時刻を固定したいときに渡す。
+ * @param {{platform: 'android', publicKey: string}} [extra] Android用。publicKeyは65バイトの点のbase64url。
+ *   省略時は従来どおりの3要素state。
  */
-async function _createState(nowOverride) {
+async function _createState(nowOverride, extra) {
   const secret = process.env.OAUTH_STATE_SECRET;
   if (!secret) return null;
 
   const issuedAtMs = nowOverride !== undefined ? nowOverride : Date.now();
   const nonce = crypto.randomBytes(16).toString('hex');
+  let signedPart = `${issuedAtMs}.${nonce}`;
+  if (extra) {
+    const payload = Buffer.from(
+      JSON.stringify({ p: extra.platform, pk: extra.publicKey }),
+      'utf8'
+    ).toString('base64url');
+    signedPart = `${signedPart}.${payload}`;
+  }
   const key = await importHmacKey(secret);
-  const signature = await getSubtle().sign(
-    'HMAC',
-    key,
-    new TextEncoder().encode(`${issuedAtMs}.${nonce}`)
-  );
-  return `${issuedAtMs}.${nonce}.${bytesToHex(signature)}`;
+  const signature = await getSubtle().sign('HMAC', key, new TextEncoder().encode(signedPart));
+  return `${signedPart}.${bytesToHex(signature)}`;
 }
 
 /**
- * stateを検証する。署名が正しく、かつ発行からSTATE_TTL_MS以内であればtrueを返す。
- * サーバー側の状態を一切参照しない(自己完結トークンのため「消費」の概念は無い。
- * 関数名は呼び出し側=handleOAuthCallbackとの互換のため_verifyAndConsumeStateのまま残す)。
- * OAUTH_STATE_SECRET未設定時は検証しようがないためfalseを返す。
+ * stateを検証して中身を返す。署名が正しく、かつ発行からSTATE_TTL_MS以内なら valid: true。
+ * - 3要素(iOS): platform 'ios'、publicKey null。
+ * - 4要素(Android): payloadが {p:'android', pk:<65バイト・先頭0x04>} であること。署名はpayloadまで含む。
+ * - それ以外の要素数は無効。
+ * サーバー側の状態は参照しない(自己完結トークンのため「消費」の概念は無い)。
  */
-async function _verifyAndConsumeState(state) {
-  if (!state || typeof state !== 'string') return false;
+async function _readState(state) {
+  const invalid = { valid: false, platform: 'ios', publicKey: null };
+  if (!state || typeof state !== 'string') return invalid;
   const secret = process.env.OAUTH_STATE_SECRET;
-  if (!secret) return false;
+  if (!secret) return invalid;
 
   const parts = state.split('.');
-  if (parts.length !== 3) return false;
-  const [issuedAtStr, nonce, signatureHex] = parts;
-  if (!issuedAtStr || !nonce || !signatureHex) return false;
+  if (parts.length !== 3 && parts.length !== 4) return invalid;
+  if (parts.some((p) => !p)) return invalid;
+  const isAndroid = parts.length === 4;
+  const [issuedAtStr, nonce] = parts;
+  const signatureHex = parts[parts.length - 1];
+  const signedPart = parts.slice(0, parts.length - 1).join('.');
 
   const issuedAtMs = Number(issuedAtStr);
-  if (!Number.isFinite(issuedAtMs)) return false;
+  if (!Number.isFinite(issuedAtMs)) return invalid;
 
   const signatureBytes = hexToBytes(signatureHex);
-  if (!signatureBytes) return false;
+  if (!signatureBytes) return invalid;
 
   const key = await importHmacKey(secret);
   const valid = await getSubtle().verify(
     'HMAC',
     key,
     signatureBytes,
-    new TextEncoder().encode(`${issuedAtStr}.${nonce}`)
+    new TextEncoder().encode(signedPart)
   );
-  if (!valid) return false;
+  if (!valid) return invalid;
 
-  if (Date.now() - issuedAtMs > STATE_TTL_MS) return false;
+  if (Date.now() - issuedAtMs > STATE_TTL_MS) return invalid;
 
-  return true;
+  if (!isAndroid) return { valid: true, platform: 'ios', publicKey: null };
+
+  // 署名は正しいが、payloadの中身も厳密に確認する。
+  let parsed;
+  try {
+    const payloadBytes = base64UrlToBytes(parts[2]);
+    if (!payloadBytes) return invalid;
+    parsed = JSON.parse(Buffer.from(payloadBytes).toString('utf8'));
+  } catch (_) {
+    return invalid;
+  }
+  if (!parsed || typeof parsed !== 'object' || parsed.p !== 'android') return invalid;
+  const publicKey = base64UrlToBytes(parsed.pk);
+  if (!isUncompressedPointShape(publicKey)) return invalid;
+  return { valid: true, platform: 'android', publicKey };
 }
+
+/**
+ * stateを検証する(true/false)。_readStateのvalidを返す。
+ * 関数名は呼び出し側との互換のため_verifyAndConsumeStateのまま残す。
+ */
+async function _verifyAndConsumeState(state) {
+  return (await _readState(state)).valid;
+}
+
+/**
+ * アプリの公開鍵宛てにpayloadを暗号化する(ECDH P-256 -> HKDF-SHA256 -> AES-256-GCM)。
+ * 方式は固定(Android側と一致):
+ * - key = HKDF-SHA256(ikm=ECDH共有秘密のX座標32バイト, salt=ゼロ32バイト,
+ *         info=UTF8("sellerlens-spapi-auth-v2") || epk(65) || アプリ公開鍵(65), 32バイト)
+ * - ct = AES-256-GCM(key, iv(12バイト乱数), UTF8(JSON.stringify(payload)), AAD=UTF8(ラベル)) の暗号文||タグ16バイト
+ * @returns {Promise<{epk: string, iv: string, ct: string}>} 3つともbase64url(パディング無し)
+ */
+async function _encryptForApp(appPublicKey, payload) {
+  const subtle = getSubtle();
+  if (!isUncompressedPointShape(appPublicKey)) {
+    throw new Error('invalid app public key');
+  }
+  const appKey = await importAppPublicKey(appPublicKey);
+  const ephemeral = await subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+  const epk = new Uint8Array(await subtle.exportKey('raw', ephemeral.publicKey));
+  const shared = await subtle.deriveBits({ name: 'ECDH', public: appKey }, ephemeral.privateKey, 256);
+
+  const hkdfKey = await subtle.importKey('raw', shared, 'HKDF', false, ['deriveKey']);
+  const label = new TextEncoder().encode(AUTH_V2_LABEL);
+  const info = new Uint8Array(label.length + epk.length + appPublicKey.length);
+  info.set(label, 0);
+  info.set(epk, label.length);
+  info.set(appPublicKey, label.length + epk.length);
+  const aesKey = await subtle.deriveKey(
+    { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info },
+    hkdfKey,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt']
+  );
+
+  const iv = crypto.randomBytes(12);
+  const ct = await subtle.encrypt(
+    { name: 'AES-GCM', iv, additionalData: label },
+    aesKey,
+    new TextEncoder().encode(JSON.stringify(payload))
+  );
+  return { epk: bytesToBase64Url(epk), iv: bytesToBase64Url(iv), ct: bytesToBase64Url(new Uint8Array(ct)) };
+}
+
+// テストで暗号化失敗を再現するための差し込み口(呼び出しはここ経由)。
+const _internals = { encryptForApp: _encryptForApp };
 
 function escapeHtml(str) {
   return String(str)
@@ -181,7 +288,28 @@ async function handleOAuthLogin(req, res) {
 
   const sellerCentralUrl = process.env.SELLER_CENTRAL_URL || 'https://sellercentral.amazon.co.jp';
 
-  const state = await _createState();
+  const query = req.query || {};
+  let stateExtra;
+  if (query.platform === 'android') {
+    // Android: アプリの使い捨て公開鍵を検証し、stateへ埋め込む。不正ならAmazonへ行かせない。
+    const pkBytes = base64UrlToBytes(query.pk);
+    let pkOk = isUncompressedPointShape(pkBytes);
+    if (pkOk) {
+      try {
+        await importAppPublicKey(pkBytes);
+      } catch (_) {
+        pkOk = false;
+      }
+    }
+    if (!pkOk) {
+      return res
+        .status(400)
+        .html(renderErrorHtml('リクエストエラー', 'アプリの公開鍵(pk)が不正です。アプリを更新してもう一度お試しください。'));
+    }
+    stateExtra = { platform: 'android', publicKey: query.pk };
+  }
+
+  const state = await _createState(undefined, stateExtra);
   if (state === null) {
     // OAUTH_STATE_SECRET未設定。署名鍵が無いとstateの真正性を検証できないため、
     // 黙って署名なしのstateで通す(=第三者が偽造したstateでコールバックを騙せてしまう)
@@ -219,7 +347,8 @@ async function handleOAuthCallback(req, res) {
   const spapiOauthCode = query.spapi_oauth_code;
   const sellingPartnerId = query.selling_partner_id;
 
-  if (!(await _verifyAndConsumeState(state))) {
+  const stateInfo = await _readState(state);
+  if (!stateInfo.valid) {
     return res
       .status(403)
       .html(renderErrorHtml('認証エラー', '認証セッションが無効です。もう一度お試しください。'));
@@ -304,9 +433,27 @@ async function handleOAuthCallback(req, res) {
   // トークンはディープリンクでのみアプリへ渡す。
   const refreshToken = tokenJson.refresh_token;
 
-  const deepLinkUrl = `barcodesedori://spapi-auth?refresh_token=${encodeURIComponent(
-    refreshToken
-  )}&selling_partner_id=${encodeURIComponent(sellingPartnerId || '')}`;
+  let deepLinkUrl;
+  if (stateInfo.platform === 'android') {
+    // Android: 平文では返さず、アプリの公開鍵宛てに暗号化する。失敗しても平文へは落とさない。
+    // (ここで例外を握る際、トークンや出品者IDをログへ出さない)
+    try {
+      const { epk, iv, ct } = await _internals.encryptForApp(stateInfo.publicKey, {
+        refresh_token: refreshToken,
+        selling_partner_id: sellingPartnerId || '',
+      });
+      deepLinkUrl = `barcodesedori://spapi-auth?v=2&epk=${epk}&iv=${iv}&ct=${ct}`;
+    } catch (_) {
+      console.error('[oauth] android payload encryption failed');
+      return res
+        .status(500)
+        .html(renderErrorHtml('認証エラー', '認証結果の暗号化に失敗しました。もう一度お試しください。'));
+    }
+  } else {
+    deepLinkUrl = `barcodesedori://spapi-auth?refresh_token=${encodeURIComponent(
+      refreshToken
+    )}&selling_partner_id=${encodeURIComponent(sellingPartnerId || '')}`;
+  }
 
   const html = `<!DOCTYPE html>
 <html lang="ja">
@@ -333,5 +480,8 @@ module.exports = {
   handleOAuthCallback,
   _createState,
   _verifyAndConsumeState,
+  _readState,
+  _encryptForApp,
+  _internals,
   STATE_TTL_MS,
 };

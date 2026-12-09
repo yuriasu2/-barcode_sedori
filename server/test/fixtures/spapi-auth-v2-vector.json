@@ -1,0 +1,12 @@
+{
+  "note": "テスト専用。本物の鍵やトークンではない",
+  "appPrivateKeyPkcs8": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgNqte2lGwGYBa1DF/5jPVDHEgwBZc5eomWrN+Zfzrar6hRANCAAR9WuUWcX/37LdP9GRm6z1XuKNIMJi4Lv2sjvkilJGznc3yE27fJLuVF1E5FD2lpxIp1+H7MURrd85VZO4QQNEX",
+  "appPublicKey": "BH1a5RZxf_fst0_0ZGbrPVe4o0gwmLgu_ayO-SKUkbOdzfITbt8ku5UXUTkUPaWnEinX4fsxRGt3zlVk7hBA0Rc",
+  "epk": "BCvKywQJQSS403Mc1WhgJThs-OFZiDsmB15ftAMCfMRnC5nwl7-429DWnsSaKsID5e7K9qe3p2BVK_VNAOReIBw",
+  "iv": "G7wQFI3iuubFjf9v",
+  "ct": "hXjJG29QLpCPDO--Afe3fSjvcfs0jxmfOHphND1wabc6NfCyHTVnTZkeyJA6Y3GE3QybMfZ0WvENmYZX3zhMrEQjwV-vdf06x6oFi0A2Y8fhj5C6LziiEh05vvmFsXE",
+  "plaintext": {
+    "refresh_token": "Atzr|test-refresh-token",
+    "selling_partner_id": "A1TESTSELLER"
+  }
+}

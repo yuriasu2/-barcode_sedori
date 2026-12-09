@@ -134,7 +134,7 @@ Amazonせどり向けの仕入れリサーチiPhoneアプリです。店頭で�
 | 検索の経路 | リクエストに SP-API 認証情報(利用者の refresh token)があれば SP-API 経路(自分の Amazon 枠で取得、無料枠消費なし、オファー一覧と `profitInputs` を同梱)。無ければ Keepa 経路(共有キーまたは `X-Keepa-Key` の自前キー、`history=1` でグラフ用データを先入れ) |
 | コード判定 | `server/src/instore/convert.js`。978/979 始まりは ISBN、チェックデジットが正しい13桁は JAN、191/192 始まり(書籍 JAN 2段目)と不正コードは未解決として扱う |
 | 認可 | `server/src/billing/service.js` が入口で署名を検証し、Pro 判定を提供。出品系は Pro + SP-API 連携 + 出品者 ID が必須 |
-| OAuth | `server/src/oauth.js`。state は HMAC-SHA256 署名付きの自己完結トークン(サーバー側に状態を持たない)。完了後は `barcodesedori://spapi-auth` のディープリンクでアプリへ渡し、アプリは `ASWebAuthenticationSession` で受け取って検証後に Keychain へ保存。refresh token はサーバーに保存しない |
+| OAuth | `server/src/oauth.js`。state は HMAC-SHA256 署名付きの自己完結トークン(サーバー側に状態を持たない)。完了後は `barcodesedori://spapi-auth` のディープリンクでアプリへ渡し、アプリは `ASWebAuthenticationSession` で受け取って検証後に Keychain へ保存。refresh token はサーバーに保存しない。Android 向け(`/oauth/login?platform=android&pk=<アプリの公開鍵>`)は公開鍵つきの4要素 state を使い、戻りは ECDH(P-256)+HKDF-SHA256+AES-256-GCM で暗号化した `barcodesedori://spapi-auth?v=2&epk=&iv=&ct=` で返す(平文のトークンを URL に載せない。**未デプロイ**) |
 | キャッシュ | L1 は isolate 内の LRU、L2 は Cloudflare Cache API(`server/src/sharedCache.js`)。L2 に載せるのは Keepa 経路の検索結果とグラフ生データのみ。TTL は Keepa 経路の検索30分、グラフ生データ6時間(`GRAPH_CACHE_TTL_MS`)。広告設定・告知・無料枠設定は KV を60秒キャッシュ。ローカルの `wrangler dev` では Cache API が働かない |
 | コアレッシング | `server/src/keepaCoalesce.js`。同一商品への同時リクエストを1回の Keepa 取得にまとめる(isolate 内のベストエフォート) |
 | Keepa スロットル | `server/src/keepaThrottle.js`。補充レート `KEEPA_REFILL_PER_MIN`(wrangler.jsonc では5)に基づきトークン残量を推定し、枯渇時は待たせず即 `keepa_busy` を返す。枯渇に向かうときは適応ブレーキで無料側を先に遅くする。Keepa プランを上げたら `wrangler.jsonc` の値も更新して再デプロイが必要 |
@@ -419,6 +419,7 @@ LP(sellira.jp、プライバシーポリシー、お知らせページ、お問�
 
 新しいものを上に追記します(日付、1〜2行)。
 
+- 2026-12-09 Amazon 連携の戻りを Android 向けに暗号化(`/oauth/login?platform=android&pk=…` でアプリの公開鍵を state に署名付きで埋め込み、コールバックは ECDH+HKDF+AES-GCM の `v=2` リンクで返す)。**未デプロイ**。iOS 向け(3要素 state・平文リンク)は不変。
 - 2026-12-09 広告設定をプラットフォーム別に取得できるようにした(`GET /api/ads?platform=android` は KV の `config-android` を返し、無ければ空設定で `config` へは落とさない。`platform` 無しの iOS は不変)。**未デプロイ**で、KV の `config-android` キーも未作成。
 - 2026-12-09 Android 版に向けたサーバー側の下地として Google Play の購入検証ルート(`POST /api/billing/google/verify`、`/api/billing/session` の `platform: android`)を追加。**未デプロイ**で、本物の Google Play API では未検証(ライセンステスターでの実購入確認が必要)。Apple 向けの挙動は変更なし。
 - 2026-11-23 Keepaトークン残量が60を下回るとSlack(#keepaトークン通知)へ通知(1時間に1回まで)。Webhook URLはsecret `SLACK_WEBHOOK_URL`。
