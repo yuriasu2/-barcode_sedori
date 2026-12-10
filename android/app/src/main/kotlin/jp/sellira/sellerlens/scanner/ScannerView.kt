@@ -1,6 +1,5 @@
 package jp.sellira.sellerlens.scanner
 
-import android.os.SystemClock
 import androidx.camera.view.CameraController
 import androidx.camera.view.LifecycleCameraController
 import androidx.camera.view.PreviewView
@@ -9,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,31 +66,30 @@ fun ScannerView(
         }
     }
 
-    // 解析スレッド(1本)。画面を離れるときに止める。結果は MlKitAnalyzer がメインへ渡す。
+    // 解析スレッド(1本)と解析器(1つ)。解析器はカメラへ1度だけ渡し、画面を離れるときに閉じる。
+    // モードの切替は解析器のモードを書き換えるだけにする(作り直すと座標変換の行列が届かなくなる)。
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
-    DisposableEffect(Unit) {
-        onDispose { analysisExecutor.shutdown() }
+    val analyzer = remember {
+        ScanAnalyzer(
+            callbackExecutor = ContextCompat.getMainExecutor(context),
+            initialOcrMode = isOcrMode,
+            onFound = { found, isOcr ->
+                highlight = Highlight(found.mapNotNull { it.box }, if (isOcr) 6 else 0)
+                for (item in found) currentOnDetected(item.code)
+            },
+        )
     }
-
-    // モードごとに解析器を作り直す。切り替えるとき・離れるときに古い方を確実に閉じる。
-    DisposableEffect(controller, isOcrMode) {
-        val mainExecutor = ContextCompat.getMainExecutor(context)
-        val onFound: (List<DetectedCode>) -> Unit = { found ->
-            highlight = Highlight(found.mapNotNull { it.box }, if (isOcrMode) 6 else 0)
-            for (item in found) currentOnDetected(item.code)
-        }
-        val analyzer = if (isOcrMode) {
-            ScanAnalyzer.ocr(mainExecutor, SystemClock::elapsedRealtime, onFound)
-        } else {
-            ScanAnalyzer.barcode(mainExecutor, onFound)
-        }
+    DisposableEffect(controller, analyzer) {
         controller.setImageAnalysisAnalyzer(analysisExecutor, analyzer)
         onDispose {
             controller.clearImageAnalysisAnalyzer()
             analyzer.close()
+            analysisExecutor.shutdown()
             highlight = null
         }
     }
+    SideEffect { analyzer.isOcrMode = isOcrMode }
+    LaunchedEffect(isOcrMode) { highlight = null }
 
     // カメラを動かす条件を外れたら止める(カメラを掴みっぱなしにしない)。
     DisposableEffect(controller, running, lifecycleOwner) {
