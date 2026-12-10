@@ -108,7 +108,7 @@ object GraphMath {
      * 履歴一覧のミニ順位グラフ。[rows] は [時刻(秒), 順位] で、[endSeconds] までの直近1年が対象。
      * 返す点は 0〜1 の正規化座標: [ChartPoint.time] は左端(1年前)が 0・右端([endSeconds])が 1、
      * [ChartPoint.value] は順位の数字が大きいほど上(0 に近い)で、全部同じ順位なら 0.5。
-     * 順位が 0 以下の行で線を区切り、点が2つ未満の線は捨てる。線は階段状(水平→垂直)の頂点に直す。
+     * 順位が 0 以下の行で線を区切り、点が2つ未満の線は捨てる。点はそのまま返す(描画側が直線でつなぐ。iOS と同じ)。
      */
     fun miniRankSegments(
         rows: List<List<Double>>,
@@ -124,7 +124,7 @@ object GraphMath {
         val result = mutableListOf<List<ChartPoint>>()
         var current = mutableListOf<ChartPoint>()
         fun flush() {
-            if (current.size > 1) result.add(stepVertices(current))
+            if (current.size > 1) result.add(current)
             current = mutableListOf()
         }
         for (row in valid) {

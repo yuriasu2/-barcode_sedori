@@ -2,6 +2,7 @@ package jp.sellira.sellerlens.ui.products
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,17 +17,23 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import jp.sellira.sellerlens.R
@@ -53,17 +60,13 @@ internal object HistoryRowText {
     fun usedPrice(item: ScanHistoryItem): String? =
         item.prices?.used?.let { withSellerCount("中古品:¥$it", item.sellerCounts?.used) }
 
-    /** 新品・中古のうち取れたものを空白2つでつなぐ。どちらも無ければ null(行ごと出さない)。 */
-    fun priceLine(item: ScanHistoryItem): String? =
-        listOfNotNull(newPrice(item), usedPrice(item)).takeIf { it.isNotEmpty() }?.joinToString("  ")
-
     private fun withSellerCount(text: String, count: Int?): String =
         if (count == null) text else "${text}(出品者${count}人)"
 }
 
 /**
  * 履歴1行。左にサムネイル(50dp)とミニ順位グラフ、右にタイトル・検索日/コード/順位・価格。
- * 右側の文字は幅に合わせて末尾を省略する(日付 > コード > 順位の優先で残す)。
+ * 検索日/コード/順位の行と価格の行は、収まらなければ 0.7 倍まで縮め、それでも入らない項目は次の行へ送る。
  * 利益アラートの枠とカートへの一括追加は段階4。
  */
 @Composable
@@ -108,33 +111,100 @@ fun HistoryRow(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                CaptionText(stringResource(R.string.products_row_scanned_at, HistoryRowText.scannedAt(item, zone)), secondary)
-                CaptionText(HistoryRowText.code(item), secondary, Icons.Filled.QrCodeScanner)
-                HistoryRowText.rank(item)?.let {
-                    CaptionText(it, secondary, Icons.AutoMirrored.Filled.ShowChart, Modifier.weight(1f, fill = false))
+            FitFlow(
+                items = listOfNotNull(
+                    FitItem(stringResource(R.string.products_row_scanned_at, HistoryRowText.scannedAt(item, zone))),
+                    FitItem(HistoryRowText.code(item), Icons.Filled.QrCodeScanner),
+                    HistoryRowText.rank(item)?.let { FitItem(it, Icons.AutoMirrored.Filled.ShowChart) },
+                ),
+                color = secondary,
+                spacing = 8.dp,
+            )
+            val prices = listOfNotNull(HistoryRowText.newPrice(item), HistoryRowText.usedPrice(item))
+            if (prices.isNotEmpty()) {
+                FitFlow(items = prices.map { FitItem(it) }, color = MaterialTheme.colorScheme.onSurface, spacing = 10.dp)
+            }
+        }
+    }
+}
+
+private class FitItem(val text: String, val icon: ImageVector? = null)
+
+private const val CaptionSizeSp = 11f
+private const val IconSizeDp = 12f
+private const val IconGapDp = 3f
+private val ShrinkScales = (0..6).map { 1f - 0.05f * it }
+
+/**
+ * 1行に収まらないとき、行全体の文字とアイコンを同じ割合で 0.7 倍まで縮める(iOS の minimumScaleFactor(0.7) と同じ)。
+ * 0.7 倍でも収まらなければ、入りきらない項目を次の行へ送る(数字を「…」で切らない)。
+ * 幅は [rememberTextMeasurer] で先に測るので、縮める過程で表示がちらつかない。
+ */
+@Composable
+private fun FitFlow(items: List<FitItem>, color: Color, spacing: Dp, modifier: Modifier = Modifier) {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    // Text が使うのと同じ書体・字間で測る(字間の違いで実際より狭く見積もらないため)。
+    val baseStyle = LocalTextStyle.current
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val maxPx = constraints.maxWidth.toFloat()
+        val plan = remember(items, maxPx, density, baseStyle) {
+            with(density) {
+                fun widthOf(item: FitItem, scale: Float): Float {
+                    val text = measurer.measure(
+                        item.text,
+                        baseStyle.copy(fontSize = (CaptionSizeSp * scale).sp),
+                        softWrap = false,
+                        maxLines = 1,
+                    ).size.width
+                    return text + if (item.icon != null) ((IconSizeDp + IconGapDp) * scale).dp.toPx() else 0f
+                }
+                val gap = spacing.toPx()
+                val slack = 2.dp.toPx()
+                val fitting = ShrinkScales.firstOrNull { scale ->
+                    items.sumOf { widthOf(it, scale).toDouble() } + gap * (items.size - 1) + slack <= maxPx
+                }
+                if (fitting != null) {
+                    fitting to listOf(items)
+                } else {
+                    val minScale = ShrinkScales.last()
+                    val lines = mutableListOf<MutableList<FitItem>>()
+                    var used = 0f
+                    for (item in items) {
+                        val w = widthOf(item, minScale)
+                        if (lines.isEmpty() || used + gap + w + slack > maxPx) {
+                            lines.add(mutableListOf(item))
+                            used = w
+                        } else {
+                            lines.last().add(item)
+                            used += gap + w
+                        }
+                    }
+                    minScale to lines.toList()
                 }
             }
-            HistoryRowText.priceLine(item)?.let {
-                CaptionText(it, MaterialTheme.colorScheme.onSurface, modifier = Modifier.fillMaxWidth())
+        }
+        val (scale, lines) = plan
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            for (line in lines) {
+                Row(horizontalArrangement = Arrangement.spacedBy(spacing), verticalAlignment = Alignment.CenterVertically) {
+                    for (item in line) {
+                        if (item.icon == null) {
+                            CaptionText(item.text, color, scale)
+                        } else {
+                            Row(horizontalArrangement = Arrangement.spacedBy((IconGapDp * scale).dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(item.icon, contentDescription = null, tint = color, modifier = Modifier.size((IconSizeDp * scale).dp))
+                                CaptionText(item.text, color, scale)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun CaptionText(
-    text: String,
-    color: androidx.compose.ui.graphics.Color,
-    icon: ImageVector? = null,
-    modifier: Modifier = Modifier,
-) {
-    if (icon == null) {
-        Text(text, fontSize = 11.sp, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier)
-    } else {
-        Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(12.dp))
-            Text(text, fontSize = 11.sp, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-        }
-    }
+private fun CaptionText(text: String, color: Color, scale: Float) {
+    Text(text, fontSize = (CaptionSizeSp * scale).sp, color = color, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
 }

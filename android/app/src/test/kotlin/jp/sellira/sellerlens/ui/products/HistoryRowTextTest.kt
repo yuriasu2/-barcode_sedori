@@ -31,19 +31,19 @@ class HistoryRowTextTest {
         assertEquals("4900000000001", HistoryRowText.code(item()))
     }
 
-    @Test fun 価格の行は区切りなしの金額と出品者数をつなぐ() {
+    @Test fun 価格は区切りなしの金額と出品者数をつなぐ() {
         val it = item(
             prices = SearchPrices(new = 1980, used = 980),
             counts = ProfitInputs.ConditionCounts(new = 3, used = null),
         )
         assertEquals("新品:¥1980(出品者3人)", HistoryRowText.newPrice(it))
         assertEquals("中古品:¥980", HistoryRowText.usedPrice(it))
-        assertEquals("新品:¥1980(出品者3人)  中古品:¥980", HistoryRowText.priceLine(it))
     }
 
-    @Test fun 価格が無ければ行ごと出さない() {
-        assertNull(HistoryRowText.priceLine(item()))
-        assertEquals("中古品:¥500", HistoryRowText.priceLine(item(prices = SearchPrices(used = 500))))
+    @Test fun 価格が無ければnull() {
+        assertNull(HistoryRowText.newPrice(item()))
+        assertNull(HistoryRowText.usedPrice(item()))
+        assertEquals("中古品:¥500", HistoryRowText.usedPrice(item(prices = SearchPrices(used = 500))))
     }
 
     @Test fun 順位は区切りなしで無ければnull() {

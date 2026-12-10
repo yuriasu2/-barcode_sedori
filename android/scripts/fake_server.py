@@ -21,6 +21,8 @@ remaining = 4  # 通常の検索のたびに1減る(0 で止まる)
 # 画面確認用の切り替え。GET /debug/graph?fail=1 で /api/graph-data が 500、rich=1 で400日分の起伏のあるデータ。
 graph_fail = False
 graph_rich = False
+# GET /debug/rank?value=1234567 で、以後の検索応答の順位(salesRank)を差し替える(桁数の多い行の見た目確認用)。value を付けなければ戻す。
+rank_override = None
 
 
 def fixture(name):
@@ -71,7 +73,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
     def do_GET(self):
-        global remaining
+        global remaining, rank_override
         url = urlparse(self.path)
         query = parse_qs(url.query)
         print(f"GET {self.path}", flush=True)
@@ -95,6 +97,8 @@ class Handler(BaseHTTPRequestHandler):
                 data = fixture("search-keepa.json")
                 data["imageUrl"] = "http://10.0.2.2:8787/img/test.png"
                 data["quota"] = {"unitsRemaining": remaining}
+                if rank_override is not None:
+                    data["salesRank"] = rank_override
                 remaining = max(0, remaining - 1)
                 self.reply(200, data)
         elif url.path == "/debug/graph":
@@ -102,6 +106,10 @@ class Handler(BaseHTTPRequestHandler):
             graph_fail = query.get("fail", ["0" if not graph_fail else "1"])[0] == "1"
             graph_rich = query.get("rich", ["0" if not graph_rich else "1"])[0] == "1"
             self.reply(200, {"fail": graph_fail, "rich": graph_rich})
+        elif url.path == "/debug/rank":
+            value = query.get("value", [""])[0]
+            rank_override = int(value) if value.isdigit() else None
+            self.reply(200, {"rank": rank_override})
         elif url.path == "/api/graph-data":
             if graph_fail:
                 self.reply(500, {"error": "internal"})

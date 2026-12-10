@@ -209,20 +209,21 @@ class GraphMathTest {
     private val miniStart = 1735689600.0 // 2025-01-01T00:00:00Z
 
     @Test
-    fun miniRankSegments_順位が大きいほど上で階段状の頂点になる() {
+    fun miniRankSegments_順位が大きいほど上で点をそのまま直線でつなぐ() {
         val mid = (miniStart + miniEnd) / 2
         val segments = GraphMath.miniRankSegments(
             listOf(row(miniStart, 100.0), row(mid, 300.0), row(miniEnd, 200.0)), miniEnd, utc,
         )
         assertEquals(1, segments.size)
         val points = segments[0]
-        // 100 → 300(最大が y=0)→ 200。各遷移の前に、前の値のまま水平に進む頂点が入る。
-        assertEquals(5, points.size)
+        // 100 → 300(最大が y=0)→ 200。階段の頂点は足さず、3点のまま。
+        assertEquals(3, points.size)
         assertEquals(0.0, points[0].time, 1e-9)
         assertEquals(1.0, points[0].value, 1e-9)
-        assertEquals(0.0, points[2].value, 1e-9)
-        assertEquals(1.0, points.last().time, 1e-9)
-        assertEquals(0.5, points.last().value, 1e-9)
+        assertEquals(0.5, points[1].time, 1e-9)
+        assertEquals(0.0, points[1].value, 1e-9)
+        assertEquals(1.0, points[2].time, 1e-9)
+        assertEquals(0.5, points[2].value, 1e-9)
     }
 
     @Test
