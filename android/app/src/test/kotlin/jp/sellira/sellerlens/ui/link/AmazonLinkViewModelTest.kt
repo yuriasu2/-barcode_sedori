@@ -156,4 +156,45 @@ class AmazonLinkViewModelTest {
         vm.onBrowserFailed()
         assertEquals(jp.sellira.sellerlens.link.AmazonLinkMessages.START_FAILED, link.message.value)
     }
+
+    private fun delayed(body: String) =
+        MockResponse.Builder().code(200).addHeader("Content-Type", "application/json")
+            .body(body).bodyDelay(500, TimeUnit.MILLISECONDS).build()
+
+    @Test
+    fun closingScreenWhileTestingDiscardsLateResult() {
+        server.enqueue(delayed("""{"ok":true}"""))
+        val vm = viewModel()
+        vm.testConnection()
+        assertTrue(vm.isTesting.value)
+        vm.onScreenClosed()
+        assertFalse(vm.isTesting.value)
+        Thread.sleep(1000)
+        assertNull(vm.testResult.value)
+        assertFalse(vm.isTesting.value)
+    }
+
+    @Test
+    fun closingScreenClearsShownResult() {
+        server.enqueue(json("""{"ok":true}"""))
+        val vm = viewModel()
+        vm.testConnection()
+        vm.awaitResult()
+        vm.onScreenClosed()
+        assertNull(vm.testResult.value)
+    }
+
+    @Test
+    fun connectionTestWorksAgainAfterClose() {
+        server.enqueue(delayed("""{"ok":true}"""))
+        server.enqueue(json("""{"ok":false,"message":"second"}"""))
+        val vm = viewModel()
+        vm.testConnection()
+        server.takeRequest(5, TimeUnit.SECONDS) // 1回目の要求が出てから閉じる
+        vm.onScreenClosed()
+        vm.testConnection()
+        val r = vm.awaitResult()
+        assertEquals("second", r.message)
+        assertEquals(2, server.requestCount)
+    }
 }

@@ -34,6 +34,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -44,6 +45,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -80,6 +82,9 @@ fun AmazonLinkScreen(container: AppContainer, onClose: () -> Unit) {
     val testResult by viewModel.testResult.collectAsStateWithLifecycle()
     val usable by container.settings.spApiLinkUsable.collectAsStateWithLifecycle()
     val context = LocalContext.current
+
+    // 閉じる経路(戻る・「閉じる」・onDismissRequest)によらず、画面が消えたら接続テストの状態を捨てる。
+    DisposableEffect(Unit) { onDispose { viewModel.onScreenClosed() } }
 
     Dialog(
         onDismissRequest = onClose,
@@ -136,7 +141,7 @@ fun AmazonLinkScreen(container: AppContainer, onClose: () -> Unit) {
                             modifier = Modifier
                                 .height(44.dp)
                                 .aspectRatio(LOGIN_BUTTON_ASPECT)
-                                .clickable {
+                                .clickable(role = Role.Button) {
                                     val url = viewModel.loginUrl()
                                     if (url != null && !openInBrowser(context, url)) viewModel.onBrowserFailed()
                                 },
@@ -167,7 +172,7 @@ fun AmazonLinkScreen(container: AppContainer, onClose: () -> Unit) {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 48.dp)
-                                .clickable(onClick = viewModel::unlink),
+                                .clickable(role = Role.Button, onClick = viewModel::unlink),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
@@ -182,13 +187,13 @@ fun AmazonLinkScreen(container: AppContainer, onClose: () -> Unit) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
-                            .clickable(enabled = !isTesting, onClick = viewModel::testConnection),
+                            .clickable(enabled = !isTesting, role = Role.Button, onClick = viewModel::testConnection),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             text = stringResource(R.string.amazon_link_test),
                             style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isTesting) 0.38f else 1f),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = if (isTesting) 0.38f else 1f),
                             modifier = Modifier.weight(1f),
                         )
                         if (isTesting) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)

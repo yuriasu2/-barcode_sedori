@@ -129,7 +129,7 @@ fun RootScreen(container: AppContainer) {
             title = { Text(AmazonLinkMessages.TITLE) },
             text = { Text(message) },
             confirmButton = {
-                TextButton(onClick = container.amazonLink::consumeMessage) { Text("OK") }
+                TextButton(onClick = container.amazonLink::consumeMessage) { Text(stringResource(R.string.amazon_link_ok)) }
             },
         )
     }

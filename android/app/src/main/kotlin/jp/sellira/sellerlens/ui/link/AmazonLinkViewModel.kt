@@ -7,6 +7,8 @@ import jp.sellira.sellerlens.link.AmazonLinkCoordinator
 import jp.sellira.sellerlens.store.SettingsStore
 import jp.sellira.sellerlens.ui.search.SearchErrorText
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -63,13 +65,20 @@ class AmazonLinkViewModel(
         viewModelScope.launch { settings.clearSpapiLink() }
     }
 
+    private val lock = Any()
+    private var generation = 0
+    private var testJob: Job? = null
+
     /** 接続テスト。テスト中の呼び出しは無視する。 */
     fun testConnection() {
-        if (!_isTesting.compareAndSet(false, true)) return
-        viewModelScope.launch {
-            try {
+        val myGeneration = synchronized(lock) {
+            if (!_isTesting.compareAndSet(false, true)) return
+            generation
+        }
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            val result = try {
                 val r = api.spapiTest()
-                _testResult.value = if (r.ok) {
+                if (r.ok) {
                     ConnectionTestResult(SUCCESS_TITLE, SUCCESS_MESSAGE)
                 } else {
                     ConnectionTestResult(FAILURE_TITLE, r.message ?: FAILURE_MESSAGE)
@@ -77,10 +86,29 @@ class AmazonLinkViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _testResult.value = ConnectionTestResult(FAILURE_TITLE, SearchErrorText.message(e))
-            } finally {
-                _isTesting.value = false
+                ConnectionTestResult(FAILURE_TITLE, SearchErrorText.message(e))
             }
+            // 画面が閉じられて取り消された後の結果は書かない。
+            synchronized(lock) {
+                if (generation == myGeneration) {
+                    _testResult.value = result
+                    _isTesting.value = false
+                    testJob = null
+                }
+            }
+        }
+        synchronized(lock) { testJob = job }
+        job.start()
+    }
+
+    /** 画面が閉じられたとき: 進行中の接続テストを取り消し、結果と進行中の表示を初期化する。 */
+    fun onScreenClosed() {
+        synchronized(lock) {
+            generation++
+            testJob?.cancel()
+            testJob = null
+            _testResult.value = null
+            _isTesting.value = false
         }
     }
 
