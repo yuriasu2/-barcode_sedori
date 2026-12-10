@@ -32,4 +32,14 @@
     <string name="result_image_description">商品画像</string>
     <string name="quota_exhausted_title">本日の無料スキャンを使い切りました</string>
     <string name="cooldown_remaining">あと%1$d秒</string>
+    <string name="graph_failed">グラフを一時的に取得できません</string>
+    <string name="graph_tap_to_reload">タップして再読み込み</string>
+    <string name="graph_empty">履歴データがありません</string>
+    <string name="graph_legend_main_title">価格とランキング</string>
+    <string name="graph_legend_count_title">出品者数</string>
+    <string name="graph_legend_rank">ランキング</string>
+    <string name="graph_legend_amazon">Amazon</string>
+    <string name="graph_legend_new">新品</string>
+    <string name="graph_legend_used">中古</string>
+    <string name="graph_legend_collectible">コレクター</string>
 </resources>

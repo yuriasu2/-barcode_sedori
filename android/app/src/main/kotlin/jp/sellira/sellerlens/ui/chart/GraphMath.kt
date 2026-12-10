@@ -1,6 +1,7 @@
 package jp.sellira.sellerlens.ui.chart
 
 import jp.sellira.sellerlens.models.GraphData
+import jp.sellira.sellerlens.ui.common.Formatters
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -23,6 +24,25 @@ data class ChartPoint(val time: Double, val value: Double)
 data class ChartSegment(val points: List<ChartPoint>)
 
 data class AxisScale(val min: Double, val max: Double, val ticks: List<Double>)
+
+/** 系列の種類。色は描画側が決める。 */
+enum class SeriesKind { AMAZON, NEW, USED, RANK, NEW_COUNT, USED_COUNT, COLLECTIBLE_COUNT }
+
+/** [value] は Y 軸(描画の座標)上の位置、[text] は表示する文字。 */
+data class AxisLabel(val value: Double, val text: String)
+
+/** [segments] の値は既に描画の Y 座標系(ランキングは価格の軸へ写した後)。 */
+data class PlotSeries(val kind: SeriesKind, val segments: List<ChartSegment>)
+
+/** 1つのグラフを描くのに必要なものすべて。[series] は描く順。 */
+data class PlotModel(
+    val domain: ClosedFloatingPointRange<Double>,
+    val yMin: Double,
+    val yMax: Double,
+    val leftLabels: List<AxisLabel>,
+    val rightLabels: List<AxisLabel>,
+    val series: List<PlotSeries>,
+)
 
 object GraphMath {
     private const val DAY_SECONDS = 86400.0
@@ -179,5 +199,75 @@ object GraphMath {
         if (rankSpan == 0.0) return priceScale.min
         val ratio = (rank - rankScale.min) / rankSpan
         return priceScale.min + ratio * (priceScale.max - priceScale.min)
+    }
+
+    private fun plotSeries(kind: SeriesKind, raw: List<List<Double>>, now: Double, rangeDays: Int): PlotSeries? {
+        val segs = segments(raw, now, rangeDays)
+        return if (segs.isEmpty()) null else PlotSeries(kind, segs)
+    }
+
+    private fun values(series: List<PlotSeries>): List<Double> =
+        series.flatMap { s -> s.segments.flatMap { seg -> seg.points.map { it.value } } }
+
+    private fun mapValues(series: PlotSeries, transform: (Double) -> Double) = PlotSeries(
+        series.kind,
+        series.segments.map { seg -> ChartSegment(seg.points.map { ChartPoint(it.time, transform(it.value)) }) },
+    )
+
+    /**
+     * 価格(Amazon・新品・中古)とランキングを重ねたグラフ。描く順は Amazon → 新品 → 中古 → ランキング。
+     * 価格が1つも無くランキングだけなら実際の値のまま描き、右の軸だけ出す。全部空なら null。
+     */
+    fun mainPlot(series: GraphData.Series, now: Double, rangeDays: Int): PlotModel? {
+        val domain = xDomain(series, now, rangeDays)
+        val prices = listOfNotNull(
+            plotSeries(SeriesKind.AMAZON, series.amazon, now, rangeDays),
+            plotSeries(SeriesKind.NEW, series.new, now, rangeDays),
+            plotSeries(SeriesKind.USED, series.used, now, rangeDays),
+        )
+        val rank = plotSeries(SeriesKind.RANK, series.rank, now, rangeDays)
+        if (prices.isEmpty()) {
+            if (rank == null) return null
+            val rankValues = values(listOf(rank))
+            val scale = niceScale(rankValues.min(), rankValues.max())
+            return PlotModel(
+                domain, scale.min, scale.max,
+                leftLabels = emptyList(),
+                rightLabels = scale.ticks.map { AxisLabel(it, Formatters.rankAxis(it)) },
+                series = listOf(rank),
+            )
+        }
+        val priceValues = values(prices)
+        val priceScale = niceScale(priceValues.min(), priceValues.max())
+        val leftLabels = priceScale.ticks.map { AxisLabel(it, Formatters.yen(it)) }
+        var drawn = prices
+        var rightLabels = emptyList<AxisLabel>()
+        if (rank != null) {
+            val rankValues = values(listOf(rank))
+            val rankScale = alignedRankScale(rankValues.min(), rankValues.max(), priceScale.ticks.size - 1)
+            if (rankScale != null && rankScale.max > rankScale.min) {
+                drawn = prices + mapValues(rank) { normalizeRank(it, rankScale, priceScale) }
+                rightLabels = priceScale.ticks.mapIndexed { i, y -> AxisLabel(y, Formatters.rankAxis(rankScale.ticks[i])) }
+            }
+        }
+        return PlotModel(domain, priceScale.min, priceScale.max, leftLabels, rightLabels, drawn)
+    }
+
+    /** 出品者数のグラフ。描く順は 中古 → 新品 → コレクター。左の軸だけで、ラベルは整数。3系列とも空なら null。 */
+    fun countPlot(series: GraphData.Series, now: Double, rangeDays: Int): PlotModel? {
+        val counts = listOfNotNull(
+            plotSeries(SeriesKind.USED_COUNT, series.usedCount, now, rangeDays),
+            plotSeries(SeriesKind.NEW_COUNT, series.newCount, now, rangeDays),
+            plotSeries(SeriesKind.COLLECTIBLE_COUNT, series.collectibleCount, now, rangeDays),
+        )
+        if (counts.isEmpty()) return null
+        val all = values(counts)
+        val scale = niceScale(all.min(), all.max())
+        return PlotModel(
+            xDomain(series, now, rangeDays), scale.min, scale.max,
+            leftLabels = scale.ticks.map { AxisLabel(it, Math.round(it).toString()) },
+            rightLabels = emptyList(),
+            series = counts,
+        )
     }
 }

@@ -46,19 +46,20 @@ import jp.sellira.sellerlens.AppContainer
 import jp.sellira.sellerlens.BuildConfig
 import jp.sellira.sellerlens.R
 import androidx.compose.runtime.DisposableEffect
+import jp.sellira.sellerlens.ui.chart.GraphRangeSegment
+import jp.sellira.sellerlens.ui.chart.PriceHistoryChart
 import jp.sellira.sellerlens.ui.common.openInBrowser
 
 /**
  * 検索タブ。上から 検索バー・カメラの場所(+切替・「あと◯秒」・枠切れ)・結果・グラフの場所。
  * 全体を1つの縦スクロールに入れる(キーボードが出ても検索バーが隠れず、横向きでも下まで届く)。
- * [scanner] はカメラの場所(Task 9)、[graph] はグラフと期間切替の場所(Task 10)。
+ * [scanner] はカメラの場所(Task 9)。結果カードの下にはグラフと期間切替を出す。
  */
 @Composable
 fun SearchTab(
     container: AppContainer,
     modifier: Modifier = Modifier,
     scanner: @Composable (Modifier) -> Unit,
-    graph: @Composable () -> Unit,
 ) {
     val viewModel: SearchViewModel = viewModel(
         factory = object : ViewModelProvider.Factory {
@@ -76,6 +77,7 @@ fun SearchTab(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val isQuotaExhausted by viewModel.isQuotaExhausted.collectAsStateWithLifecycle()
     val quotaState by container.quota.state.collectAsStateWithLifecycle()
+    val showsGraph by viewModel.showsGraph.collectAsStateWithLifecycle()
     val isPro by container.entitlements.isPro.collectAsStateWithLifecycle()
     val linkKinds by container.settings.linkButtons.collectAsStateWithLifecycle()
     val searchByModelNumber by container.settings.linkSearchByModelNumber.collectAsStateWithLifecycle()
@@ -145,7 +147,21 @@ fun SearchTab(
             )
         }
 
-        graph()
+        val graphAsin = state.latestResult?.asin
+        if (showsGraph && graphAsin != null) {
+            Column(
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                PriceHistoryChart(
+                    asin = graphAsin,
+                    range = state.graphRange,
+                    graphs = container.graphs,
+                    onQuotaExceeded = viewModel::onGraphQuotaExceeded,
+                )
+                GraphRangeSegment(selected = state.graphRange, onSelect = viewModel::setGraphRange)
+            }
+        }
     }
 
     if (state.showsInvalidCodeAlert) {

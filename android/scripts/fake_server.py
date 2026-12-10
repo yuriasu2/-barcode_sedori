@@ -18,10 +18,35 @@ TEST_PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOwbvqGFTEMLQkAT35swc7BrU0AAAAASUVORK5CYII="
 )
 remaining = 4  # 通常の検索のたびに1減る(0 で止まる)
+# 画面確認用の切り替え。GET /debug/graph?fail=1 で /api/graph-data が 500、rich=1 で400日分の起伏のあるデータ。
+graph_fail = False
+graph_rich = False
 
 
 def fixture(name):
     return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+
+
+def rich_graph():
+    """期間の切り替えで見た目が変わるよう、400日分の階段状データを作る(途中に在庫なしの区間も入れる)。"""
+    now = int(time.time())
+    day = 86400
+    amazon, new, used, rank, new_count, used_count, collectible = [], [], [], [], [], [], []
+    for i in range(400, 0, -7):
+        t = now - i * day
+        wave = (i * 37) % 11
+        amazon.append([t, -1 if 150 < i < 190 else 1500 + wave * 40])
+        new.append([t, 1400 + ((i * 13) % 9) * 30])
+        used.append([t, 900 + ((i * 29) % 7) * 25])
+        rank.append([t, 8000 + ((i * 53) % 17) * 5500])
+        new_count.append([t, 3 + (i * 7) % 6])
+        used_count.append([t, 10 + (i * 5) % 9])
+        collectible.append([t, (i * 3) % 4])
+    return {
+        "series": {"amazon": amazon, "new": new, "used": used, "rank": rank,
+                   "newCount": new_count, "usedCount": used_count, "collectibleCount": collectible},
+        "quota": {"unitsRemaining": remaining},
+    }
 
 
 def shifted_graph():
@@ -72,8 +97,16 @@ class Handler(BaseHTTPRequestHandler):
                 data["quota"] = {"unitsRemaining": remaining}
                 remaining = max(0, remaining - 1)
                 self.reply(200, data)
+        elif url.path == "/debug/graph":
+            global graph_fail, graph_rich
+            graph_fail = query.get("fail", ["0" if not graph_fail else "1"])[0] == "1"
+            graph_rich = query.get("rich", ["0" if not graph_rich else "1"])[0] == "1"
+            self.reply(200, {"fail": graph_fail, "rich": graph_rich})
         elif url.path == "/api/graph-data":
-            self.reply(200, shifted_graph())
+            if graph_fail:
+                self.reply(500, {"error": "internal"})
+            else:
+                self.reply(200, rich_graph() if graph_rich else shifted_graph())
         else:
             self.reply(404, {"error": "not_found"})
 

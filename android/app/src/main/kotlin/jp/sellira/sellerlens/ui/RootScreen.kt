@@ -72,7 +72,6 @@ fun RootScreen(container: AppContainer) {
                 container = container,
                 modifier = contentModifier,
                 scanner = { BlackCameraPlaceholder(it) }, // カメラは Task 9 で入れる
-                graph = {}, // グラフと期間切替は Task 10 で入れる
             )
             1 -> ProductsTab(contentModifier)
             2 -> PurchaseTab(contentModifier)
