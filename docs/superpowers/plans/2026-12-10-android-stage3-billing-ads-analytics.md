@@ -332,18 +332,18 @@ class BillingClient(
 **`appAccountToken()`**: 保存済みならその値。無ければ `createSession()` を呼んで保存して返す。失敗は `BillingPending`。
 
 **`synchronize(token)`**: セッションを用意 → `verifyGoogle`。
-- 200: `accessToken` / `refreshToken` / `expiresAt` / `pro` を保存 → `pro` を更新 → `reply.pro` を返す。
+- 200: `accessToken` / `refreshToken` / `expiresAt` / `pro` を保存 → `pro` を更新 → `reply.pro` を返す。応答に `accessToken` が無いとき(非Pro)は `refreshToken` も保存しない(`markNotPro` と同じ形にして `pro = reply.pro`)。残すと、失効した利用者が API を呼ぶたびに refresh を送り、429・503 で無料の検索まで失敗する(実装時のレビューで判明、2026-12-10)。
 - `Http` 400 で `code` が `invalid_purchase` か `purchase_not_found`: 資格のトークンを消して `pro = false`、false を返す(やり直さない)。
-- `Http` 401: 保存を丸ごと消し(セッションも)、`BillingPending`。次の呼び出しは新しいセッションから始まる。
+- `Http` 401: 保存を丸ごと消し(セッションも)、`pro = false` にして `BillingPending`。次の呼び出しは新しいセッションから始まる(保存が空なのに Pro 表示だけ残る食い違いを作らない)。
 - それ以外(通信失敗、429、503、その他): 保存も `pro` も変えずに `BillingPending`。
 
-**`markNotPro()`**: `accessToken` / `refreshToken` / `expiresAt` を消し、`pro = false`。`session` と `appAccountToken` は残す。
+**`markNotPro()`**: `accessToken` / `refreshToken` / `expiresAt` を消し、`pro = false`。`session` と `appAccountToken` は残す。この書き込みに失敗したときだけは、保存を丸ごと消して `pro = false` のままにする(古いトークンを残して次の起動で Pro に戻るより、非Pro 側へ倒す。例外は投げない)。
 
 **`authorization(force)`**(上から順に)
 1. 保存が無い、または `accessToken` も `refreshToken` も無い → 空の Map。通信もしない。`purchases` も呼ばない。
 2. `!force` で `accessToken` があり、「`expiresAt > nowMs() + 30_000`」または「このプロセスで資格を受け取ってから `elapsedMs()` で 60 秒未満」→ `Authorization: Bearer <accessToken>` と `X-Billing-Session: <session>` の2つを返す。
 3. `refreshToken` があれば `refresh`。
-   - 200: 保存して `pro` を更新。`accessToken` があれば2つのヘッダー、無ければ空の Map。
+   - 200: 保存して `pro` を更新。`accessToken` があれば2つのヘッダー、無ければ空の Map(このとき `refreshToken` も保存しない。以後の呼び出しは手順 1 で通信せずに戻り、回復は起動・前面復帰・復元の Play 照会に任せる)。
    - `Http` 400 `purchase_not_found`: `markNotPro` と同じ処理をして 4 へ。
    - `Http` 401: 保存を丸ごと消し、`pro = false` にして 4 へ。
    - それ以外: 保存も `pro` も変えずに `BillingPending`。
@@ -363,7 +363,7 @@ class BillingClient(
   - `accessExpiringWithin30sIsRefreshed` — `expiresAt = now + 29_999`、資格を受け取ってから 61 秒経過 → refresh 1回。応答の `refreshToken` が保存され、次の refresh はその新しい値を送る。
   - `clockAheadDoesNotRefreshEveryCall` — 資格を受け取った直後に `nowMs` を1時間進め、`elapsedMs` は 10 秒 → 通信 0 回。`elapsedMs` を 61 秒にする → refresh 1回。(Review Focus 5)
   - `outageKeepsCredentialsAndPro` — `force = true` で 503 → `BillingPending`。保存は残り、`pro.value` は true のまま。429 でも同じ。
-  - `revocationRemovesApiAccess` — refresh が `pro: false, accessToken: null, expiresAt: 0` → 空の Map、`pro.value == false`、refresh は1回。
+  - `revocationRemovesApiAccess` — refresh が `pro: false, accessToken: null, expiresAt: 0` → 空の Map、`pro.value == false`、refresh は1回。続けて `authorization(false)` を2回呼んでも通信は増えず、`purchases` も呼ばれない。
   - `unauthorizedRefreshStartsOver` — refresh 401 → 保存が消える → `purchases` が `Found("tok")` → session → verify 200 → 2つのヘッダー。
   - `purchaseNotFoundRequeriesPlayOnce` — refresh 400 `purchase_not_found` → `purchases` 1回 → verify も 400 `purchase_not_found` → 空の Map、`pro.value == false`、verify は1回だけ(繰り返さない)。
   - `purchaseNotFoundWithoutPlayPurchase` — refresh 400 `purchase_not_found`、`purchases` が `None` → 空の Map、verify 0 回。
