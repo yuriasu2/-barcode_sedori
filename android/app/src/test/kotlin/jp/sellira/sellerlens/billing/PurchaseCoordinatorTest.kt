@@ -295,6 +295,29 @@ class PurchaseCoordinatorTest {
         assertEquals(2, gateway.queryPurchaseCalls)
     }
 
+    // ---- 資格の保存で鍵の作り直しを許す経路(利用者の操作だけ) ----
+
+    @Test
+    fun purchaseRestoreAndUpdateVerifyAsUserInitiatedButRefreshDoesNot() = runTest(UnconfinedTestDispatcher()) {
+        val c = coordinator(backgroundScope)
+        c.withProduct()
+        gateway.purchaseResult = PurchaseOutcome.Purchased("p")
+        c.purchase(host)
+        assertEquals(listOf(true), verifier.synchronizeUserInitiated)
+        gateway.lookupResult = PurchaseLookup.Found("r")
+        c.restore()
+        assertEquals(listOf(true, true), verifier.synchronizeUserInitiated)
+        c.start() // 購入の更新を受け取る(start の再確認は false)
+        gateway.updates.emit("u")
+        assertEquals("u", verifier.synchronizedTokens.last())
+        assertTrue(verifier.synchronizeUserInitiated.last())
+        val before = verifier.synchronizeUserInitiated.size
+        gateway.lookupResult = PurchaseLookup.Found("r2") // 自動の再確認
+        c.refresh()
+        assertEquals(before + 1, verifier.synchronizeUserInitiated.size)
+        assertFalse(verifier.synchronizeUserInitiated.last())
+    }
+
     // ---- 通知・商品 ----
 
     @Test

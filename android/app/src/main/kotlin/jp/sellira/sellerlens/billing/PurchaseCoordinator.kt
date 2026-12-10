@@ -111,7 +111,7 @@ class PurchaseCoordinator(
             when (val lookup = gateway.queryPurchase()) {
                 is PurchaseLookup.Found -> try {
                     // サーバーの Google 検証には全体の上限がある。同じ購入を直近に Pro と確認していれば省く。
-                    if (!canSkipVerify(lookup.purchaseToken)) verify(lookup.purchaseToken, refreshRetryDelaysMs)
+                    if (!canSkipVerify(lookup.purchaseToken)) verify(lookup.purchaseToken, refreshRetryDelaysMs, userInitiated = false)
                     _uiState.update { it.copy(isPurchaseSyncPending = false) }
                 } catch (_: BillingPending) {
                     _uiState.update { it.copy(isPurchaseSyncPending = true) }
@@ -201,7 +201,7 @@ class PurchaseCoordinator(
         }
         return when (val outcome = gateway.purchase(host, product, accountToken)) {
             is PurchaseOutcome.Purchased -> try {
-                if (verify(outcome.purchaseToken, purchaseRetryDelaysMs)) {
+                if (verify(outcome.purchaseToken, purchaseRetryDelaysMs, userInitiated = true)) {
                     _uiState.update { it.copy(isPurchaseSyncPending = false) }
                     analytics.capture(AnalyticsEvent.ProPurchased)
                     true
@@ -234,7 +234,7 @@ class PurchaseCoordinator(
                 return false
             }
             is PurchaseLookup.Found -> return try {
-                val pro = verify(lookup.purchaseToken, refreshRetryDelaysMs)
+                val pro = verify(lookup.purchaseToken, refreshRetryDelaysMs, userInitiated = true)
                 _uiState.update {
                     it.copy(
                         isPurchaseSyncPending = false,
@@ -253,7 +253,7 @@ class PurchaseCoordinator(
 
     private suspend fun applyUpdate(token: String) {
         try {
-            verify(token, purchaseRetryDelaysMs)
+            verify(token, purchaseRetryDelaysMs, userInitiated = true)
             _uiState.update { it.copy(isPurchaseSyncPending = false) }
         } catch (_: BillingPending) {
             _uiState.update { it.copy(isPurchaseSyncPending = true) }
@@ -275,12 +275,15 @@ class PurchaseCoordinator(
         return false
     }
 
-    /** サーバーに確認する。[BillingPending] なら [delays] の各値だけ待ってやり直し、最後まで失敗したら最後の例外を投げる。 */
-    private suspend fun verify(token: String, delays: List<Long>): Boolean {
+    /**
+     * サーバーに確認する。[userInitiated] は、購入・復元・購入の更新(利用者の操作から始まる経路)だけ true で、
+     * 資格の保存での鍵の作り直しを許す。起動時・復帰時の自動の再確認([refresh])は false。
+     * [BillingPending] なら [delays] の各値だけ待ってやり直し、最後まで失敗したら最後の例外を投げる。 */
+    private suspend fun verify(token: String, delays: List<Long>, userInitiated: Boolean): Boolean {
         var attempt = 0
         while (true) {
             try {
-                val pro = verifier.synchronize(token)
+                val pro = verifier.synchronize(token, userInitiated)
                 lastVerified = if (pro) VerifiedPurchase(token, elapsedMs()) else null
                 return pro
             } catch (e: BillingPending) {

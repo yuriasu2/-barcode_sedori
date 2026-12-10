@@ -28,8 +28,12 @@ class FakeProVerifier(vararg results: Any) : ProVerifier {
         return r as String
     }
 
-    override suspend fun synchronize(purchaseToken: String): Boolean {
+    /** synchronize に渡された userInitiated の記録(synchronizedTokens と同じ順)。 */
+    val synchronizeUserInitiated = mutableListOf<Boolean>()
+
+    override suspend fun synchronize(purchaseToken: String, userInitiated: Boolean): Boolean {
         synchronizedTokens += purchaseToken
+        synchronizeUserInitiated += userInitiated
         val r = if (queue.isNotEmpty()) queue.removeAt(0).also { last = it } else last
         if (r is Throwable) throw r
         isPro = r as Boolean

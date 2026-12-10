@@ -41,11 +41,18 @@ interface ProVerifier {
     /** サーバーが最後に返した pro(今の Pro の状態)。 */
     val isPro: Boolean
 
-    /** 失敗は [BillingPending]。 */
+    /**
+     * 購入の開始(購入ボタン)でだけ呼ぶ。保存できない端末で購入を始められなくならないよう、保存では鍵の作り直しを許す。
+     * 失敗は [BillingPending]。
+     */
     suspend fun appAccountToken(): String
 
-    /** サーバーが返した pro。やり直せる失敗は [BillingPending]。 */
-    suspend fun synchronize(purchaseToken: String): Boolean
+    /**
+     * サーバーが返した pro。やり直せる失敗は [BillingPending]。
+     * [userInitiated] が true(購入直後の検証・購入の復元・購入の更新)のときだけ、資格の保存で鍵の作り直しを許す。
+     * 起動時・復帰時の自動の同期は false(裏の保存で保存先を全消去しないため)。
+     */
+    suspend fun synchronize(purchaseToken: String, userInitiated: Boolean = false): Boolean
 
     /** 有効な購入が無いと分かったとき。 */
     suspend fun markNotPro()
@@ -92,10 +99,12 @@ class BillingClient(
 
     override val isPro: Boolean get() = _pro.value
 
-    override suspend fun appAccountToken(): String = mutex.withLock { ensureSession().appAccountToken }
+    // 呼び出し元は購入の開始(PurchaseCoordinator.purchaseLocked)だけ。利用者の操作なので作り直しを許す。
+    override suspend fun appAccountToken(): String =
+        mutex.withLock { ensureSession(recreateOnDeadKey = true).appAccountToken }
 
-    override suspend fun synchronize(purchaseToken: String): Boolean =
-        mutex.withLock { synchronizeLocked(purchaseToken) }
+    override suspend fun synchronize(purchaseToken: String, userInitiated: Boolean): Boolean =
+        mutex.withLock { synchronizeLocked(purchaseToken, userInitiated) }
 
     override suspend fun markNotPro() {
         mutex.withLock { dropGrant() }
@@ -118,7 +127,7 @@ class BillingClient(
                 try {
                     val reply = api.refresh(cred.session, refreshToken)
                     val saved = withGrant(cred, reply)
-                    storeGrant(saved)
+                    storeGrant(saved, recreateOnDeadKey = false)
                     return@withLock headers(saved)
                 } catch (e: BillingApiError) {
                     when {
@@ -143,7 +152,7 @@ class BillingClient(
             }
             if (lookup is PurchaseLookup.Found) {
                 try {
-                    synchronizeLocked(lookup.purchaseToken)
+                    synchronizeLocked(lookup.purchaseToken, userInitiated = false)
                 } catch (_: BillingPending) {
                     return@withLock emptyMap()
                 }
@@ -160,8 +169,8 @@ class BillingClient(
 
     // ---- 内部(Mutex を取った状態で呼ぶ) ----
 
-    private suspend fun synchronizeLocked(purchaseToken: String): Boolean {
-        val cred = ensureSession()
+    private suspend fun synchronizeLocked(purchaseToken: String, userInitiated: Boolean): Boolean {
+        val cred = ensureSession(userInitiated)
         val reply = try {
             api.verifyGoogle(cred.session, purchaseToken)
         } catch (e: BillingApiError) {
@@ -170,11 +179,11 @@ class BillingClient(
                     dropGrant()
                     return false
                 }
-                e is BillingApiError.Http && e.status == 401 -> return retryAfterUnauthorized(purchaseToken, e)
+                e is BillingApiError.Http && e.status == 401 -> return retryAfterUnauthorized(purchaseToken, e, userInitiated)
                 else -> throw BillingPending(diagnostic(e))
             }
         }
-        storeGrant(withGrant(cred, reply))
+        storeGrant(withGrant(cred, reply), userInitiated)
         return reply.pro
     }
 
@@ -182,10 +191,10 @@ class BillingClient(
      * verify が 401 のとき: 保存を消し、新しいセッションで1回だけやり直す。pro はやり直しが失敗するまで変えない
      * (成功する場合に、一瞬だけ無料扱いになって広告 SDK が動くのを避ける)。やり直しの失敗は 401 を含めどれも非 Pro にして [BillingPending]。
      */
-    private suspend fun retryAfterUnauthorized(purchaseToken: String, first: BillingApiError): Boolean {
+    private suspend fun retryAfterUnauthorized(purchaseToken: String, first: BillingApiError, userInitiated: Boolean): Boolean {
         clearAll()
         try {
-            val cred = ensureSession()
+            val cred = ensureSession(userInitiated)
             val reply = try {
                 api.verifyGoogle(cred.session, purchaseToken)
             } catch (e: BillingApiError) {
@@ -195,7 +204,7 @@ class BillingClient(
                 }
                 throw BillingPending(diagnostic(e))
             }
-            storeGrant(withGrant(cred, reply))
+            storeGrant(withGrant(cred, reply), userInitiated)
             return reply.pro
         } catch (e: BillingPending) {
             clearAll()
@@ -234,7 +243,7 @@ class BillingClient(
         }
 
     /** 保存済みのセッションを返す。無ければ作って保存する。 */
-    private suspend fun ensureSession(): Credentials {
+    private suspend fun ensureSession(recreateOnDeadKey: Boolean): Credentials {
         load()?.let { return it }
         val reply = try {
             api.createSession()
@@ -242,13 +251,13 @@ class BillingClient(
             throw BillingPending(diagnostic(e))
         }
         val cred = Credentials(session = reply.session, appAccountToken = reply.appAccountToken)
-        if (!save(cred)) throw BillingPending("保存エラー")
+        if (!save(cred, recreateOnDeadKey)) throw BillingPending("保存エラー")
         return cred
     }
 
     /** サーバーから受け取った資格を保存して pro を更新する。保存できなければ何も変えず [BillingPending]。 */
-    private suspend fun storeGrant(cred: Credentials) {
-        if (!save(cred)) throw BillingPending("保存エラー")
+    private suspend fun storeGrant(cred: Credentials, recreateOnDeadKey: Boolean) {
+        if (!save(cred, recreateOnDeadKey)) throw BillingPending("保存エラー")
         receivedAtElapsed = elapsedMs()
         _pro.value = cred.pro
     }
@@ -297,8 +306,13 @@ class BillingClient(
 
     private suspend fun load(): Credentials? = withContext(io) { loadNow() }
 
-    private suspend fun save(cred: Credentials): Boolean = withContext(io) {
-        secure.set(key(), apiJson.encodeToString(Credentials.serializer(), cred))
+    /**
+     * [recreateOnDeadKey] は、購入・復元など利用者の操作から来た保存だけ true(保存できない端末で購入しても
+     * サーバーは承認済みなのに Pro にならない、を避けるため)。作り直しで消える連携・Keepa キーのメモリは、ここでは合わせない:
+     * 鍵が本当に壊れた端末では、起動時に既にそれらが読めず、メモリは「再連携が必要」側になっているため。
+     */
+    private suspend fun save(cred: Credentials, recreateOnDeadKey: Boolean = false): Boolean = withContext(io) {
+        secure.set(key(), apiJson.encodeToString(Credentials.serializer(), cred), recreateOnDeadKey)
     }
 
     private companion object {

@@ -17,6 +17,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import jp.sellira.sellerlens.store.KeystoreSecureStore
+import jp.sellira.sellerlens.store.SecureBacking
+import javax.crypto.SecretKey
+import javax.crypto.spec.SecretKeySpec
 import java.util.concurrent.TimeUnit
 
 class BillingClientTest {
@@ -479,5 +483,126 @@ class BillingClientTest {
         assertFalse(g.toString().contains("SECRET"))
         assertFalse(SessionReply("SECRET-S", "SECRET-U").toString().contains("SECRET"))
         assertFalse(PurchaseLookup.Found("SECRET-P").toString().contains("SECRET"))
+    }
+
+    // ---- 資格の保存での鍵の作り直し(利用者の操作だけ許す) ----
+
+    private val credKey get() = "billing.credentials.v1.$serverUrl"
+
+    @Test
+    fun purchaseStartRequestsRecreation() {
+        session()
+        runBlocking { newClient().appAccountToken() }
+        assertEquals(listOf(credKey to true), secure.setCalls)
+    }
+
+    @Test
+    fun userInitiatedSynchronizeRequestsRecreation() {
+        session()
+        grant()
+        val c = newClient()
+        assertTrue(runBlocking { c.synchronize("tok", userInitiated = true) })
+        // セッションの保存と資格の保存の両方
+        assertEquals(2, secure.setCalls.size)
+        assertTrue(secure.setCalls.all { it.second })
+    }
+
+    @Test
+    fun userInitiatedSynchronizeRequestsRecreationAlsoOnRetryAfter401() {
+        session()
+        error(401, "billing_unauthorized")
+        session("s2")
+        grant()
+        val c = newClient()
+        assertTrue(runBlocking { c.synchronize("tok", userInitiated = true) })
+        assertTrue(secure.setCalls.isNotEmpty())
+        assertTrue(secure.setCalls.all { it.second })
+    }
+
+    @Test
+    fun backgroundRefreshNeverRequestsRecreation() {
+        // 既定の synchronize(自動の同期)
+        val c = grantedClient()
+        assertTrue(secure.setCalls.isNotEmpty())
+        assertTrue(secure.setCalls.all { !it.second })
+        secure.setCalls.clear()
+        // authorization() の更新(約15分ごと)
+        grant(access = "acc2", refresh = "ref2")
+        runBlocking { c.authorization(true) }
+        assertEquals(1, secure.setCalls.size)
+        // authorization() が資格を取り直す経路(refresh が 401 → 購入を問い合わせて検証)
+        secure.setCalls.clear()
+        lookup = PurchaseLookup.Found("tok")
+        error(401, "billing_unauthorized")
+        session("s2")
+        grant()
+        runBlocking { c.authorization(true) }
+        assertTrue(secure.setCalls.isNotEmpty())
+        // dropGrant()
+        secure.setCalls.clear()
+        runBlocking { c.markNotPro() }
+        assertTrue(secure.setCalls.isNotEmpty())
+        assertTrue(secure.setCalls.all { !it.second })
+    }
+
+    /** 同じ振る舞いの実物(KeystoreSecureStore の internal constructor)で、鍵が恒久的に壊れた端末を作る。 */
+    private class MemoryBacking : SecureBacking {
+        val map = mutableMapOf<String, String>()
+        override fun read(key: String) = map[key]
+        override fun write(key: String, value: String): Boolean {
+            map[key] = value
+            return true
+        }
+        override fun remove(key: String) {
+            map.remove(key)
+        }
+        override fun clear(): Boolean {
+            map.clear()
+            return true
+        }
+    }
+
+    @Test
+    fun deadKeyPurchaseStartRecoversAfterRecreate() {
+        val bad: SecretKey = SecretKeySpec(ByteArray(5), "AES") // 暗号化できない鍵
+        val good: SecretKey = SecretKeySpec(ByteArray(32) { it.toByte() }, "AES")
+        var recreated = 0
+        var recovered = false
+        val dead = KeystoreSecureStore(
+            MemoryBacking(),
+            loadKey = { if (recovered) good else bad },
+            recreateKey = {
+                recreated++
+                recovered = true
+                good
+            },
+        )
+        val c = BillingClient(
+            api = BillingApi({ serverUrl }), secure = dead, serverUrl = { serverUrl },
+            purchases = { lookup }, nowMs = { now }, elapsedMs = { elapsed }, io = Dispatchers.Unconfined,
+        )
+        session()
+        grant()
+        // 購入の開始(利用者の操作)は、作り直して保存できる
+        assertEquals("u1", runBlocking { c.appAccountToken() })
+        assertEquals(1, recreated)
+        assertTrue(runBlocking { c.synchronize("tok", userInitiated = true) })
+        assertTrue(c.pro.value)
+        assertTrue(c.isPro)
+    }
+
+    @Test
+    fun deadKeyBackgroundSynchronizeStaysPendingWithoutRecreate() {
+        val bad: SecretKey = SecretKeySpec(ByteArray(5), "AES")
+        var recreated = 0
+        val dead = KeystoreSecureStore(MemoryBacking(), loadKey = { bad }, recreateKey = { recreated++; bad })
+        val c = BillingClient(
+            api = BillingApi({ serverUrl }), secure = dead, serverUrl = { serverUrl },
+            purchases = { lookup }, nowMs = { now }, elapsedMs = { elapsed }, io = Dispatchers.Unconfined,
+        )
+        session()
+        val e = pending { c.synchronize("tok") }
+        assertEquals("保存エラー", e.diagnostic)
+        assertEquals(0, recreated)
     }
 }

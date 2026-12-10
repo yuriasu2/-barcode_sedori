@@ -25,7 +25,8 @@ interface SecureStore {
     /**
      * 保存できたら true。鍵の用意や暗号化に失敗したら false。
      * [recreateOnDeadKey] が true のときだけ、鍵が使えないと確定した場合に、保存を空にして鍵を作り直してよい
-     * (利用者が今まさに秘密値を保存している操作用。課金の資格など背景の保存では false のままにする)。
+     * (利用者が今まさに行っている操作用: 連携・Keepa キーの保存、課金の購入の開始・購入直後の検証・復元。
+     * 約15分ごとの更新や起動時・復帰時の自動の同期など、裏の保存では false のままにする)。
      */
     fun set(key: String, value: String, recreateOnDeadKey: Boolean = false): Boolean
 
@@ -131,8 +132,8 @@ internal class SharedPrefsBacking(private val prefs: SharedPreferences) : Secure
  * Android は一時的な不調を含むほぼすべての鍵のエラーを [InvalidKeyException] / [UnrecoverableKeyException] に包むため、
  * 例外の種類だけでは「鍵が恒久的に壊れた」と言えない。そこで set は、
  * (1) その2種類の例外で失敗したら、鍵を読み直して1回だけやり直す(一時的な不調はこれで通ることが多い)。
- * (2) やり直しも失敗したら、`recreateOnDeadKey` が false(約15分ごとの課金の資格の保存などの背景の保存)なら何も消さず false。
- * (3) `recreateOnDeadKey` が true(利用者が秘密値を保存している操作)で、かつ [isTransient] が「一時的」と判定しないときだけ、
+ * (2) やり直しも失敗したら、`recreateOnDeadKey` が false(約15分ごとの課金の資格の更新などの裏の保存)なら何も消さず false。
+ * (3) `recreateOnDeadKey` が true(利用者の操作から始まる保存)で、かつ [isTransient] が「一時的」と判定しないときだけ、
  *     保存を空にして鍵を作り直し、1回だけ書く。
  * 書き込み失敗・それ以外の例外では作り直さない。
  */

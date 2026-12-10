@@ -146,8 +146,15 @@ class SettingsStoreTest {
     private class WipingStore(private val backing: InMemorySecureStore) : SecureStore {
         var wipeOnSetOf: String? = null
         var wipeKeys: List<String> = emptyList()
+
+        /** 真のとき、wipeOnSetOf の set は保存先を空にして、書かずに false を返す(作り直しの途中で失敗)。 */
+        var failAfterWipe = false
         override fun get(key: String) = backing.get(key)
         override fun set(key: String, value: String, recreateOnDeadKey: Boolean): Boolean {
+            if (key == wipeOnSetOf && failAfterWipe) {
+                wipeKeys.forEach { backing.delete(it) }
+                return false
+            }
             val ok = backing.set(key, value, recreateOnDeadKey)
             if (key == wipeOnSetOf) wipeKeys.forEach { backing.delete(it) }
             return ok
@@ -183,6 +190,42 @@ class SettingsStoreTest {
         assertFalse(s.keepaKeyUsable.value)
         assertEquals("", s.keepaApiKey.value)
         assertTrue(s.spApiLinkUsable.value)
+    }
+
+    @Test fun failedKeepaSaveAfterWipeSyncsLinkMemory() = runTest {
+        val wiping = WipingStore(InMemorySecureStore())
+        val s = SettingsStore(prefs, wiping, isDebug = true, io = io)
+        assertEquals(SecretSaveResult.SAVED, s.saveSpapiLink("tok", "SELLER"))
+        wiping.wipeOnSetOf = "keepa.apiKey"
+        wiping.wipeKeys = listOf("spapi.refreshToken", "spapi.sellerId")
+        wiping.failAfterWipe = true
+        assertEquals(SecretSaveResult.STORAGE_FAILED, s.saveKeepaApiKey("abc"))
+        assertFalse(s.spApiLinkUsable.value)
+        assertTrue(s.needsSpApiRelink.value)
+        assertEquals("", s.keepaApiKey.value)
+    }
+
+    @Test fun failedLinkSaveAfterWipeSyncsKeepaMemory() = runTest {
+        val wiping = WipingStore(InMemorySecureStore())
+        val s = SettingsStore(prefs, wiping, isDebug = true, io = io)
+        assertEquals(SecretSaveResult.SAVED, s.saveKeepaApiKey("abc"))
+        wiping.wipeOnSetOf = "spapi.refreshToken"
+        wiping.wipeKeys = listOf("keepa.apiKey")
+        wiping.failAfterWipe = true
+        assertEquals(SecretSaveResult.STORAGE_FAILED, s.saveSpapiLink("tok", "SELLER"))
+        assertFalse(s.keepaKeyUsable.value)
+        assertEquals("", s.keepaApiKey.value)
+        assertFalse(s.spApiLinkUsable.value)
+    }
+
+    @Test fun sellerIdSaveThatWipesTokenFailsTheLinkSave() = runTest {
+        val wiping = WipingStore(InMemorySecureStore())
+        val s = SettingsStore(prefs, wiping, isDebug = true, io = io)
+        wiping.wipeOnSetOf = "spapi.sellerId"
+        wiping.wipeKeys = listOf("spapi.refreshToken") // 出品者 ID を書いた直後に、書いたばかりのトークンが消える
+        assertEquals(SecretSaveResult.STORAGE_FAILED, s.saveSpapiLink("tok", "SELLER"))
+        assertFalse(s.spApiLinkUsable.value)
+        assertEquals("", s.spapiRefreshToken.value)
     }
 
     @Test fun userSavesRequestRecreationButOtherCallersDoNot() = runTest {
