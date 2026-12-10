@@ -557,4 +557,34 @@ class PurchaseCoordinatorTest {
         runCurrent()
         assertTrue(c.initialCheckDone.value)
     }
+
+    @Test
+    fun initialCheckStaysFalseWhileForegroundRefreshHoldsGate() = runTest(UnconfinedTestDispatcher()) {
+        gateway.lookupResult = PurchaseLookup.None
+        gateway.lookupGate = CompletableDeferred()
+        val c = coordinator(backgroundScope)
+        c.onForeground() // gate を取ったまま Play の問い合わせで止まる
+        c.start() // start の refresh は gate を取れず即戻る
+        assertFalse(c.initialCheckDone.value)
+        gateway.lookupGate!!.complete(Unit)
+        assertTrue(c.initialCheckDone.value)
+    }
+
+    @Test
+    fun initialCheckDoneByTimeoutFromFirstForeground() = runTest {
+        gateway.lookupGate = CompletableDeferred()
+        val c = coordinator(backgroundScope)
+        c.onForeground()
+        runCurrent()
+        advanceTimeBy(2_000)
+        runCurrent()
+        c.start() // 後から start しても起点は最初の onForeground
+        runCurrent()
+        advanceTimeBy(999)
+        runCurrent()
+        assertFalse(c.initialCheckDone.value)
+        advanceTimeBy(1)
+        runCurrent()
+        assertTrue(c.initialCheckDone.value)
+    }
 }

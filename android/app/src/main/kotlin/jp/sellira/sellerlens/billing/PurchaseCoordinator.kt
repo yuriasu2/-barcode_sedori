@@ -79,26 +79,34 @@ class PurchaseCoordinator(
         scope.launch {
             gateway.purchaseUpdates.collect { token -> safely { gate.withLock { applyUpdate(token) } } }
         }
+        startInitialTimer()
         scope.launch {
-            delay(INITIAL_CHECK_TIMEOUT_MS)
-            _initialCheckDone.value = true
-        }
-        scope.launch {
-            try {
-                safely { refresh() }
-            } finally {
-                _initialCheckDone.value = true
-            }
+            safely { refresh() }
             safely { loadProduct() }
         }
     }
 
     fun onForeground() {
+        startInitialTimer()
         scope.launch { safely { refresh() } }
     }
 
+    private var timerStarted = false
+
+    /** 最初の確認を待つ上限のタイマー。プロセスで最初に onForeground か start が呼ばれた時点から1回だけ数える。 */
+    private fun startInitialTimer() {
+        synchronized(this) {
+            if (timerStarted) return
+            timerStarted = true
+        }
+        scope.launch {
+            delay(INITIAL_CHECK_TIMEOUT_MS)
+            _initialCheckDone.value = true
+        }
+    }
+
     suspend fun refresh() {
-        if (!gate.tryLock()) return
+        if (!gate.tryLock()) return // 進行中の操作があれば何もしない(最初の確認の完了とは数えない)
         try {
             when (val lookup = gateway.queryPurchase()) {
                 is PurchaseLookup.Found -> try {
@@ -117,6 +125,7 @@ class PurchaseCoordinator(
             }
         } finally {
             gate.unlock()
+            _initialCheckDone.value = true // gate を取れた再確認の終わり(成功・失敗・例外のどれでも)
         }
     }
 
