@@ -151,16 +151,16 @@ class HistoryChunkStorage(
 
     /** 読めるチャンクの全件を新しい順で返す。 */
     @Synchronized
-    fun allItems(): List<ScanHistoryItem> {
+    internal fun allItems(): List<ScanHistoryItem> {
         val result = ArrayList<ScanHistoryItem>()
         for (c in chunks(descending = true)) read(c)?.let { result.addAll(it) }
         cachedTotal = result.size
         return result
     }
 
-    /** デバッグ用ダミー生成向け。[newestFirst](新しい順)で保存内容をまるごと置き換える。 */
+    /** seedDummyItems 専用。リリースでは呼ばれない。[newestFirst](新しい順)で保存内容をまるごと置き換える。 */
     @Synchronized
-    fun replace(newestFirst: List<ScanHistoryItem>) {
+    internal fun replace(newestFirst: List<ScanHistoryItem>) {
         clear()
         val limited = newestFirst.take(limit)
         if (limited.isEmpty()) return

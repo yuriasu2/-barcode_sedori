@@ -1,5 +1,6 @@
 package jp.sellira.sellerlens.store
 
+import jp.sellira.sellerlens.BuildConfig
 import jp.sellira.sellerlens.models.CodeType
 import jp.sellira.sellerlens.models.ProfitInputs
 import jp.sellira.sellerlens.models.ScanHistoryItem
@@ -83,8 +84,9 @@ class ScanHistoryStore(
     suspend fun search(query: String): List<ScanHistoryItem> =
         mutex.withLock { runStorage { storage.search(query) } ?: emptyList() }
 
-    /** デバッグ用: ダミーの履歴を既存より新しいものとして足す。呼ぶのは開発用ボタンだけ。 */
+    /** デバッグビルド専用: ダミーの履歴を既存より新しいものとして足す。リリースでは何もしない。 */
     suspend fun seedDummyItems(count: Int) = locked {
+        if (!BuildConfig.DEBUG) return@locked
         val now = System.currentTimeMillis()
         val spanMillis = 60L * 24 * 60 * 60 * 1000
         val generated = (0 until count).map { index ->
