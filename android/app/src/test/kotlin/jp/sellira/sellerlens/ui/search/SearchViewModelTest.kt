@@ -22,8 +22,10 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
+import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -270,22 +272,39 @@ class SearchViewModelTest {
 
     @Test
     fun staleResponseDoesNotOverwrite() {
-        enqueue("""{"codeType":"jan","title":"first","quota":{"unitsRemaining":99}}""", delayMs = 1_000)
+        // 応答はリクエストの code で決める(届いた順に依存させない)。
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                when (request.url.queryParameter("code")) {
+                    "4901234567894" -> MockResponse.Builder().code(200)
+                        .body("""{"codeType":"jan","title":"first","quota":{"unitsRemaining":99}}""")
+                        .headersDelay(1_000, TimeUnit.MILLISECONDS).build()
+                    else -> MockResponse.Builder().code(200)
+                        .body("""{"codeType":"jan","title":"second","quota":{"unitsRemaining":99}}""")
+                        .build()
+                }
+        }
+        // 画面状態の全変化を記録し、古い応答の結果が一瞬でも出ていないことを確かめる。
+        val seenTitles = java.util.Collections.synchronizedList(mutableListOf<String?>())
+        val collector = hapticScope.launch { vm.uiState.collect { seenTitles += it.latestResult?.title } }
+
         vm.submitManual("4901234567894")
         assertTrue(vm.uiState.value.isSearching)
-
         nowMs += 8_000
-        enqueue("""{"codeType":"jan","title":"second","quota":{"unitsRemaining":99}}""")
         vm.submitManual("4901234567895")
-        // 2回目の応答が先に届いて反映される(1回目はまだ遅延中)
         await { it.latestResult?.title == "second" }
-        // 1回目の応答も届き、履歴が2件になるまで待つ。
+        // 遅れて届く1回目の処理が履歴追加まで終わるのを待つ。
         runBlocking { withTimeout(10_000) { history.state.first { it.totalCount == 2 } } }
+        // 履歴追加の直後に画面へ反映する処理があれば走り切るのを、短い実時間で待つ。
+        runBlocking { kotlinx.coroutines.delay(200) }
+        collector.cancel()
+
         val s = vm.uiState.value
         assertEquals("4901234567895", s.latestScannedCode)
         assertEquals("second", s.latestResult?.title)
         assertFalse(s.isSearching)
         assertEquals(2, historyItems().size)
+        assertFalse(seenTitles.toString(), seenTitles.contains("first"))
     }
 
     @Test
