@@ -10,7 +10,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
-import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -98,14 +97,25 @@ class AdsConfigStore(
         fun visibleSlot(slots: Map<String, AdSlot>, slotId: String, isPro: Boolean): AdSlot? =
             if (ENABLED && !isPro) slots[slotId] else null
 
-        /** imageUrl が http か https の絶対 URL か。 */
-        fun isRenderable(custom: CustomAdSlot): Boolean = isHttpUrl(custom.imageUrl)
+        /** 幅・高さの許容範囲(dp)。範囲外の広告は出さず、計測も送らない。 */
+        const val MIN_SIZE = 1.0
+        const val MAX_SIZE = 1000.0
 
-        internal fun isHttpUrl(url: String): Boolean = try {
-            val uri = URI(url)
-            (uri.scheme == "http" || uri.scheme == "https") && !uri.host.isNullOrEmpty()
-        } catch (_: Exception) {
-            false
+        /** 画像が http / https の URL で、幅・高さが有限で 1〜1000 に収まるか。キャッシュ由来でも同じ検証を通す。 */
+        fun isRenderable(custom: CustomAdSlot): Boolean =
+            isHttpUrl(custom.imageUrl) && isSane(custom.width) && isSane(custom.height)
+
+        private fun isSane(v: Double) = v.isFinite() && v in MIN_SIZE..MAX_SIZE
+
+        /** スキームが http / https(大文字小文字を問わない)で、`://` の後ろにホストがあり、空白・制御文字が無いか。 */
+        fun isHttpUrl(url: String): Boolean {
+            if (url.any { it.isWhitespace() || it.isISOControl() }) return false
+            val rest = when {
+                url.startsWith("https://", ignoreCase = true) -> url.substring(8)
+                url.startsWith("http://", ignoreCase = true) -> url.substring(7)
+                else -> return false
+            }
+            return rest.takeWhile { it != '/' && it != '?' && it != '#' }.isNotEmpty()
         }
     }
 }

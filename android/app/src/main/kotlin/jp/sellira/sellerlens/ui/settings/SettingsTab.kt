@@ -102,80 +102,80 @@ private fun SettingsContent(
 
     // 広告枠(settings_bottom)はいちばん上、スクロールの外に置く。
     Column(modifier = modifier.fillMaxSize()) {
-    AdSlotView(slotId = "settings_bottom", container = container, fixedHeight = 50.dp)
-    Column(
-        modifier = Modifier
-            .weight(1f)
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .imePadding()
-            .padding(horizontal = 16.dp),
-    ) {
-        Text(
-            text = stringResource(R.string.settings_title),
-            style = MaterialTheme.typography.headlineMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(top = 24.dp, bottom = 16.dp),
-        )
+        AdSlotView(slotId = "settings_bottom", container = container, fixedHeight = 50.dp)
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .imePadding()
+                .padding(horizontal = 16.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.settings_title),
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(top = 24.dp, bottom = 16.dp),
+            )
 
-        PlanSection(container)
-        Spacer(Modifier.height(24.dp))
+            PlanSection(container)
+            Spacer(Modifier.height(24.dp))
 
-        // コンパイル時定数で囲み、リリースでは ServerSection を R8 が取り除けるようにする。
-        if (BuildConfig.DEBUG) {
-            ServerSection(viewModel)
-            FilledTonalButton(
-                onClick = viewModel::seedDummyHistory,
-                modifier = Modifier.padding(top = 12.dp),
-            ) {
-                Text(stringResource(R.string.settings_seed_dummy, NumberFormat.getIntegerInstance(Locale.JAPAN).format(SettingsViewModel.DUMMY_COUNT)))
+            // コンパイル時定数で囲み、リリースでは ServerSection を R8 が取り除けるようにする。
+            if (BuildConfig.DEBUG) {
+                ServerSection(viewModel)
+                FilledTonalButton(
+                    onClick = viewModel::seedDummyHistory,
+                    modifier = Modifier.padding(top = 12.dp),
+                ) {
+                    Text(stringResource(R.string.settings_seed_dummy, NumberFormat.getIntegerInstance(Locale.JAPAN).format(SettingsViewModel.DUMMY_COUNT)))
+                }
+                Spacer(Modifier.height(24.dp))
             }
+
+            SectionTitle(stringResource(R.string.settings_section_search))
+            SettingsRow(stringResource(R.string.settings_link_buttons), onClick = onOpenLinkSettings) {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            SettingsSwitchRow(
+                title = stringResource(R.string.settings_haptics),
+                checked = haptics,
+                onCheckedChange = { container.settings.setScanSuccessHapticsEnabled(it) },
+            )
+            SettingsRow(
+                stringResource(R.string.settings_clear_history),
+                onClick = { showsClearConfirm = true },
+                color = MaterialTheme.colorScheme.error,
+            )
+            Text(
+                text = stringResource(R.string.settings_history_limit_note, ScanHistoryStore.MAX_ITEMS.toString()),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            Spacer(Modifier.height(24.dp))
+
+            SectionTitle(stringResource(R.string.settings_section_support))
+            SettingsRow(stringResource(R.string.settings_news), onClick = { openInBrowser(context, SupportLinks.NEWS_URL) })
+            SettingsRow(stringResource(R.string.settings_review), onClick = { openStorePage(context) })
+            SettingsRow(
+                stringResource(R.string.settings_contact),
+                onClick = {
+                    openInBrowser(
+                        context,
+                        SupportLinks.contactUrl(
+                            BuildConfig.VERSION_NAME,
+                            BuildConfig.VERSION_CODE.toString(),
+                            "Android " + Build.VERSION.RELEASE,
+                            Build.MODEL,
+                            isPro,
+                            container.settings.isSpApiLinkUsable,
+                        ),
+                    )
+                },
+            )
             Spacer(Modifier.height(24.dp))
         }
-
-        SectionTitle(stringResource(R.string.settings_section_search))
-        SettingsRow(stringResource(R.string.settings_link_buttons), onClick = onOpenLinkSettings) {
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        SettingsSwitchRow(
-            title = stringResource(R.string.settings_haptics),
-            checked = haptics,
-            onCheckedChange = { container.settings.setScanSuccessHapticsEnabled(it) },
-        )
-        SettingsRow(
-            stringResource(R.string.settings_clear_history),
-            onClick = { showsClearConfirm = true },
-            color = MaterialTheme.colorScheme.error,
-        )
-        Text(
-            text = stringResource(R.string.settings_history_limit_note, ScanHistoryStore.MAX_ITEMS.toString()),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp),
-        )
-        Spacer(Modifier.height(24.dp))
-
-        SectionTitle(stringResource(R.string.settings_section_support))
-        SettingsRow(stringResource(R.string.settings_news), onClick = { openInBrowser(context, SupportLinks.NEWS_URL) })
-        SettingsRow(stringResource(R.string.settings_review), onClick = { openStorePage(context) })
-        SettingsRow(
-            stringResource(R.string.settings_contact),
-            onClick = {
-                openInBrowser(
-                    context,
-                    SupportLinks.contactUrl(
-                        BuildConfig.VERSION_NAME,
-                        BuildConfig.VERSION_CODE.toString(),
-                        "Android " + Build.VERSION.RELEASE,
-                        Build.MODEL,
-                        isPro,
-                        container.settings.isSpApiLinkUsable,
-                    ),
-                )
-            },
-        )
-        Spacer(Modifier.height(24.dp))
-    }
     }
 
     if (showsClearConfirm) {

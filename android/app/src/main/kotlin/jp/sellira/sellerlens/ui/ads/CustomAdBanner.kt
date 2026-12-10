@@ -59,8 +59,11 @@ fun CustomAdBanner(
                     indication = null,
                     role = Role.Button,
                 ) {
-                    adsConfig.reportClick(slotId, custom.id)
-                    if (AdsConfigStore.isHttpUrl(custom.linkUrl)) openInBrowser(context, custom.linkUrl)
+                    // 開ける URL のときだけ、クリックを送ってから開く(開けないなら何も送らず何も開かない)。
+                    if (AdsConfigStore.isHttpUrl(custom.linkUrl)) {
+                        adsConfig.reportClick(slotId, custom.id)
+                        openInBrowser(context, custom.linkUrl)
+                    }
                 },
         )
     }

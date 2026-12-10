@@ -171,84 +171,81 @@ fun SearchTab(
     var toggleHeightPx by remember { mutableIntStateOf(0) }
     val cameraHeight = with(LocalDensity.current) { (windowHeightPx * 0.35f).toDp() }
 
-    // キーボードが出ている間は広告を出さない(狭い画面で入力欄が潰れないように)。
-    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-
     // 広告(search_ad)は縦スクロールの外、いちばん下に置く。
     Column(modifier = modifier.fillMaxSize().imePadding()) {
-    Column(modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
-        SearchBar(
-            text = searchText,
-            onTextChange = { searchText = it },
-            onSubmit = viewModel::submitManual,
-        )
+        Column(modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+            SearchBar(
+                text = searchText,
+                onTextChange = { searchText = it },
+                onSubmit = viewModel::submitManual,
+            )
 
-        Box(modifier = Modifier.fillMaxWidth().height(cameraHeight)) {
-            ScannerView(
-                isActive = hasCameraPermission && !isQuotaExhausted && paywallTrigger == null,
-                isOcrMode = state.scanMode == ScanMode.OCR,
-                onDetected = viewModel::onDetected,
-                modifier = Modifier.fillMaxSize(),
-            )
-            ScanModeToggle(
-                selected = state.scanMode,
-                ocrExhausted = ocrExhausted,
-                onSelect = viewModel::setScanMode,
-                modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged { toggleHeightPx = it.height },
-            )
-            CooldownPill(
-                notice = state.cooldownNotice,
-                hint = null,
-                onExpire = viewModel::clearCooldownNotice,
-                modifier = Modifier.align(Alignment.Center),
-            )
-            if (isQuotaExhausted) {
-                QuotaExhaustedOverlay(
-                    bottomReserved = with(LocalDensity.current) { toggleHeightPx.toDp() },
-                    actions = listOf(
-                        QuotaAction(
-                            title = stringResource(R.string.quota_upgrade_title),
-                            subtitle = stringResource(R.string.quota_upgrade_subtitle),
-                            icon = Icons.Filled.Star,
-                            emphasized = true,
-                            enabled = true,
-                            onClick = viewModel::showQuotaPaywall,
+            Box(modifier = Modifier.fillMaxWidth().height(cameraHeight)) {
+                ScannerView(
+                    isActive = hasCameraPermission && !isQuotaExhausted && paywallTrigger == null,
+                    isOcrMode = state.scanMode == ScanMode.OCR,
+                    onDetected = viewModel::onDetected,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                ScanModeToggle(
+                    selected = state.scanMode,
+                    ocrExhausted = ocrExhausted,
+                    onSelect = viewModel::setScanMode,
+                    modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged { toggleHeightPx = it.height },
+                )
+                CooldownPill(
+                    notice = state.cooldownNotice,
+                    hint = null,
+                    onExpire = viewModel::clearCooldownNotice,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+                if (isQuotaExhausted) {
+                    QuotaExhaustedOverlay(
+                        bottomReserved = with(LocalDensity.current) { toggleHeightPx.toDp() },
+                        actions = listOf(
+                            QuotaAction(
+                                title = stringResource(R.string.quota_upgrade_title),
+                                subtitle = stringResource(R.string.quota_upgrade_subtitle),
+                                icon = Icons.Filled.Star,
+                                emphasized = true,
+                                enabled = true,
+                                onClick = viewModel::showQuotaPaywall,
+                            ),
                         ),
-                    ),
+                    )
+                } else if (!hasCameraPermission && cameraRequestResolved) {
+                    // 枠切れが優先。許可を求めている最中(ダイアログ表示中)は案内を重ねない。
+                    CameraPermissionOverlay(onOpenSettings = { openAppSettings(context) })
+                }
+            }
+
+            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                ResultArea(
+                    state = state,
+                    linkKinds = linkKinds,
+                    searchByModelNumber = searchByModelNumber,
+                    onRetry = viewModel::retryAfterBusy,
+                    onOpenLink = { openInBrowser(context, it) },
                 )
-            } else if (!hasCameraPermission && cameraRequestResolved) {
-                // 枠切れが優先。許可を求めている最中(ダイアログ表示中)は案内を重ねない。
-                CameraPermissionOverlay(onOpenSettings = { openAppSettings(context) })
+            }
+
+            val graphAsin = state.latestResult?.asin
+            if (showsGraph && graphAsin != null) {
+                Column(
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    PriceHistoryChart(
+                        asin = graphAsin,
+                        range = state.graphRange,
+                        graphs = container.graphs,
+                        onQuotaExceeded = viewModel::onGraphQuotaExceeded,
+                    )
+                    GraphRangeSegment(selected = state.graphRange, onSelect = viewModel::setGraphRange)
+                }
             }
         }
-
-        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-            ResultArea(
-                state = state,
-                linkKinds = linkKinds,
-                searchByModelNumber = searchByModelNumber,
-                onRetry = viewModel::retryAfterBusy,
-                onOpenLink = { openInBrowser(context, it) },
-            )
-        }
-
-        val graphAsin = state.latestResult?.asin
-        if (showsGraph && graphAsin != null) {
-            Column(
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                PriceHistoryChart(
-                    asin = graphAsin,
-                    range = state.graphRange,
-                    graphs = container.graphs,
-                    onQuotaExceeded = viewModel::onGraphQuotaExceeded,
-                )
-                GraphRangeSegment(selected = state.graphRange, onSelect = viewModel::setGraphRange)
-            }
-        }
-    }
-    if (!imeVisible) AdSlotView(slotId = "search_ad", container = container)
+        SearchAdSlot(container)
     }
 
     if (state.showsInvalidCodeAlert) {
@@ -266,6 +263,13 @@ fun SearchTab(
             dismissButton = { TextButton(onClick = viewModel::dismissOcrLimitAlert) { Text(stringResource(R.string.common_close)) } },
         )
     }
+}
+
+/** キーボードが出ている間は広告を出さない(狭い画面で入力欄が潰れないように)。インセットの読みはここだけで行う。 */
+@Composable
+private fun SearchAdSlot(container: AppContainer) {
+    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    if (!imeVisible) AdSlotView(slotId = "search_ad", container = container)
 }
 
 private fun isCameraGranted(context: Context): Boolean =

@@ -74,50 +74,50 @@ fun ProductsTab(container: AppContainer, modifier: Modifier = Modifier) {
     val detail = state.detailItem
     // 一覧・商品詳細・複数選択のどれでも、いちばん下に広告枠を置く(中身はその上に収める)。
     Column(modifier = modifier.fillMaxSize()) {
-    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-    if (detail != null) {
-        ProductDetailScreen(detail, container, onBack = viewModel::closeDetail, modifier = Modifier.fillMaxSize())
-    } else {
-        val query = state.query.trim()
-        val displayed: List<ScanHistoryItem>? = if (query.isEmpty()) history.items else state.searchResults
-        Column(modifier = Modifier.fillMaxSize()) {
-            if (history.items.isEmpty() && query.isEmpty()) {
-                EmptyState(Icons.Filled.Inventory2, stringResource(R.string.products_empty), Modifier.weight(1f))
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            if (detail != null) {
+                ProductDetailScreen(detail, container, onBack = viewModel::closeDetail, modifier = Modifier.fillMaxSize())
             } else {
-                if (state.isSelecting) {
-                    SelectionBar(
-                        allSelected = displayed != null && displayed.isNotEmpty() && displayed.all { it.id in state.selectedIds },
-                        canDelete = state.selectedIds.isNotEmpty(),
-                        onBack = viewModel::exitSelection,
-                        onToggleAll = viewModel::toggleSelectAll,
-                        onDelete = viewModel::requestDelete,
-                    )
-                } else {
-                    SearchRow(
-                        query = state.query,
-                        onQueryChange = viewModel::setQuery,
-                        showsSelect = displayed?.isNotEmpty() == true,
-                        onSelect = viewModel::enterSelection,
-                    )
-                }
-                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    when {
-                        displayed == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                CircularProgressIndicator()
-                                Text(stringResource(R.string.search_searching), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val query = state.query.trim()
+                val displayed: List<ScanHistoryItem>? = if (query.isEmpty()) history.items else state.searchResults
+                Column(modifier = Modifier.fillMaxSize()) {
+                    if (history.items.isEmpty() && query.isEmpty()) {
+                        EmptyState(Icons.Filled.Inventory2, stringResource(R.string.products_empty), Modifier.weight(1f))
+                    } else {
+                        if (state.isSelecting) {
+                            SelectionBar(
+                                allSelected = displayed != null && displayed.isNotEmpty() && displayed.all { it.id in state.selectedIds },
+                                canDelete = state.selectedIds.isNotEmpty(),
+                                onBack = viewModel::exitSelection,
+                                onToggleAll = viewModel::toggleSelectAll,
+                                onDelete = viewModel::requestDelete,
+                            )
+                        } else {
+                            SearchRow(
+                                query = state.query,
+                                onQueryChange = viewModel::setQuery,
+                                showsSelect = displayed?.isNotEmpty() == true,
+                                onSelect = viewModel::enterSelection,
+                            )
+                        }
+                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                            when {
+                                displayed == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        CircularProgressIndicator()
+                                        Text(stringResource(R.string.search_searching), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                                displayed.isEmpty() ->
+                                    EmptyState(Icons.Filled.Search, stringResource(R.string.products_no_results), Modifier.fillMaxSize())
+                                else -> HistoryList(displayed, state, container, viewModel)
                             }
                         }
-                        displayed.isEmpty() ->
-                            EmptyState(Icons.Filled.Search, stringResource(R.string.products_no_results), Modifier.fillMaxSize())
-                        else -> HistoryList(displayed, state, container, viewModel)
                     }
                 }
             }
         }
-    }
-    }
-    AdSlotView(slotId = "products_bottom", container = container, fixedHeight = 50.dp)
+        AdSlotView(slotId = "products_bottom", container = container, fixedHeight = 50.dp)
     }
 
     if (state.showsDeleteConfirm) {

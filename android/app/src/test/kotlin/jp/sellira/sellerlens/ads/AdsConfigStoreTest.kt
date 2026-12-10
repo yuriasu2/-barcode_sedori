@@ -157,4 +157,55 @@ class AdsConfigStoreTest {
         s.start()
         assertTrue(s.slots.value.isEmpty())
     }
+
+    @Test
+    fun renderableRequiresSaneSize() {
+        fun c(w: Double, h: Double) = (custom("x") as AdSlot.Custom).slot.copy(width = w, height = h)
+        assertTrue(AdsConfigStore.isRenderable(c(1.0, 1.0)))
+        assertTrue(AdsConfigStore.isRenderable(c(1000.0, 1000.0)))
+        for (bad in listOf(0.0, -1.0, 1001.0, 100000.0, 1e9, Double.NaN, Double.POSITIVE_INFINITY)) {
+            assertFalse("width=$bad", AdsConfigStore.isRenderable(c(bad, 50.0)))
+            assertFalse("height=$bad", AdsConfigStore.isRenderable(c(320.0, bad)))
+        }
+    }
+
+    @Test
+    fun httpUrlJudgement() {
+        for (ok in listOf(
+            "https://example.com/日本語?a=b|c",
+            "HTTP://A/b.png",
+            "http://10.0.2.2:8787/img/test.png",
+            "https://a_b.example.com/x",
+        )) assertTrue(ok, AdsConfigStore.isHttpUrl(ok))
+        for (bad in listOf(
+            "", "not a url", "http://", "https:///x", "http:foo", "ftp://a/b", "javascript:alert(1)",
+            "intent://x#Intent;scheme=http;end", "file:///a", "https://a b/c",
+        )) assertFalse(bad, AdsConfigStore.isHttpUrl(bad))
+    }
+
+    @Test
+    fun emptyResponseClearsSavedAds() = runBlocking {
+        val seed = store(fetch = { response("search_ad" to custom("c1")) })
+        seed.start()
+        seed.refresh()
+        val gate = CompletableDeferred<Unit>()
+        val s = store(fetch = { gate.await(); AdsResponse(version = 2, slots = emptyMap()) })
+        s.start()
+        assertEquals(setOf("search_ad"), s.slots.value.keys)
+        gate.complete(Unit)
+        s.refresh()
+        assertTrue(s.slots.value.isEmpty())
+        val rebuilt = store(fetch = { throw java.io.IOException("offline") })
+        rebuilt.start()
+        assertTrue(rebuilt.slots.value.isEmpty())
+    }
+
+    @Test
+    fun startTwiceFetchesOnce() {
+        var calls = 0
+        val s = store(fetch = { calls++; response() })
+        s.start()
+        s.start()
+        assertEquals(1, calls)
+    }
 }
