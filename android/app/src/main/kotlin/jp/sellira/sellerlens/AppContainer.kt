@@ -6,7 +6,10 @@ import jp.sellira.sellerlens.api.ApiClient
 import jp.sellira.sellerlens.store.AppNavigation
 import jp.sellira.sellerlens.store.DataStoreKeyValueStore
 import jp.sellira.sellerlens.store.DeviceIdentifier
+import jp.sellira.sellerlens.store.EntitlementStore
 import jp.sellira.sellerlens.store.KeystoreSecureStore
+import jp.sellira.sellerlens.store.ScanQuotaStore
+import jp.sellira.sellerlens.store.SearchCooldownStore
 import jp.sellira.sellerlens.store.SecureStore
 import jp.sellira.sellerlens.store.SettingsStore
 import jp.sellira.sellerlens.store.SharedPrefsFallbackIdStore
@@ -32,13 +35,25 @@ class AppContainer(context: Context) {
 
     val secureStore: SecureStore = KeystoreSecureStore(appContext)
 
+    private val prefs = DataStoreKeyValueStore(appContext, dataStoreScope)
+
     val settings: SettingsStore = SettingsStore(
-        prefs = DataStoreKeyValueStore(appContext, dataStoreScope),
+        prefs = prefs,
         secure = secureStore,
         isDebug = BuildConfig.DEBUG,
     )
 
-    val apiClient: ApiClient = ApiClient(settings, deviceIdentifier.current)
+    val entitlements: EntitlementStore = EntitlementStore()
+
+    val quota: ScanQuotaStore = ScanQuotaStore(prefs)
+
+    val cooldown: SearchCooldownStore = SearchCooldownStore()
+
+    val apiClient: ApiClient = ApiClient(
+        settings,
+        deviceIdentifier.current,
+        isProCached = { entitlements.isPro.value },
+    )
 
     val navigation: AppNavigation = AppNavigation()
 
