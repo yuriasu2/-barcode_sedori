@@ -145,7 +145,7 @@ class AppContainer(context: Context) {
     private fun chooseBillingGateway(): PlayBillingGateway {
         if (BuildConfig.DEBUG && isLocalDebugServer(settings.serverURLString.value)) {
             FakeBillingMode.fromStored(prefs.getString(KEY_DEBUG_FAKE_BILLING))
-                ?.let { return DebugFakeBillingGateway(it) }
+                ?.let { return DebugFakeBillingGateway({ settings.serverURLString.value }, it) }
         }
         return GooglePlayBillingGateway(appContext)
     }

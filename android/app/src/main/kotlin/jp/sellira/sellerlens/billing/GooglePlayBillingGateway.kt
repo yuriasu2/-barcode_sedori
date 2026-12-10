@@ -24,6 +24,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.resume
 
@@ -173,22 +174,32 @@ class GooglePlayBillingGateway(
         }
     }
 
-    /** 接続済みなら true。未接続なら接続して結果を待つ(同時に複数回は接続しない)。 */
+    /**
+     * 接続済みなら true。未接続なら接続して結果を待つ(同時に複数回は接続しない)。
+     * Play がコールバックを返さなくても [CONNECT_TIMEOUT_MS] で打ち切り、false(接続できなかった)にする。
+     * 時間切れ・取り消しの後に遅れて届いたコールバックは、`cont.isActive` を見て捨てる(二重に再開しない)。
+     */
     private suspend fun ensureConnected(): Boolean = connectLock.withLock {
         if (client.isReady) return@withLock true
-        suspendCancellableCoroutine { cont ->
-            client.startConnection(object : BillingClientStateListener {
-                override fun onBillingSetupFinished(result: BillingResult) {
-                    if (cont.isActive) cont.resume(result.responseCode == PlayClient.BillingResponseCode.OK)
-                }
+        withTimeoutOrNull(CONNECT_TIMEOUT_MS) {
+            suspendCancellableCoroutine { cont ->
+                client.startConnection(object : BillingClientStateListener {
+                    override fun onBillingSetupFinished(result: BillingResult) {
+                        if (cont.isActive) cont.resume(result.responseCode == PlayClient.BillingResponseCode.OK)
+                    }
 
-                override fun onBillingServiceDisconnected() {
-                    // 自動再接続に任せる。ここから startConnection は呼ばない。
-                }
-            })
-        }
+                    override fun onBillingServiceDisconnected() {
+                        // 自動再接続に任せる。ここから startConnection は呼ばない。
+                    }
+                })
+            }
+        } ?: false
     }
 
     private fun Purchase.toSnapshot(): PurchaseSnapshot =
         PurchaseSnapshot(productIds = productsList.map { it.productId }, purchaseState = purchaseState, purchaseToken = purchaseToken)
+
+    private companion object {
+        const val CONNECT_TIMEOUT_MS = 15_000L
+    }
 }

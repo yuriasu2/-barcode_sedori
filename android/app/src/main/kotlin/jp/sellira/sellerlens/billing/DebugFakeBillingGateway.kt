@@ -1,5 +1,6 @@
 package jp.sellira.sellerlens.billing
 
+import jp.sellira.sellerlens.store.isLocalDebugServer
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 
@@ -24,19 +25,23 @@ enum class FakeBillingMode {
 
 /**
  * 偽サーバー相手の画面確認用の偽の課金。`BuildConfig.DEBUG` のときだけ作られる。
- * 「購入あり」はプロセスのメモリにだけ持つ。表示の価格は偽物で、本物の価格の埋め込みではない。
+ * 「購入あり」はプロセスのメモリにだけ持つ。サーバー URL が開発機でないとき(設定画面で本番へ変えた後など)は、
+ * 偽のトークンを本番へ送らないよう、何も偽の値を返さない。表示の価格は偽物で、本物の価格の埋め込みではない。
  */
-class DebugFakeBillingGateway(private val mode: FakeBillingMode) : PlayBillingGateway {
+class DebugFakeBillingGateway(
+    private val serverUrl: () -> String,
+    private val mode: FakeBillingMode,
+) : PlayBillingGateway {
     @Volatile
     private var owned = false
 
-    override suspend fun loadProduct(): ProductLoad = when (mode) {
+    override suspend fun loadProduct(): ProductLoad = if (!isLocal()) ProductLoad.Failed else when (mode) {
         FakeBillingMode.UNAVAILABLE -> ProductLoad.Failed
         FakeBillingMode.NO_TRIAL -> ProductLoad.Loaded(ProProduct(FAKE_PRICE, "P1M", null))
         else -> ProductLoad.Loaded(ProProduct(FAKE_PRICE, "P1M", "P1W"))
     }
 
-    override suspend fun queryPurchase(): PurchaseLookup = when (mode) {
+    override suspend fun queryPurchase(): PurchaseLookup = if (!isLocal()) PurchaseLookup.Unavailable else when (mode) {
         FakeBillingMode.UNAVAILABLE -> PurchaseLookup.Unavailable
         FakeBillingMode.PENDING -> PurchaseLookup.PendingOnly
         FakeBillingMode.CANCEL -> PurchaseLookup.None
@@ -45,7 +50,7 @@ class DebugFakeBillingGateway(private val mode: FakeBillingMode) : PlayBillingGa
     }
 
     override suspend fun purchase(host: PurchaseHost, product: ProProduct, obfuscatedAccountId: String): PurchaseOutcome =
-        when (mode) {
+        if (!isLocal()) PurchaseOutcome.Failed else when (mode) {
             FakeBillingMode.UNAVAILABLE -> PurchaseOutcome.Failed
             FakeBillingMode.PENDING -> PurchaseOutcome.Pending
             FakeBillingMode.CANCEL -> PurchaseOutcome.Canceled
@@ -56,6 +61,8 @@ class DebugFakeBillingGateway(private val mode: FakeBillingMode) : PlayBillingGa
         }
 
     override val purchaseUpdates: Flow<String> = emptyFlow()
+
+    private fun isLocal(): Boolean = isLocalDebugServer(serverUrl())
 
     private companion object {
         const val FAKE_PRICE = "¥1,980"
