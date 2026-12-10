@@ -7,7 +7,9 @@ import jp.sellira.sellerlens.store.AppNavigation
 import jp.sellira.sellerlens.store.DataStoreKeyValueStore
 import jp.sellira.sellerlens.store.DeviceIdentifier
 import jp.sellira.sellerlens.store.EntitlementStore
+import jp.sellira.sellerlens.store.HistoryChunkStorage
 import jp.sellira.sellerlens.store.KeystoreSecureStore
+import jp.sellira.sellerlens.store.ScanHistoryStore
 import jp.sellira.sellerlens.store.ScanQuotaStore
 import jp.sellira.sellerlens.store.SearchCooldownStore
 import jp.sellira.sellerlens.store.SecureStore
@@ -16,6 +18,8 @@ import jp.sellira.sellerlens.store.SharedPrefsFallbackIdStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import java.io.File
 
 /**
  * アプリ全体で共有するオブジェクトの置き場。プロセスにつき1つだけ作る([SellerLensApp.onCreate])。
@@ -28,6 +32,9 @@ import kotlinx.coroutines.SupervisorJob
  */
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
+
+    /** 画面より長生きする処理(履歴の読み込みなど)用。 */
+    val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private val dataStoreScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -56,6 +63,12 @@ class AppContainer(context: Context) {
     )
 
     val navigation: AppNavigation = AppNavigation()
+
+    val history: ScanHistoryStore = ScanHistoryStore(HistoryChunkStorage(File(appContext.filesDir, "scan_history")))
+
+    init {
+        appScope.launch { history.load() }
+    }
 
     private companion object {
         // 生の ANDROID_ID は端末の外へ出さない(deriveDeviceId でハッシュ化した値だけをサーバーへ送る)ので、
