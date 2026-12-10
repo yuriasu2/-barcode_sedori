@@ -63,6 +63,6 @@ object Formatters {
     /** "8/5 14:03"。 */
     fun historyDateTime(epochMillis: Long, zone: ZoneId): String {
         val d = Instant.ofEpochMilli(epochMillis).atZone(zone)
-        return String.format(Locale.JAPAN, "%d/%d %d:%02d", d.monthValue, d.dayOfMonth, d.hour, d.minute)
+        return String.format(Locale.JAPAN, "%d/%d %02d:%02d", d.monthValue, d.dayOfMonth, d.hour, d.minute)
     }
 }
