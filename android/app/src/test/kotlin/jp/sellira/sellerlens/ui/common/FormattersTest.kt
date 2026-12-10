@@ -68,5 +68,6 @@ class FormattersTest {
     @Test
     fun historyDateTime() {
         assertEquals("8/5 14:03", Formatters.historyDateTime(ms(2026, 8, 5, 14, 3), zone))
+        assertEquals("8/5 04:03", Formatters.historyDateTime(ms(2026, 8, 5, 4, 3), zone))
     }
 }
