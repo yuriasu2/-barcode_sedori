@@ -108,10 +108,7 @@ class BillingClient(
         if (refreshToken != null) {
             try {
                 val reply = api.refresh(cred.session, refreshToken)
-                val saved = cred.copy(
-                    accessToken = reply.accessToken, refreshToken = reply.refreshToken,
-                    expiresAt = reply.expiresAt, pro = reply.pro,
-                )
+                val saved = withGrant(cred, reply)
                 storeGrant(saved)
                 return@withLock headers(saved)
             } catch (e: BillingApiError) {
@@ -161,19 +158,29 @@ class BillingClient(
                 }
                 e is BillingApiError.Http && e.status == 401 -> {
                     clearAll()
+                    _pro.value = false
                     throw BillingPending(diagnostic(e))
                 }
                 else -> throw BillingPending(diagnostic(e))
             }
         }
-        storeGrant(
+        storeGrant(withGrant(cred, reply))
+        return reply.pro
+    }
+
+    /**
+     * サーバーの応答を資格に反映する。accessToken が無い(非 Pro)ときは refreshToken も残さない。
+     * 残すと以後の authorization が毎回 refresh まで進み、障害時に無料の API まで失敗するため。
+     */
+    private fun withGrant(cred: Credentials, reply: GrantReply): Credentials =
+        if (reply.accessToken == null) {
+            cred.copy(accessToken = null, refreshToken = null, expiresAt = 0, pro = reply.pro)
+        } else {
             cred.copy(
                 accessToken = reply.accessToken, refreshToken = reply.refreshToken,
                 expiresAt = reply.expiresAt, pro = reply.pro,
-            ),
-        )
-        return reply.pro
-    }
+            )
+        }
 
     /** 保存済みのセッションを返す。無ければ作って保存する。 */
     private suspend fun ensureSession(): Credentials {
@@ -201,7 +208,7 @@ class BillingClient(
         _pro.value = false
         val cred = load() ?: return
         val dropped = cred.copy(accessToken = null, refreshToken = null, expiresAt = 0, pro = false)
-        // 書けないときは、古いトークンが残らないよう保存を丸ごと消す(セッションは次に作り直せる)。
+        // 書けないときは保存を丸ごと消す: 古いトークンが残ると再起動後に Pro へ戻るため、非 Pro 側へ倒す(セッションは作り直せる)。
         if (!save(dropped)) clearAll()
     }
 

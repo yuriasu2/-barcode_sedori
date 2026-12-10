@@ -186,6 +186,52 @@ class BillingClientTest {
         assertEquals(emptyMap<String, String>(), runBlocking { c.authorization(true) })
         assertFalse(c.pro.value)
         assertEquals(1, server.requestCount - 2)
+        // 失効後は refreshToken も残さないので、以後の呼び出しは通信も Play の問い合わせもしない。
+        assertEquals(emptyMap<String, String>(), runBlocking { c.authorization(false) })
+        assertEquals(emptyMap<String, String>(), runBlocking { c.authorization(false) })
+        assertEquals(3, server.requestCount)
+        assertEquals(0, lookupCalls)
+    }
+
+    @Test
+    fun verifyRevocationStopsFurtherRequests() {
+        session()
+        grant(pro = false, access = null)
+        val c = newClient()
+        assertFalse(runBlocking { c.synchronize("tok") })
+        assertEquals(emptyMap<String, String>(), runBlocking { c.authorization(false) })
+        assertEquals(emptyMap<String, String>(), runBlocking { c.authorization(false) })
+        assertEquals(2, server.requestCount)
+        assertEquals(0, lookupCalls)
+    }
+
+    @Test
+    fun verifyUnauthorizedClearsStoreAndPro() {
+        val c = grantedClient()
+        error(401, "billing_unauthorized")
+        pending { c.synchronize("tok") }
+        assertFalse(c.pro.value)
+        assertNull(secure.get("billing.credentials.v1.$serverUrl"))
+        session("s2")
+        grant()
+        assertTrue(runBlocking { c.synchronize("tok") })
+        assertEquals(
+            listOf("/api/billing/google/verify", "/api/billing/session", "/api/billing/google/verify"),
+            requests().map { it.url.encodedPath },
+        )
+    }
+
+    @Test
+    fun markNotProWriteFailureClearsStoreAndStaysNotPro() {
+        val c = grantedClient()
+        secure.failWrites = true
+        runBlocking { c.markNotPro() }
+        assertFalse(c.pro.value)
+        assertNull(secure.get("billing.credentials.v1.$serverUrl"))
+        secure.failWrites = false
+        session("s3")
+        assertEquals("u1", runBlocking { c.appAccountToken() })
+        assertEquals("/api/billing/session", requests().last().url.encodedPath)
     }
 
     @Test
