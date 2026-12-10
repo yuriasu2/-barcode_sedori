@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-09-android-version-design.md`(5.3、5.6〜5.9、6.1、6.2、6.5、7章、8章の段階3、8.1、8.2、8.3)
 
+> **実装中の変更(2026-12-10 追記):** 実装とレビューの途中で、この計画の本文から変えた点があります(ペイウォールの並び、リリースビルドの AdMob アプリ ID、リワード広告の判定など)。一覧は設計書の 8.4 にあります。本文と 8.4 が食い違うときは 8.4 が正しいです。
+
 **略記:** `P` = `android/app/src/main/kotlin/jp/sellira/sellerlens`、`T` = `android/app/src/test/kotlin/jp/sellira/sellerlens`、`IOS` = `ios/BarcodeSedori/Sources`、`FS` = `android/scripts/fake_server.py`。
 
 ## Global Constraints
