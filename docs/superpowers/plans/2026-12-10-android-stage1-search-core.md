@@ -23,6 +23,7 @@
   - Coil(compose 用と OkHttp 用のネットワーク部品)
   - `androidx.browser:browser`
 - 本番サーバー(`https://api.sellira.jp`)を呼ばない。画面の確認は Task 8 で作る偽サーバー(`android/scripts/fake_server.py`)に向けて行う。例外は Task 14 のリリースビルドが起動時に自動で行う告知の取得だけ。実際の検索を本番へ送らない(Keepa のトークンと無料枠を使うため。依頼者の承認後に設計者が別途行う)。
+- エミュレータで `adb shell pm clear` を行うと、サーバー URL の設定が本番に戻る。その後の起動には必ず `--es debugServerUrl http://10.0.2.2:8787` を付け、偽サーバーに向いていることを確かめてから検索する(Task 8 以降)。
 - 秘密値をコミットしない。管理トークンをコード・テスト・報告のどこにも書かない。
 - Amazon 由来のデータ(ASIN、タイトル、価格、コード)をログに出さない。
 - デバッグ専用の機能は `BuildConfig.DEBUG` で囲むか `src/debug/` に置き、リリースビルドに含めない。
@@ -1002,6 +1003,7 @@ val pendingDebugSearchCode: StateFlow<String?>; fun setPendingDebugSearchCode(co
 - 「あと◯秒」: `cooldownNotice` が変わるたびにカメラの中央へ出す。黒 60%、角丸14、白の「あと`remaining`秒」。`remaining + 0.1` 秒で消し、消すときに `clearCooldownNotice()` を呼ぶ。補足の文(iOS の「Amazon連携で待ち時間が1秒になります」)を出す引数 `hint: String?` を用意し、段階1では null を渡す。
 - 画面が前面に戻るたび(`ON_RESUME`)に `viewModel.onResume()` を呼ぶ(日付またぎ。Review Focus 3)。
 - デバッグビルドだけ、起動インテントの `debugSearchCode`(文字列)を `AppNavigation.setPendingDebugSearchCode` に渡し、検索タブが受け取って `submitManual` し、null に戻す(iOS の起動引数 `-debugSearchCode` に当たる。既存の `debugTab` と同じ場所に書く)。
+- デバッグビルドだけ、起動インテントの `debugServerUrl`(文字列)があれば、先に `settings.setServerURLString` で保存する。`debugSearchCode` は、その時点のサーバー URL が既定(`SettingsStore.DEFAULT_SERVER_URL` = 本番)のときは無視する。自動操作で本番へ検索を送らないための安全策(2026-12-10 事前点検で追加)。
 - 色は Material 3 のテーマから選ぶ(ライト・ダークの両方で読めること)。アイコンは `material-icons-extended` から選ぶ。
 
 **追加する依存(必要性・代替・コスト):**
@@ -1037,8 +1039,8 @@ val pendingDebugSearchCode: StateFlow<String?>; fun setPendingDebugSearchCode(co
 - [ ] **Step 5: エミュレータで確かめる**
 
 1. `python3 scripts/fake_server.py` を別の端末で起動し、`curl -s http://127.0.0.1:8787/health` が成功することを確かめる。
-2. デバッグ版を入れ、設定タブのサーバー URL を `http://10.0.2.2:8787` にして「接続テスト」が成功することを確かめる。
-3. 次の起動でスクリーンショットを撮る(`adb shell am start -n jp.sellira.sellerlens/.MainActivity --es debugSearchCode <コード>`、`adb exec-out screencap -p > …`)。保存先は報告用の作業フォルダ(リポジトリに入れない)。
+2. デバッグ版を入れ、`adb shell am start -n jp.sellira.sellerlens/.MainActivity --es debugServerUrl http://10.0.2.2:8787 --ei debugTab 3` で起動し、設定タブのサーバー URL が変わっていること、「接続テスト」が成功することを確かめる。
+3. 次の起動でスクリーンショットを撮る(`adb shell am start -n jp.sellira.sellerlens/.MainActivity --es debugServerUrl http://10.0.2.2:8787 --es debugSearchCode <コード>`、`adb exec-out screencap -p > …`)。保存先は報告用の作業フォルダ(リポジトリに入れない)。
    - `4901234567894` → 結果カード(画像、タイトル、コード、順位、リンクボタン3つ)
    - `0000000000000` →「見つかりません」、リンクボタンなし
    - `9990000000002` → 混雑カードと「再試行」
