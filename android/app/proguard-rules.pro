@@ -7,6 +7,12 @@
     <init>();
 }
 
+# Play のアプリ内レビュー(com.google.android.play:review-ktx の ReviewManagerKtxKt)が、実行時に使われない注釈クラス
+# NoNullnessRewrite(play-services-basement 側にあり、リリースの classpath に無い)を参照している。注釈なので実行時には
+# 参照されない。R8 の missing_rules.txt が提案した1行をそのまま使う。Play Billing(billing-ktx)由来ではない
+# (2026-12-10、billing の追加前の HEAD でも同じエラーを再現して確認)。
+-dontwarn com.google.android.gms.common.annotation.NoNullnessRewrite
+
 # 確認記録(2026-12-10)
 # ・./gradlew assembleRelease 成功。mapping.txt に SearchResult$$serializer が2件、CodeTypeSerializer が2件(どちらも1以上)。
 # ・リリース APK(デバッグ鍵で署名した写し)を機内モードのエミュレータで起動し、30 秒待って4タブを切り替えた。
