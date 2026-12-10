@@ -103,9 +103,40 @@ class AmazonLinkCoordinatorTest {
         c.begin()
         val url = callbackFor(keyA)
         c.handleCallback(url)
+        // 成功の案内がまだ読まれていないうちに、遅れて同じ戻りが届いても、保存も案内も変わらない。
+        assertTrue(c.handleCallback(url))
+        assertTrue(settings.spApiLinkUsable.value)
+        assertEquals(token, settings.spapiRefreshToken.value)
+        assertEquals(AmazonLinkMessages.COMPLETED, c.message.value)
+    }
+
+    @Test
+    fun secondUseAfterMessageWasReadIsInvalid() = runBlocking {
+        val c = coordinator()
+        c.begin()
+        val url = callbackFor(keyA)
+        c.handleCallback(url)
         settings.clearSpapiLink()
         c.consumeMessage()
         assertTrue(c.handleCallback(url))
+        assertNotSaved()
+        assertEquals(AmazonLinkMessages.RESULT_INVALID, c.message.value)
+    }
+
+    @Test
+    fun failedBeginDiscardsPreviousKey() = runBlocking {
+        var url = "https://api.example.test"
+        val c = AmazonLinkCoordinator(
+            settings, Analytics(sink), { url }, false, { now },
+            newKeyPair = { keys.removeFirst() },
+        )
+        assertTrue(c.begin() != null)
+        val issuedBefore = callbackFor(keyA)
+        url = "http://insecure.example.test"
+        assertNull(c.begin())
+        assertEquals(AmazonLinkMessages.START_FAILED, c.message.value)
+        c.consumeMessage()
+        assertTrue(c.handleCallback(issuedBefore))
         assertNotSaved()
         assertEquals(AmazonLinkMessages.RESULT_INVALID, c.message.value)
     }
@@ -215,16 +246,37 @@ class AmazonLinkCoordinatorTest {
 
     @Test
     fun messageNeverContainsSecrets() = runBlocking {
-        val c = coordinator()
-        c.begin()
-        c.handleCallback(callbackFor(keyA))
-        assertNoSecrets(c)
-        for (m in listOf(
-            AmazonLinkMessages.START_FAILED, AmazonLinkMessages.RESULT_INVALID,
-            AmazonLinkMessages.SAVE_FAILED, AmazonLinkMessages.COMPLETED,
-        )) {
+        val creds = SpApiCredentials(token, seller)
+        fun assertClean(c: AmazonLinkCoordinator) {
+            val m = checkNotNull(c.message.value)
             assertFalse(m.contains(token))
             assertFalse(m.contains(seller))
+            for (text in listOf(creds.toString(), keyA.toString(), keyB.toString())) {
+                assertFalse(text.contains(token))
+                assertFalse(text.contains(seller))
+            }
         }
+        // 成功
+        val ok = coordinator()
+        ok.begin()
+        ok.handleCallback(callbackFor(keyA))
+        assertEquals(AmazonLinkMessages.COMPLETED, ok.message.value)
+        assertClean(ok)
+        // 拒否(別の鍵で暗号化された戻り)
+        settings.clearSpapiLink()
+        keys.addFirst(keyA)
+        val rejected = coordinator()
+        rejected.begin()
+        rejected.handleCallback(callbackFor(keyB))
+        assertEquals(AmazonLinkMessages.RESULT_INVALID, rejected.message.value)
+        assertClean(rejected)
+        // 保存失敗
+        secure.failWrites = true
+        keys.addFirst(keyA)
+        val failed = coordinator()
+        failed.begin()
+        failed.handleCallback(callbackFor(keyA))
+        assertEquals(AmazonLinkMessages.SAVE_FAILED, failed.message.value)
+        assertClean(failed)
     }
 }

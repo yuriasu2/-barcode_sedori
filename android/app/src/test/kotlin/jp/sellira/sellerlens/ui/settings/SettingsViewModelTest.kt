@@ -5,11 +5,12 @@ import jp.sellira.sellerlens.api.ApiError
 import jp.sellira.sellerlens.fakes.InMemoryKeyValueStore
 import jp.sellira.sellerlens.fakes.InMemorySecureStore
 import jp.sellira.sellerlens.store.SettingsStore
+import jp.sellira.sellerlens.testutil.GatedDispatcher
+import jp.sellira.sellerlens.testutil.awaitIdle
 import jp.sellira.sellerlens.testutil.shutdownForTest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -44,6 +45,7 @@ class SettingsViewModelTest {
     private lateinit var settings: SettingsStore
     private lateinit var api: ApiClient
     private val clients = mutableListOf<OkHttpClient>()
+    private val gate = GatedDispatcher()
 
     private fun trackedHttp(): OkHttpClient = ApiClient.defaultHttpClient().also { clients += it }
     private lateinit var history: ScanHistoryStore
@@ -143,12 +145,15 @@ class SettingsViewModelTest {
 
     @Test
     fun secondTestWhileRunningIssuesOnlyOneRequest() {
-        server.enqueue(MockResponse.Builder().code(200).body("ok").headersDelay(500, TimeUnit.MILLISECONDS).build())
+        server.dispatcher = gate
+        gate.enqueue(MockResponse.Builder().code(200).body("ok").build(), gated = true)
         val vm = viewModel()
         vm.testConnection()
+        gate.awaitArrival()
         assertEquals(SettingsViewModel.ConnectionState.Testing, vm.connectionState.value)
         assertNull(vm.connectionMessage.value)
         vm.testConnection()
+        gate.release()
         assertEquals(SettingsViewModel.ConnectionState.Success, vm.awaitResult())
         assertEquals(1, server.requestCount)
     }
@@ -166,22 +171,20 @@ class SettingsViewModelTest {
         assertEquals("http://10.0.2.2:8787", settings.serverURLString.value)
     }
 
-    /** OkHttp の実行中・待機中の呼び出しが無くなるまで待つ(実時間)。 */
-    private fun awaitNoRunningCalls(http: OkHttpClient) = runBlocking {
-        withTimeout(10_000) { while (http.dispatcher.runningCallsCount() > 0) delay(10) }
-    }
-
     @Test
     fun editingTheUrlDuringTestingResetsToIdleAndStaysIdle() {
         val http = trackedHttp()
         api = ApiClient(settings, deviceId = "test-device", http = http)
-        server.enqueue(MockResponse.Builder().code(200).body("ok").headersDelay(500, TimeUnit.MILLISECONDS).build())
+        server.dispatcher = gate
+        gate.enqueue(MockResponse.Builder().code(200).body("ok").build(), gated = true)
         val vm = viewModel()
         vm.testConnection()
+        gate.awaitArrival()
         assertEquals(SettingsViewModel.ConnectionState.Testing, vm.connectionState.value)
         vm.setServerURLString("http://10.0.2.2:8787")
         assertEquals(SettingsViewModel.ConnectionState.Idle, vm.connectionState.value)
-        awaitNoRunningCalls(http)
+        gate.release()
+        http.awaitIdle()
         assertEquals(SettingsViewModel.ConnectionState.Idle, vm.connectionState.value)
         assertNull(vm.connectionMessage.value)
     }
@@ -193,10 +196,12 @@ class SettingsViewModelTest {
         val second = MockWebServer()
         second.start()
         try {
-            server.enqueue(MockResponse.Builder().code(200).body("ok").headersDelay(500, TimeUnit.MILLISECONDS).build())
+            server.dispatcher = gate
+            gate.enqueue(MockResponse.Builder().code(200).body("ok").build(), gated = true)
             second.enqueue(MockResponse.Builder().code(500).body("x").build())
             val vm = viewModel()
             vm.testConnection()
+            gate.awaitArrival()
             vm.setServerURLString(second.url("/").toString())
             assertEquals(SettingsViewModel.ConnectionState.Idle, vm.connectionState.value)
             vm.testConnection()
@@ -204,7 +209,8 @@ class SettingsViewModelTest {
             assertEquals(expected, vm.awaitResult())
             assertEquals(1, second.requestCount)
             // 古いリクエストの結果が後から上書きしない
-            awaitNoRunningCalls(http)
+            gate.release()
+            http.awaitIdle()
             assertEquals(expected, vm.connectionState.value)
         } finally {
             second.close()
@@ -213,11 +219,14 @@ class SettingsViewModelTest {
 
     @Test
     fun settingTheSameUrlDoesNotCancelARunningTest() {
-        server.enqueue(MockResponse.Builder().code(200).body("ok").headersDelay(300, TimeUnit.MILLISECONDS).build())
+        server.dispatcher = gate
+        gate.enqueue(MockResponse.Builder().code(200).body("ok").build(), gated = true)
         val vm = viewModel()
         vm.testConnection()
+        gate.awaitArrival()
         vm.setServerURLString(vm.serverURLString.value)
         assertEquals(SettingsViewModel.ConnectionState.Testing, vm.connectionState.value)
+        gate.release()
         assertEquals(SettingsViewModel.ConnectionState.Success, vm.awaitResult())
     }
 

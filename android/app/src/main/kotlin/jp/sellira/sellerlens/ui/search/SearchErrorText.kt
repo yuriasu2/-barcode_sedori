@@ -11,7 +11,11 @@ import javax.net.ssl.SSLException
 object SearchErrorText {
     private const val GENERIC = "通信に失敗しました。時間を空けてお試しください。"
 
-    fun message(error: Throwable): String = when (error) {
+    /**
+     * [sentWithAmazonLink] は、その検索を送った時点で連携トークンを付けて送ったか
+     * (連携を拒否されたときサーバーは 502 を返すので、その場合だけ接続テストへ誘導する)。
+     */
+    fun message(error: Throwable, sentWithAmazonLink: Boolean = false): String = when (error) {
         is ApiError.Underlying -> when (error.cause) {
             is UnknownHostException -> "インターネット接続がオフラインのようです。"
             is SocketTimeoutException -> "要求がタイムアウトになりました。"
@@ -21,6 +25,12 @@ object SearchErrorText {
         }
         is ApiError.Http -> when (error.status) {
             429 -> "本日の無料スキャン上限に達しました。Proにアップグレードすると無制限に使えます。"
+            502 -> if (sentWithAmazonLink) {
+                "サーバーエラーが発生しました(502)。時間を空けてお試しください。" +
+                    "続く場合は、設定の「Amazon連携」で接続テストをお試しください。"
+            } else {
+                "サーバーエラーが発生しました(502)。時間を空けてお試しください。"
+            }
             in 500..599 -> "サーバーエラーが発生しました(${error.status})。時間を空けてお試しください。"
             else -> "サーバーエラー(${error.status})"
         }

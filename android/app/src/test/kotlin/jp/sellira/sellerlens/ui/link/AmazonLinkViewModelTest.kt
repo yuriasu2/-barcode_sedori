@@ -158,6 +158,22 @@ class AmazonLinkViewModelTest {
     }
 
     @Test
+    fun unlinkWhileTestingCancelsTheTestAndItsResult() {
+        runBlocking { settings.saveSpapiLink("Atzr|token", "A1SELLER") }
+        server.dispatcher = gate
+        gate.enqueue(json("""{"ok":true}"""), gated = true)
+        val vm = viewModel()
+        vm.testConnection()
+        gate.awaitArrival()
+        assertTrue(vm.isTesting.value)
+        vm.unlink()
+        gate.release()
+        http.awaitIdle()
+        assertNull(vm.testResult.value)
+        assertFalse(vm.isTesting.value)
+    }
+
+    @Test
     fun loginUrlComesFromCoordinatorAndBrowserFailureSetsMessage() {
         val vm = viewModel()
         val url = vm.loginUrl()

@@ -1186,6 +1186,31 @@ class SearchViewModelTest {
     }
 
     @Test
+    fun graphStaysVisibleWhenQuotaHitsZeroBeforeLoadedCallback() {
+        searchLinkedWithQuota(1)
+        awaitValue(vm.showsGraph, true)
+        // 本番の順: グラフの取得で残量が 0 になる → 直後に onGraphLoaded。
+        quota.apply(QuotaInfo(unitsRemaining = 0))
+        vm.onGraphLoaded("B000000001")
+        awaitValue(vm.showsGraph, true)
+        awaitValue(vm.showsGraphQuotaGuidance, false)
+        assertTrue(vm.showsGraph.value)
+        assertFalse(vm.showsGraphQuotaGuidance.value)
+    }
+
+    @Test
+    fun linkedSearch502ShowsLinkGuidance() {
+        link()
+        enqueue("""{"error":"search_failed"}""", code = 502)
+        vm.submitManual("4901234567894")
+        val s = awaitIdle()
+        assertEquals(
+            "サーバーエラーが発生しました(502)。時間を空けてお試しください。続く場合は、設定の「Amazon連携」で接続テストをお試しください。",
+            s.searchErrorMessage,
+        )
+    }
+
+    @Test
     fun unlinkedFreeNeverShowsGraphGuidance() {
         quota.apply(QuotaInfo(unitsRemaining = 1))
         enqueue("""{"codeType":"jan","asin":"B000000001","title":"x","quota":{"unitsRemaining":0}}""")

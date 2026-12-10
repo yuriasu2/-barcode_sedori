@@ -67,6 +67,8 @@ class AmazonLinkViewModel(
 
     /** 確認なしで連携を解除する(iOS と同じ)。出品者 ID は残る。 */
     fun unlink() {
+        // 解除したあとに古い接続テストの結果が出ないよう、進行中のテストと結果の表示を取り消す。
+        cancelTest()
         viewModelScope.launch { settings.clearSpapiLink() }
     }
 
@@ -107,7 +109,9 @@ class AmazonLinkViewModel(
     }
 
     /** 画面が閉じられたとき: 進行中の接続テストを取り消し、結果と進行中の表示を初期化する。 */
-    fun onScreenClosed() {
+    fun onScreenClosed() = cancelTest()
+
+    private fun cancelTest() {
         synchronized(lock) {
             generation++
             testJob?.cancel()

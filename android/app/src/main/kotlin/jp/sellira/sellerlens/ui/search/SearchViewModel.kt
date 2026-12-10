@@ -302,6 +302,8 @@ class SearchViewModel(
             ++generation
         }
         viewModelScope.launch {
+            // ApiClient が連携ヘッダーを付ける条件と同じ値を、送る時点で控える(失敗の文言の出し分けに使う)。
+            val sentWithLink = settings.isSpApiLinkUsable
             val result = try {
                 api.search(code)
             } catch (e: CancellationException) {
@@ -309,7 +311,7 @@ class SearchViewModel(
             } catch (e: Exception) {
                 review.recordNegativeEvent()
                 analytics.capture(AnalyticsEvent.SearchFailed(e.toFailureReason()))
-                handleFailure(e, myGeneration)
+                handleFailure(e, myGeneration, sentWithLink)
                 // 枠切れはサーバーの応答の残量で合わせ済み。それ以外の失敗で端末側だけ尽きたなら取り直す。
                 val serverCountedQuota = e is ApiError.QuotaExceeded || (e is ApiError.Http && e.status == 429)
                 if (!serverCountedQuota) refreshQuotaIfExhausted()
@@ -382,7 +384,7 @@ class SearchViewModel(
         }
     }
 
-    private fun handleFailure(error: Exception, myGeneration: Int) {
+    private fun handleFailure(error: Exception, myGeneration: Int, sentWithLink: Boolean) {
         // 古い検索の失敗でも、サーバーが返した残量は取り込む。
         if (error is ApiError.QuotaExceeded) quota.apply(error.quota)
         synchronized(lock) {
@@ -399,11 +401,11 @@ class SearchViewModel(
                     )
                     error is ApiError.Http && error.status == 429 -> it.copy(
                         lastSearchQuotaExceeded = true,
-                        searchErrorMessage = SearchErrorText.message(error),
+                        searchErrorMessage = SearchErrorText.message(error, sentWithLink),
                         isSearching = false,
                     )
                     else -> it.copy(
-                        searchErrorMessage = SearchErrorText.message(error),
+                        searchErrorMessage = SearchErrorText.message(error, sentWithLink),
                         isSearching = false,
                     )
                 }

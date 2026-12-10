@@ -27,6 +27,23 @@ class SearchErrorTextTest {
     }
 
     @Test
+    fun http502GuidesToConnectionTestOnlyWhenSentWithLink() {
+        val guided = "サーバーエラーが発生しました(502)。時間を空けてお試しください。続く場合は、設定の「Amazon連携」で接続テストをお試しください。"
+        val plain502 = "サーバーエラーが発生しました(502)。時間を空けてお試しください。"
+        assertEquals(guided, SearchErrorText.message(ApiError.Http(502, ""), sentWithAmazonLink = true))
+        assertEquals(plain502, SearchErrorText.message(ApiError.Http(502, ""), sentWithAmazonLink = false))
+        assertEquals(plain502, SearchErrorText.message(ApiError.Http(502, "")))
+        assertEquals(
+            "サーバーエラーが発生しました(500)。時間を空けてお試しください。",
+            SearchErrorText.message(ApiError.Http(500, ""), sentWithAmazonLink = true),
+        )
+        assertEquals(
+            "サーバーエラーが発生しました(503)。時間を空けてお試しください。",
+            SearchErrorText.message(ApiError.Http(503, ""), sentWithAmazonLink = true),
+        )
+    }
+
+    @Test
     fun http() {
         assertEquals(
             "本日の無料スキャン上限に達しました。Proにアップグレードすると無制限に使えます。",

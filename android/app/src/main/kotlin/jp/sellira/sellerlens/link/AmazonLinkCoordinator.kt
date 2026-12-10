@@ -86,6 +86,8 @@ class AmazonLinkCoordinator(
             null
         }
         if (credentials == null) {
+            // 直前の成功の案内がまだ読まれていないとき(遅れて届いた2回目の戻り)は、上書きせず無視する。
+            if (flow == null && _message.value == AmazonLinkMessages.COMPLETED) return true
             _message.value = AmazonLinkMessages.RESULT_INVALID
             return true
         }

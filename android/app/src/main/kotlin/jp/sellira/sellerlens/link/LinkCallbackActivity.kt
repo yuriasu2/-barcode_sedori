@@ -9,7 +9,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Amazon 連携の戻り(barcodesedori://spapi-auth)だけを受ける、画面の無い Activity。
- * 戻りの処理を始め、同じタスクの MainActivity を前へ出して(上の Custom Tabs を閉じて)すぐ終わる。
+ * 戻りの処理を始め、MainActivity を前へ出して(呼び出し側が別のタスクでも二重に作らないよう NEW_TASK + CLEAR_TOP + SINGLE_TOP)(上の Custom Tabs を閉じて)すぐ終わる。
  * 戻りの URL は MainActivity へ渡さず、ログにも出さない。
  */
 class LinkCallbackActivity : Activity() {
@@ -21,7 +21,9 @@ class LinkCallbackActivity : Activity() {
         }
         startActivity(
             Intent(this, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                .addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP,
+                ),
         )
         finish()
     }
