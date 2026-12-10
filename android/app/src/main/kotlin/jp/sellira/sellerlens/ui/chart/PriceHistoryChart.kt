@@ -50,14 +50,19 @@ fun PriceHistoryChart(
     modifier: Modifier = Modifier,
     allowsRemoteFetch: Boolean = true,
     onQuotaExceeded: () -> Unit = {},
+    onLoaded: () -> Unit = {},
 ) {
     var state by remember(asin) { mutableStateOf<LoadState>(LoadState.Loading) }
     var retryToken by remember(asin) { mutableIntStateOf(0) }
     val quotaCallback by rememberUpdatedState(onQuotaExceeded)
+    val loadedCallback by rememberUpdatedState(onLoaded)
 
     LaunchedEffect(asin, retryToken, allowsRemoteFetch) {
         state = when (val result = graphs.load(asin, allowsRemoteFetch)) {
-            is GraphRepository.Result.Loaded -> LoadState.Loaded(result.data, System.currentTimeMillis() / 1000.0)
+            is GraphRepository.Result.Loaded -> {
+                loadedCallback()
+                LoadState.Loaded(result.data, System.currentTimeMillis() / 1000.0)
+            }
             is GraphRepository.Result.Failed -> LoadState.Failed(result.busyMessage)
             GraphRepository.Result.QuotaExceeded -> {
                 quotaCallback()

@@ -64,6 +64,8 @@ data class SearchUiState(
     val graphRange: GraphRange = GraphRange.THREE_MONTHS,
     val isProcessingRewardedAd: Boolean = false,
     val rewardedAdAlert: RewardedAdAlert? = null,
+    /** 検索結果の商品のグラフが端末にあるか(検索成功の直後に調べる。グラフを取得できたら true にする)。 */
+    val hasLocalGraph: Boolean = false,
 )
 
 /**
@@ -88,6 +90,8 @@ class SearchViewModel(
     private val adGrantPause: suspend (Long) -> Unit = { delay(it) },
     /** 広告を動かしてよいか(Pro でなく、起動直後の購入の確認が済んでいる)。リワードの先読みだけに使う。 */
     private val adsAllowed: StateFlow<Boolean> = MutableStateFlow(true),
+    /** 検索結果の ASIN のグラフが端末(メモリ・保存ファイル)にあるか。あれば通信せずに描けるので、残量に関わらず出す。 */
+    private val hasLocalGraph: suspend (String) -> Boolean = { false },
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SearchUiState())
@@ -122,9 +126,22 @@ class SearchViewModel(
         SearchPolicy.busyGuidance(entitlements.isPro.value, settings.isSpApiLinkUsable, settings.isKeepaKeyUsable),
     )
 
-    val showsGraph: StateFlow<Boolean> = combine(entitlements.isPro, _uiState) { isPro, ui ->
-        isPro || (!ui.lastSearchQuotaExceeded && !ui.lastGraphQuotaExceeded)
-    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, true)
+    val showsGraph: StateFlow<Boolean> = combine(
+        entitlements.isPro, settings.spApiLinkUsable, quota.state, _uiState,
+    ) { isPro, linked, q, ui -> graphShown(isPro, linked, q.canScanToday, ui) }
+        .distinctUntilChanged()
+        .stateIn(
+            viewModelScope, SharingStarted.Eagerly,
+            graphShown(entitlements.isPro.value, settings.isSpApiLinkUsable, quota.state.value.canScanToday, _uiState.value),
+        )
+
+    /** グラフが出ないときの Pro の案内(連携済みの無料利用者の、グラフ枠切れ)を出すか。 */
+    val showsGraphQuotaGuidance: StateFlow<Boolean> = combine(
+        showsGraph, entitlements.isPro, settings.spApiLinkUsable, SearchPolicy::showsGraphQuotaGuidance,
+    ).distinctUntilChanged().stateIn(
+        viewModelScope, SharingStarted.Eagerly,
+        SearchPolicy.showsGraphQuotaGuidance(showsGraph.value, entitlements.isPro.value, settings.isSpApiLinkUsable),
+    )
 
     private val _hapticEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
     val hapticEvents: SharedFlow<Unit> = _hapticEvents.asSharedFlow()
@@ -174,6 +191,15 @@ class SearchViewModel(
     private fun computeExhausted(): Boolean =
         !SearchPolicy.isSearchUnlimited(entitlements.isPro.value, settings.isSpApiLinkUsable) &&
             !quota.state.value.canScanToday
+
+    private fun graphShown(isPro: Boolean, linked: Boolean, canScanToday: Boolean, ui: SearchUiState): Boolean =
+        SearchPolicy.showsGraph(
+            isPro = isPro,
+            quotaExceeded = ui.lastSearchQuotaExceeded || ui.lastGraphQuotaExceeded,
+            hasLocalGraph = ui.hasLocalGraph,
+            spApiLinkUsable = linked,
+            canScanToday = canScanToday,
+        )
 
     private fun consumesSharedNow(): Boolean = SearchPolicy.consumesSharedKeepaToken(
         entitlements.isPro.value, settings.isSpApiLinkUsable, settings.isKeepaKeyUsable,
@@ -251,6 +277,7 @@ class SearchViewModel(
                     lastGraphQuotaExceeded = false,
                     isSearching = true,
                     latestScannedCode = code,
+                    hasLocalGraph = false,
                 )
             }
             ++generation
@@ -272,10 +299,19 @@ class SearchViewModel(
             quota.apply(result.quota)
             analytics.capture(AnalyticsEvent.SearchSucceeded(source.toOrigin()))
             review.recordSearchSucceeded()
+            // グラフが端末にあるかは、結果を出す前に調べる(結果と同時に決まっていないと、残量が無いときに
+            // 一瞬グラフが出て、通信してしまう)。保存ファイルの確認が失敗しても検索は成功させる。
+            val local = try {
+                result.asin?.let { hasLocalGraph(it) } ?: false
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
             // 結果の表示を履歴の書き込み(全チャンクの読み直しを伴う)で待たせない。
             synchronized(lock) {
                 if (generation == myGeneration) {
-                    _uiState.update { it.copy(latestResult = result, isSearching = false) }
+                    _uiState.update { it.copy(latestResult = result, isSearching = false, hasLocalGraph = local) }
                 }
             }
             if (result.codeType != CodeType.UNRESOLVED) {
@@ -358,6 +394,20 @@ class SearchViewModel(
 
     fun onGraphQuotaExceeded() {
         _uiState.update { it.copy(lastGraphQuotaExceeded = true) }
+    }
+
+    /**
+     * グラフを取得できた。取得で残量が 0 になっても、いま取れたグラフを案内に差し替えないよう、端末にあるものとして扱う。
+     * 呼び出し側は、残量の反映と同じ一続きの処理(中断なし)でこれを呼ぶ。
+     */
+    fun onGraphLoaded(asin: String) {
+        if (_uiState.value.latestResult?.asin != asin) return
+        _uiState.update { it.copy(hasLocalGraph = true) }
+    }
+
+    /** グラフ枠切れの案内ボタン。 */
+    fun onGraphQuotaGuidanceTap() {
+        paywall.show(AnalyticsEvent.PaywallTrigger.GRAPH_QUOTA_EXHAUSTED)
     }
 
     fun setGraphRange(range: GraphRange) {

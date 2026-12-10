@@ -25,6 +25,7 @@ import jp.sellira.sellerlens.store.DeviceIdentifier
 import jp.sellira.sellerlens.store.EntitlementStore
 import jp.sellira.sellerlens.store.GraphArchive
 import jp.sellira.sellerlens.store.GraphRepository
+import jp.sellira.sellerlens.store.SearchPolicy
 import jp.sellira.sellerlens.store.HistoryChunkStorage
 import jp.sellira.sellerlens.store.KeystoreSecureStore
 import jp.sellira.sellerlens.store.NoticeStore
@@ -152,7 +153,12 @@ class AppContainer(context: Context) {
 
     val graphArchive: GraphArchive = GraphArchive(File(appContext.filesDir, "graphs-v2"))
 
-    val graphs: GraphRepository = GraphRepository(apiClient, graphArchive, quota)
+    val graphs: GraphRepository = GraphRepository(
+        apiClient, graphArchive, quota,
+        fetchDelayMs = {
+            SearchPolicy.graphFetchDelayMs(entitlements.isPro.value, settings.isSpApiLinkUsable, settings.isKeepaKeyUsable)
+        },
+    )
 
     val review: ReviewPromptController = ReviewPromptController(prefs, BuildConfig.VERSION_NAME)
 

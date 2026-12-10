@@ -58,6 +58,7 @@
     <string name="result_title_unknown">(タイトル不明)</string>
     <string name="result_not_found">見つかりません</string>
     <string name="result_image_description">商品画像</string>
+    <string name="graph_quota_guidance">グラフの表示は1日%1$d回まで。Proなら無制限</string>
     <string name="quota_upgrade_title">Proにアップグレード</string>
     <string name="quota_upgrade_subtitle">スキャン・OCR・グラフすべて無制限</string>
     <string name="search_ocr_upgrade">アップグレード</string>

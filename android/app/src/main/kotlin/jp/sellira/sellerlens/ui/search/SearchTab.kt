@@ -15,6 +15,7 @@ import androidx.core.content.ContextCompat
 import jp.sellira.sellerlens.scanner.ScannerView
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,11 +32,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -104,6 +108,7 @@ fun SearchTab(
                 rewardedAds = container.rewardedAds,
                 rewardedUnitAvailable = container.rewardedUnitAvailable,
                 adsAllowed = container.adsAllowed,
+                hasLocalGraph = container.graphs::hasLocal,
             ) as T
         },
     )
@@ -115,6 +120,7 @@ fun SearchTab(
     val showsCooldownHint by viewModel.showsCooldownHint.collectAsStateWithLifecycle()
     val busyGuidance by viewModel.busyGuidance.collectAsStateWithLifecycle()
     val showsGraph by viewModel.showsGraph.collectAsStateWithLifecycle()
+    val showsGraphQuotaGuidance by viewModel.showsGraphQuotaGuidance.collectAsStateWithLifecycle()
     val isPro by container.entitlements.isPro.collectAsStateWithLifecycle()
     val paywallTrigger by container.paywall.trigger.collectAsStateWithLifecycle()
     val opensAmazonLink by container.navigation.opensAmazonLink.collectAsStateWithLifecycle()
@@ -297,9 +303,15 @@ fun SearchTab(
                         range = state.graphRange,
                         graphs = container.graphs,
                         onQuotaExceeded = viewModel::onGraphQuotaExceeded,
+                        onLoaded = { viewModel.onGraphLoaded(graphAsin) },
                     )
                     GraphRangeSegment(selected = state.graphRange, onSelect = viewModel::setGraphRange)
                 }
+            } else if (showsGraphQuotaGuidance && graphAsin != null) {
+                GraphQuotaGuidanceButton(
+                    dailyUnits = quotaState.baseDailyUnitsToday,
+                    onClick = viewModel::onGraphQuotaGuidanceTap,
+                )
             }
         }
         SearchAdSlot(container)
@@ -410,3 +422,23 @@ private fun ResultArea(
     }
 }
 
+/** グラフ枠が尽きたときの Pro の案内(グラフの場所に全幅で出す)。 */
+@Composable
+private fun GraphQuotaGuidanceButton(dailyUnits: Int, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+        Text(
+            stringResource(R.string.graph_quota_guidance, dailyUnits),
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.titleSmall,
+        )
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+    }
+}

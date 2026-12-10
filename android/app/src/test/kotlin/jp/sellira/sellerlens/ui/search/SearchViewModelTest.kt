@@ -69,6 +69,8 @@ class SearchViewModelTest {
     private lateinit var review: ReviewPromptController
     private lateinit var paywall: PaywallController
     private lateinit var vm: SearchViewModel
+    /** 端末にグラフがある ASIN(GraphRepository.hasLocal の代わり)。 */
+    private val localGraphs = mutableSetOf<String>()
     private val rewarded = FakeRewardedAds()
     private val rewardedUnit = MutableStateFlow(true)
     private var grantClock = 0L
@@ -127,6 +129,7 @@ class SearchViewModelTest {
         // 待ち時間は実時間を待たず、疑似の時計を進める。
         adGrantNowMs = { grantClock },
         adGrantPause = { grantClock += it },
+        hasLocalGraph = { it in localGraphs },
     )
 
     private val host = PurchaseHost { throw IllegalStateException("テストでは Activity を使わない") }
@@ -1098,5 +1101,89 @@ class SearchViewModelTest {
         assertFalse(s.lastSearchQuotaExceeded)
         assertEquals(0, quota.state.value.unitsRemaining)
         assertFalse(vm.isQuotaExhausted.value)
+    }
+
+    @Test
+    fun cooldownWindowFollowsLinkStateAtNextSearch() {
+        // 未連携で検索(7秒の窓)→ 0.5秒後に連携すると、残りは1秒の窓を基準に数える(7秒基準なら7)。
+        enqueue(okBody)
+        vm.submitManual("4901234567894")
+        awaitIdle()
+        nowMs += 500
+        link()
+        vm.submitManual("4901234567895")
+        assertEquals(1, vm.uiState.value.cooldownNotice?.remaining)
+        // 1.1秒たてば、連携済みの窓(1秒)を過ぎているので検索できる。
+        vm.clearCooldownNotice()
+        nowMs += 600
+        enqueue(okBody)
+        vm.submitManual("4901234567895")
+        awaitIdle()
+        assertNull(vm.uiState.value.cooldownNotice)
+        // 連携済みで検索した直後(0.5秒後)に解除すると、残りは7秒の窓を基準に数える(1秒基準なら1)。
+        nowMs += 500
+        unlink()
+        vm.submitManual("4901234567896")
+        assertEquals(7, vm.uiState.value.cooldownNotice?.remaining)
+    }
+
+    // ---- 連携済みのときのグラフ ----
+
+    /** 結果の反映は OkHttp のスレッドで行われるので、派生の値が落ち着くのをフローで待つ。 */
+    private fun awaitValue(flow: kotlinx.coroutines.flow.StateFlow<Boolean>, expected: Boolean) {
+        runBlocking { withTimeout(10_000) { flow.first { it == expected } } }
+    }
+
+    private fun searchLinkedWithQuota(units: Int) {
+        quota.apply(QuotaInfo(unitsRemaining = units))
+        link()
+        enqueue("""{"codeType":"jan","asin":"B000000001","title":"x"}""")
+        vm.submitManual("4901234567894")
+        awaitIdle()
+    }
+
+    @Test
+    fun linkedFreeWithNoQuotaHidesGraphAndShowsGuidance() {
+        searchLinkedWithQuota(0)
+        awaitValue(vm.showsGraph, false)
+        awaitValue(vm.showsGraphQuotaGuidance, true)
+        vm.onGraphQuotaGuidanceTap()
+        assertEquals(jp.sellira.sellerlens.analytics.AnalyticsEvent.PaywallTrigger.GRAPH_QUOTA_EXHAUSTED, paywall.trigger.value)
+    }
+
+    @Test
+    fun linkedFreeWithNoQuotaStillShowsGraphThatIsOnDevice() {
+        localGraphs += "B000000001"
+        searchLinkedWithQuota(0)
+        awaitValue(vm.showsGraph, true)
+        awaitValue(vm.showsGraphQuotaGuidance, false)
+    }
+
+    @Test
+    fun linkedFreeWithQuotaShowsGraphWithoutGuidance() {
+        searchLinkedWithQuota(3)
+        awaitValue(vm.showsGraph, true)
+        awaitValue(vm.showsGraphQuotaGuidance, false)
+    }
+
+    @Test
+    fun graphLoadedOnLastUnitStaysVisible() {
+        searchLinkedWithQuota(1)
+        awaitValue(vm.showsGraph, true)
+        // 取得した直後に残量が 0 になっても、いま取れたグラフは見せ続ける。
+        vm.onGraphLoaded("B000000001")
+        quota.apply(QuotaInfo(unitsRemaining = 0))
+        awaitValue(vm.showsGraph, true)
+        awaitValue(vm.showsGraphQuotaGuidance, false)
+    }
+
+    @Test
+    fun unlinkedFreeNeverShowsGraphGuidance() {
+        quota.apply(QuotaInfo(unitsRemaining = 1))
+        enqueue("""{"codeType":"jan","asin":"B000000001","title":"x","quota":{"unitsRemaining":0}}""")
+        vm.submitManual("4901234567894")
+        awaitIdle()
+        awaitValue(vm.showsGraph, true)
+        awaitValue(vm.showsGraphQuotaGuidance, false)
     }
 }
