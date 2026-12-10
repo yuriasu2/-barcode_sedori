@@ -22,7 +22,8 @@ TEST_PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOwbvqGFTEMLQkAT35swc7BrU0AAAAASUVORK5CYII="
 )
 remaining = 4  # 通常の検索のたびに1減る(0 で止まる)
-# 画面確認用の切り替え。GET /debug/graph?fail=1 で /api/graph-data が 500、rich=1 で400日分の起伏のあるデータ。
+# 画面確認用の切り替え。/api/graph-data は Pro 以外で quota を今の残量に合わせる(連携ヘッダー付きは1消費・0なら429、なしは消費せず)。
+# GET /debug/graph?fail=1 で /api/graph-data が 500、rich=1 で400日分の起伏のあるデータ。
 graph_fail = False
 graph_rich = False
 # GET /debug/rank?value=1234567 で、以後の検索応答の順位(salesRank)を差し替える(桁数の多い行の見た目確認用)。value を付けなければ戻す。
@@ -317,9 +318,19 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(500, {"error": "internal"})
             else:
                 data = rich_graph() if graph_rich else shifted_graph()
-                # 連携済みの検索と同じく、自分の Amazon の枠で行うので quota は付けない(付けると端末の残量が書き換わる)。
-                if pro or self.headers.get("X-Spapi-Refresh-Token") == FAKE_REFRESH_TOKEN:
+                # 本物と同じ: Pro は quota なし。連携済みの無料利用者は(SP-API 経路の検索はグラフを先入れしないので)
+                # 1 ユニット消費し、残量 0 以下なら 429。未連携は(Keepa 経路の検索が先入れ済みとみなして)消費せず今の残量を付ける。
+                if pro:
                     data.pop("quota", None)
+                elif self.headers.get("X-Spapi-Refresh-Token") == FAKE_REFRESH_TOKEN:
+                    if remaining <= 0:
+                        self.reply(429, {"error": "quota_exceeded", "message": "本日の無料枠を使い切りました。",
+                                         "quota": {"unitsRemaining": remaining}})
+                        return
+                    remaining -= 1
+                    data["quota"] = {"unitsRemaining": remaining}
+                else:
+                    data["quota"] = {"unitsRemaining": remaining}
                 self.reply(200, data)
         else:
             self.reply(404, {"error": "not_found"})
