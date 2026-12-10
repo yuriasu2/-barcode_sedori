@@ -6,7 +6,10 @@ http://10.0.2.2:8787 で届く。受け取った要求は標準出力へ1行ず�
 """
 import base64
 import gzip
+import html
 import json
+import re
+import subprocess
 import sys
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -51,6 +54,45 @@ BILLING_ERRORS = {
     "401": (401, "billing_unauthorized", "購入状態を確認できませんでした。再購入せず、しばらくしてから再度お試しください。"),
     "notfound": (400, "purchase_not_found", "購入が見つかりませんでした。"),
 }
+
+
+FAKE_REFRESH_TOKEN = "fake-refresh-token"
+ENCRYPT_SCRIPT = Path(__file__).resolve().parent / "fake_oauth_encrypt.js"
+PK_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
+# 直近の /oauth/login で受け取った公開鍵(秘密ではないが記録には出さない)。/debug/oauth がこれで暗号化する。
+last_pk = None
+
+
+def valid_pk(pk):
+    """base64url の 65 バイト(先頭 0x04)だけを通す。曲線上の点かどうかは node 側の暗号化が確かめる。"""
+    if not pk or len(pk) > 100 or not PK_PATTERN.match(pk):
+        return False
+    try:
+        raw = base64.urlsafe_b64decode(pk + "=" * (-len(pk) % 4))
+    except ValueError:
+        return False
+    return len(raw) == 65 and raw[0] == 4
+
+
+def encrypted_return_url(pk, mode="ok"):
+    """本物のサーバーと同じ暗号化(server/src/oauth.js)で戻りの URL を作る。失敗したら None。"""
+    seller = "empty_seller" if mode == "empty_seller" else "ok"
+    result = subprocess.run(["node", str(ENCRYPT_SCRIPT), pk, seller], capture_output=True, text=True, timeout=20)
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+def return_page(url):
+    """本物と同じ形の戻りページ(meta refresh、location.href、「アプリに戻る」リンク)。"""
+    return ("<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n  <meta charset=\"utf-8\">\n"
+            f"  <meta http-equiv=\"refresh\" content=\"0;url={html.escape(url)}\">\n"
+            "  <title>Amazon連携</title>\n</head>\n<body>\n  <p>アプリに戻っています…</p>\n"
+            f"  <p><a href=\"{html.escape(url)}\">アプリに戻る</a></p>\n"
+            f"  <script>\n    location.href = {json.dumps(url)};\n  </script>\n</body>\n</html>\n").encode("utf-8")
+
+
+def error_page(title, message):
+    return (f"<!DOCTYPE html>\n<html lang=\"ja\">\n<head><meta charset=\"utf-8\"><title>{html.escape(title)}</title></head>\n"
+            f"<body>\n  <h1>{html.escape(title)}</h1>\n  <p>{html.escape(message)}</p>\n</body>\n</html>").encode("utf-8")
 
 
 def ads_response(mode, platform):
@@ -149,7 +191,12 @@ class Handler(BaseHTTPRequestHandler):
         global remaining, rank_override, notice_override, billing_mode, billing_fail_next, ads_mode, rewarded_mode, grant_after
         url = urlparse(self.path)
         query = parse_qs(url.query)
-        print(f"GET {self.path} auth={'yes' if self.has_auth() else 'no'}", flush=True)
+        # 連携の経路は pk・戻りの URL・連携のヘッダーの値を出さない(有無だけ)。
+        if url.path in ("/oauth/login", "/debug/oauth"):
+            print(f"GET {url.path} pk={'yes' if 'pk' in query else 'no'}", flush=True)
+        else:
+            has_link = "yes" if self.headers.get("X-Spapi-Refresh-Token") is not None else "no"
+            print(f"GET {self.path} auth={'yes' if self.has_auth() else 'no'} link={has_link}", flush=True)
         if self.reject_bad_authorization(url.path):
             return
         pro = self.is_pro_request()
@@ -193,9 +240,24 @@ class Handler(BaseHTTPRequestHandler):
             capped = remaining >= MAX_UNITS
             self.reply(200, {"unitsRemaining": remaining, "baseRemaining": remaining,
                              "adAvailable": not capped, "capReached": capped})
+        elif url.path == "/oauth/login":
+            self.handle_oauth_login(query)
+        elif url.path == "/debug/oauth":
+            self.handle_debug_oauth(query)
+        elif url.path == "/api/spapi/test":
+            token = self.headers.get("X-Spapi-Refresh-Token")
+            if token is None:
+                self.reply(200, {"ok": False, "message": "SP-API連携またはサーバーのKeepa設定が必要です"})
+            elif token == FAKE_REFRESH_TOKEN:
+                self.reply(200, {"ok": True})
+            else:
+                self.reply(200, {"ok": False, "message": "LWA token request failed: 400"})
         elif url.path == "/api/search":
             code = query.get("code", [""])[0]
-            if code == "0000000000000":
+            link_token = self.headers.get("X-Spapi-Refresh-Token")
+            if link_token is not None and link_token != FAKE_REFRESH_TOKEN:
+                self.reply(502, {"error": "search_failed", "message": "LWA token request failed: 400"})
+            elif code == "0000000000000":
                 self.reply(200, {"codeType": "unresolved"})
             elif code == "9990000000001":
                 self.reply(429, {"error": "quota_exceeded", "quota": {"unitsRemaining": 0}})
@@ -204,15 +266,17 @@ class Handler(BaseHTTPRequestHandler):
             elif code == "9990000000003":
                 self.reply(502, b"<html><body>Bad Gateway</body></html>", "text/html")
             else:
-                data = fixture("search-keepa.json")
+                linked = link_token == FAKE_REFRESH_TOKEN
+                data = fixture("search-spapi.json" if linked else "search-keepa.json")
                 data["imageUrl"] = "http://10.0.2.2:8787/img/test.png"
-                if pro:
+                # 連携の検索は自分の Amazon の枠で行われる: quota を付けず、残量も減らさない。
+                if pro or linked:
                     data.pop("quota", None)
                 else:
                     data["quota"] = {"unitsRemaining": remaining}
                 if rank_override is not None:
                     data["salesRank"] = rank_override
-                if not pro:
+                if not pro and not linked:
                     remaining = max(0, remaining - 1)
                 self.reply(200, data)
         elif url.path == "/debug/graph":
@@ -247,6 +311,42 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, data)
         else:
             self.reply(404, {"error": "not_found"})
+
+    def handle_oauth_login(self, query):
+        """GET /oauth/login?platform=android&pk=…。pk が不正なら 400。正しければ暗号化した戻りの URL へ促すページを返す。"""
+        global last_pk
+        pk = query.get("pk", [""])[0]
+        if query.get("platform", [""])[0] != "android" or not valid_pk(pk):
+            self.reply(400, error_page("リクエストエラー", "アプリの公開鍵(pk)が不正です。アプリを更新してもう一度お試しください。"),
+                       "text/html; charset=utf-8")
+            return
+        url = encrypted_return_url(pk)
+        if url is None:
+            self.reply(400, error_page("リクエストエラー", "アプリの公開鍵(pk)が不正です。アプリを更新してもう一度お試しください。"),
+                       "text/html; charset=utf-8")
+            return
+        last_pk = pk
+        self.reply(200, return_page(url), "text/html; charset=utf-8")
+
+    def handle_debug_oauth(self, query):
+        """GET /debug/oauth?mode=ok|tamper|plain|empty_seller。戻りの URL を JSON で返す(確認用)。"""
+        mode = query.get("mode", ["ok"])[0]
+        if mode == "plain":
+            self.reply(200, {"url": "barcodesedori://spapi-auth?refresh_token=fake-refresh-token&selling_partner_id=FAKESELLER"})
+            return
+        if mode not in ("ok", "tamper", "empty_seller") or last_pk is None:
+            self.reply(400, {"error": "need_login_first_or_bad_mode"})
+            return
+        url = encrypted_return_url(last_pk, "empty_seller" if mode == "empty_seller" else "ok")
+        if url is None:
+            self.reply(500, {"error": "encrypt_failed"})
+            return
+        if mode == "tamper":
+            # ct の1文字を変える(暗号文の改ざん)。
+            head, _, ct = url.rpartition("ct=")
+            ct = ("A" if ct[0] != "A" else "B") + ct[1:]
+            url = head + "ct=" + ct
+        self.reply(200, {"url": url})
 
     def do_POST(self):
         """行動計測(PostHog)の受け口。イベント名・プロパティのキー(並べ替え)・$lib・$os_name だけを出し、ほかの値は出さない。"""

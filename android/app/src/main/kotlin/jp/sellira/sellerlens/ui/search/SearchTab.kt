@@ -112,6 +112,7 @@ fun SearchTab(
     val showsGraph by viewModel.showsGraph.collectAsStateWithLifecycle()
     val isPro by container.entitlements.isPro.collectAsStateWithLifecycle()
     val paywallTrigger by container.paywall.trigger.collectAsStateWithLifecycle()
+    val opensAmazonLink by container.navigation.opensAmazonLink.collectAsStateWithLifecycle()
     val linkKinds by container.settings.linkButtons.collectAsStateWithLifecycle()
     val searchByModelNumber by container.settings.linkSearchByModelNumber.collectAsStateWithLifecycle()
     val pendingDebugCode by container.navigation.pendingDebugSearchCode.collectAsStateWithLifecycle()
@@ -198,7 +199,7 @@ fun SearchTab(
 
             Box(modifier = Modifier.fillMaxWidth().height(cameraHeight)) {
                 ScannerView(
-                    isActive = hasCameraPermission && !isQuotaExhausted && paywallTrigger == null,
+                    isActive = hasCameraPermission && !isQuotaExhausted && paywallTrigger == null && !opensAmazonLink,
                     isOcrMode = state.scanMode == ScanMode.OCR,
                     onDetected = viewModel::onDetected,
                     modifier = Modifier.fillMaxSize(),

@@ -261,7 +261,7 @@ adb shell am start -n jp.sellira.sellerlens/.MainActivity --ei debugTab 3   # �
   - `--es debugSearchCode <コード>` 検索タブでそのコードを検索(接続先が開発機のときだけ有効)。`--ei debugTab 0〜3` タブ。
   - `--es debugFakeBilling trial|notrial|unavailable|pending|cancel|off` 偽の Google Play Billing(`DebugFakeBillingGateway`)。接続先が開発機のときだけ値を返し、「購入あり」はプロセスのメモリにだけ持つ(アプリを起動し直すと購入なしに戻る)。選んだ値は保存され、**反映は次の起動から**(1回目の起動で保存し、もう一度起動する)。
   - `--ez debugForcePro true|false` 画面だけ Pro にする(サーバーは無料利用者として扱う。設定の「【開発用】Proとして扱う」と同じ)。確認後は `--ez debugForcePro false` で戻す。
-- 偽サーバーの `/debug/…`(GET。詳細は `fake_server.py` の冒頭コメント): `/debug/graph?fail=1&rich=1`(グラフの失敗・長い履歴)、`/debug/rank?value=N`(順位の差し替え)、`/debug/notice?level=&id=&url=&long=1&none=1`(告知)、`/debug/billing?mode=ok|expired|429|503|401|notfound&fail_next=N`(課金の応答)、`/debug/ads?mode=custom|empty|unknown|badimage|admob&rewarded=test|none`(広告の設定。`admob` は Google 公式のテスト用バナー、`rewarded=test` で公式のテスト用リワード)、`/debug/quota?units=N`(無料枠の残量)、`/debug/grant?after=N`(リワードの付与。`after` は次の N 回目の `/api/quota` で +5)。ほかに `POST /api/billing/*`、`POST /api/ads/event`、`POST /api/admin/quota-reset`(`X-Admin-Token` が偽の値のとき)、計測の受け口(`POST /i/v1/analytics/events`)に応答します。
+- 偽サーバーの `/debug/…`(GET。詳細は `fake_server.py` の冒頭コメント): `/debug/graph?fail=1&rich=1`(グラフの失敗・長い履歴)、`/debug/rank?value=N`(順位の差し替え)、`/debug/notice?level=&id=&url=&long=1&none=1`(告知)、`/debug/billing?mode=ok|expired|429|503|401|notfound&fail_next=N`(課金の応答)、`/debug/ads?mode=custom|empty|unknown|badimage|admob&rewarded=test|none`(広告の設定。`admob` は Google 公式のテスト用バナー、`rewarded=test` で公式のテスト用リワード)、`/debug/quota?units=N`(無料枠の残量)、`/debug/grant?after=N`(リワードの付与。`after` は次の N 回目の `/api/quota` で +5)、`/debug/oauth?mode=ok|tamper|plain|empty_seller`(Amazon 連携の戻りの URL。直近の `/oauth/login` の公開鍵で本物と同じ暗号化をするので Node が要る)。ほかに `GET /oauth/login`・`GET /api/spapi/test`、 `POST /api/billing/*`、`POST /api/ads/event`、`POST /api/admin/quota-reset`(`X-Admin-Token` が偽の値のとき)、計測の受け口(`POST /i/v1/analytics/events`)に応答します。
 - AdMob は Google 公式のテスト用 ID(アプリ ID・バナー・リワード)だけで確認します。本番の広告ユニット ID はコードにも偽サーバーにも書きません。テスト広告でも、確認に必要な回数を超えてタップしないでください。
 - `android/local.properties`(git 管理外)に書く項目は次の3つです。どれも無くてもビルドは通ります。値はコミットしないでください。
   - `posthog.apiKey`: PostHog のプロジェクトキー。**リリースビルドだけ**に入ります。無いリリースは計測の初期化も送信もしません。デバッグ版は常に送信せず、ログにイベント名だけ出します(`-PposthogDebugHost=http://10.0.2.2:8787` を付けたときだけ、そのホスト=偽サーバーへ送る)。
@@ -501,6 +501,7 @@ LP(sellira.jp、プライバシーポリシー、お知らせページ、お問�
 
 新しいものを上に追記します(日付、1〜2行)。
 
+- 2026-12-10 Android 版に Amazon 連携の画面を追加(設定 →「連携」→「Amazon連携」。ログイン・連携を解除・接続テスト)。戻りは画面の無い専用の入口が受け、暗号化された結果だけを受け付ける。偽サーバーに `/oauth/login`・`/debug/oauth`・`/api/spapi/test` を追加。
 - 2026-12-10 検索結果の価格一覧カード(Amazon未連携時)から鍵アイコンを削除し、「価格一覧はAmazon連携で表示」の文言だけにした(次のビルドから反映)。
 - 2026-12-10 Amazon連携トークン付き検索にIP単位の回数制限(1分60回)と、認証に失敗したトークンの5分間の記憶を追加(偽トークンの大量送信でAmazonから制限されるのを防ぐ)。
 - 2026-12-10 Android 版の段階3の全体レビューの修正: 前面復帰の購入の再確認は、同じ購入を直近 15 分以内に Pro と確認していれば省く(サーバーの Google 検証の上限を使い切らないため)。起動直後は最初の購入の確認が終わるまで(上限 3 秒)広告を待たせる。確認・更新が 401 のときは新しいセッションで 1 回やり直し、失敗してから Pro を外す。Pro になったら開いているペイウォールを閉じる。リワードの処理中は前面復帰の残量の取り直しをしない。

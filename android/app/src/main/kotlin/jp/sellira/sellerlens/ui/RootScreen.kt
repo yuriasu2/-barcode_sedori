@@ -13,9 +13,11 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -27,7 +29,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import jp.sellira.sellerlens.AppContainer
 import jp.sellira.sellerlens.R
+import jp.sellira.sellerlens.link.AmazonLinkMessages
 import jp.sellira.sellerlens.ui.common.openInBrowser
+import jp.sellira.sellerlens.ui.link.AmazonLinkScreen
 import jp.sellira.sellerlens.ui.notice.NoticePopup
 import jp.sellira.sellerlens.ui.paywall.PaywallScreen
 import jp.sellira.sellerlens.ui.products.ProductsTab
@@ -51,6 +55,8 @@ fun RootScreen(container: AppContainer) {
     val selected by navigation.selectedTab.collectAsStateWithLifecycle()
     val notice by container.notices.pending.collectAsStateWithLifecycle()
     val paywallTrigger by container.paywall.trigger.collectAsStateWithLifecycle()
+    val opensAmazonLink by navigation.opensAmazonLink.collectAsStateWithLifecycle()
+    val linkMessage by container.amazonLink.message.collectAsStateWithLifecycle()
     val adsAllowed by container.adsAllowed.collectAsStateWithLifecycle()
     val isPro by container.entitlements.isPro.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -104,6 +110,29 @@ fun RootScreen(container: AppContainer) {
 
     // ペイウォールは画面全体を覆う別ウィンドウ。出ている間、下の画面は操作できない(検索タブのカメラも止まる)。
     if (paywallTrigger != null) PaywallScreen(container)
+
+    // Amazon 連携画面も画面全体を覆う別ウィンドウ(検索タブのカメラは止まる)。閉じると進行中の連携は取り消す。
+    if (opensAmazonLink) {
+        AmazonLinkScreen(
+            container = container,
+            onClose = {
+                container.amazonLink.cancel()
+                navigation.setOpensAmazonLink(false)
+            },
+        )
+    }
+
+    // 連携の結果。連携画面が閉じていても(アプリが終了させられた後の戻りでも)出す。
+    linkMessage?.let { message ->
+        AlertDialog(
+            onDismissRequest = container.amazonLink::consumeMessage,
+            title = { Text(AmazonLinkMessages.TITLE) },
+            text = { Text(message) },
+            confirmButton = {
+                TextButton(onClick = container.amazonLink::consumeMessage) { Text("OK") }
+            },
+        )
+    }
 
     // 下部タブより前面(別ウィンドウのダイアログ)に重ねる。出ている間、下の画面は操作できない。
     notice?.let { n ->

@@ -12,6 +12,8 @@
     <string name="settings_server_url_label">サーバーURL</string>
     <string name="settings_connection_test">接続テスト</string>
     <string name="settings_server_footnote">通常は変更不要です(既定: %1$s)。開発時にローカルサーバーへ向ける場合のみ変更してください。</string>
+    <string name="settings_section_link">連携</string>
+    <string name="settings_amazon_link">Amazon連携</string>
     <string name="settings_section_search">検索</string>
     <string name="settings_link_buttons">リンクボタン設定</string>
     <string name="settings_haptics">バイブレーション</string>
@@ -124,4 +126,23 @@
     <string name="summary_list_price">参考価格</string>
     <string name="summary_release_date">発売日</string>
     <string name="summary_scanned_date">検索日</string>
+
+    <string name="amazon_link_title">Amazon連携</string>
+    <string name="amazon_link_close">閉じる</string>
+    <string name="amazon_link_intro">Amazon大口契約のセラーアカウントでログインしてアクセス許可をすると、連携完了になります。</string>
+    <string name="amazon_link_login_description">Amazonでログイン</string>
+    <string name="amazon_link_status_relink">再連携が必要です</string>
+    <string name="amazon_link_status_linked">連携済み</string>
+    <string name="amazon_link_status_unlinked">未連携</string>
+    <string name="amazon_link_relink_note">機種変更やアプリの再インストールなどにより、連携の情報が失われています。お手数ですが、もう一度ログインしてください。</string>
+    <string name="amazon_link_unlink">連携を解除</string>
+    <string name="amazon_link_test">接続テスト</string>
+    <string name="amazon_link_ok">OK</string>
+    <string name="amazon_link_speed_title">スキャンの待ち時間が7秒→1秒</string>
+    <string name="amazon_link_speed_detail">連携すると、検索がお客様自身のAmazonの枠で行われるようになります。共有の価格取得枠を使わなくなるため、スキャンの間隔が7秒から1秒に短縮され、1日のスキャン回数の制限もなくなります。価格の一覧も表示できます。</string>
+    <string name="amazon_link_features_title">Amazon連携が必要な機能を使える</string>
+    <string name="amazon_link_features_detail">下記はお客様のAmazon出品用アカウントを直接操作する機能のため、Proプランに加えてこの連携が必要です。</string>
+    <string name="amazon_link_feature_restriction">出品可否(出品制限)の表示</string>
+    <string name="amazon_link_feature_listing">アプリからの出品登録</string>
+    <string name="amazon_link_feature_offers">出品者ごとの価格一覧</string>
 </resources>

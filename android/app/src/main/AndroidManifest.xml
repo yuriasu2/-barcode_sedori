@@ -23,6 +23,18 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Amazon 連携の戻り専用。MainActivity は戻りの URL を受けない。 -->
+        <activity
+            android:name=".link.LinkCallbackActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="barcodesedori" android:host="spapi-auth" />
+            </intent-filter>
+        </activity>
     </application>
 
 </manifest>

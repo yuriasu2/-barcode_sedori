@@ -136,6 +136,12 @@ private fun SettingsContent(
                 Spacer(Modifier.height(24.dp))
             }
 
+            SectionTitle(stringResource(R.string.settings_section_link))
+            SettingsRow(stringResource(R.string.settings_amazon_link), onClick = { container.navigation.setOpensAmazonLink(true) }) {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Spacer(Modifier.height(24.dp))
+
             SectionTitle(stringResource(R.string.settings_section_search))
             SettingsRow(stringResource(R.string.settings_link_buttons), onClick = onOpenLinkSettings) {
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
