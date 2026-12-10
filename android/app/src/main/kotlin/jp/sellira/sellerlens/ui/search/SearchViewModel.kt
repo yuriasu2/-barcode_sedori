@@ -2,6 +2,8 @@ package jp.sellira.sellerlens.ui.search
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import jp.sellira.sellerlens.analytics.Analytics
+import jp.sellira.sellerlens.analytics.AnalyticsEvent
 import jp.sellira.sellerlens.api.ApiClient
 import jp.sellira.sellerlens.api.ApiError
 import jp.sellira.sellerlens.models.CodeType
@@ -62,6 +64,7 @@ class SearchViewModel(
     private val cooldown: SearchCooldownStore,
     private val entitlements: EntitlementStore,
     private val settings: SettingsStore,
+    private val analytics: Analytics,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SearchUiState())
@@ -135,19 +138,19 @@ class SearchViewModel(
             _uiState.update { it.copy(showsOcrLimitAlert = true) }
             return
         }
-        attemptSearch(code)
+        attemptSearch(code, source)
     }
 
     fun submitManual(text: String) {
         when (val parsed = parseManualCode(text)) {
             ManualCodeInput.Empty -> Unit
             ManualCodeInput.Invalid -> _uiState.update { it.copy(showsInvalidCodeAlert = true) }
-            is ManualCodeInput.Search -> attemptSearch(parsed.code)
+            is ManualCodeInput.Search -> attemptSearch(parsed.code, SearchSource.MANUAL)
         }
     }
 
     /** 入口の判定(スキャン・手入力で共通)。通れば検索を始める。 */
-    private fun attemptSearch(code: String) {
+    private fun attemptSearch(code: String, source: SearchSource) {
         // アプリを開いたまま日付が変わった場合に備える。
         quota.resetForNewDayIfNeeded()
         val unlimited = SearchPolicy.isSearchUnlimited(entitlements.isPro.value, false)
@@ -163,16 +166,20 @@ class SearchViewModel(
         }
         cooldown.markSearched()
         if (!unlimited) quota.consumeLocally()
-        startSearch(code)
+        startSearch(code, source)
     }
 
     /** 混雑のあとの再試行。入口の判定を通らず、クールダウンも枠の消費もしない。 */
     fun retryAfterBusy() {
         val code = _uiState.value.latestScannedCode ?: return
-        startSearch(code)
+        startSearch(code, lastSearchSource)
     }
 
-    private fun startSearch(code: String) {
+    /** 直近の検索の入力元。混雑のあとの再試行で、同じ入力元として数えるために持つ。メインスレッド専用。 */
+    private var lastSearchSource = SearchSource.MANUAL
+
+    private fun startSearch(code: String, source: SearchSource) {
+        lastSearchSource = source
         val myGeneration = synchronized(lock) {
             _uiState.update {
                 it.copy(
@@ -193,6 +200,7 @@ class SearchViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                analytics.capture(AnalyticsEvent.SearchFailed(e.toFailureReason()))
                 handleFailure(e, myGeneration)
                 // 枠切れはサーバーの応答の残量で合わせ済み。それ以外の失敗で端末側だけ尽きたなら取り直す。
                 val serverCountedQuota = e is ApiError.QuotaExceeded || (e is ApiError.Http && e.status == 429)
@@ -200,6 +208,7 @@ class SearchViewModel(
                 return@launch
             }
             quota.apply(result.quota)
+            analytics.capture(AnalyticsEvent.SearchSucceeded(source.toOrigin()))
             // 結果の表示を履歴の書き込み(全チャンクの読み直しを伴う)で待たせない。
             synchronized(lock) {
                 if (generation == myGeneration) {
@@ -306,4 +315,19 @@ class SearchViewModel(
         quota.resetForNewDayIfNeeded()
         refreshQuotaIfExhausted()
     }
+}
+
+/** 入力元を計測の値へ。計測の型が画面の型に依存しないよう、変換はこちらに置く。 */
+private fun SearchSource.toOrigin(): AnalyticsEvent.SearchOrigin = when (this) {
+    SearchSource.BARCODE -> AnalyticsEvent.SearchOrigin.BARCODE
+    SearchSource.OCR -> AnalyticsEvent.SearchOrigin.OCR
+    SearchSource.MANUAL -> AnalyticsEvent.SearchOrigin.MANUAL
+}
+
+/** 失敗の分類(iOS と同じ)。network は 429 の旧形式にだけ使い、通信断などは other。エラーの文言は送らない。 */
+private fun Exception.toFailureReason(): AnalyticsEvent.SearchFailureReason = when {
+    this is ApiError.KeepaBusy -> AnalyticsEvent.SearchFailureReason.KEEPA_BUSY
+    this is ApiError.QuotaExceeded -> AnalyticsEvent.SearchFailureReason.QUOTA_EXCEEDED
+    this is ApiError.Http && status == 429 -> AnalyticsEvent.SearchFailureReason.NETWORK
+    else -> AnalyticsEvent.SearchFailureReason.OTHER
 }

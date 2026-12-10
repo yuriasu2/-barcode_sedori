@@ -1,8 +1,10 @@
 package jp.sellira.sellerlens.ui.search
 
+import jp.sellira.sellerlens.analytics.Analytics
 import jp.sellira.sellerlens.api.ApiClient
 import jp.sellira.sellerlens.fakes.InMemoryKeyValueStore
 import jp.sellira.sellerlens.fakes.InMemorySecureStore
+import jp.sellira.sellerlens.fakes.RecordingSink
 import jp.sellira.sellerlens.models.CodeType
 import jp.sellira.sellerlens.models.QuotaInfo
 import jp.sellira.sellerlens.store.EntitlementStore
@@ -53,6 +55,7 @@ class SearchViewModelTest {
     private val entitlements = EntitlementStore()
     private var nowMs = 1_000_000L
     private var today = "2026-12-10"
+    private val sink = RecordingSink()
     private lateinit var vm: SearchViewModel
     private val haptics = mutableListOf<Unit>()
     private lateinit var hapticScope: CoroutineScope
@@ -73,7 +76,7 @@ class SearchViewModelTest {
         )
         quota = ScanQuotaStore(InMemoryKeyValueStore(), today = { today })
         cooldown = SearchCooldownStore(nowMillis = { nowMs })
-        vm = SearchViewModel(api, history, quota, cooldown, entitlements, settings)
+        vm = SearchViewModel(api, history, quota, cooldown, entitlements, settings, Analytics(sink))
         hapticScope = CoroutineScope(Job() + Dispatchers.Main)
         hapticScope.launch { vm.hapticEvents.collect { haptics += it } }
     }
@@ -406,7 +409,7 @@ class SearchViewModelTest {
             HistoryChunkStorage(File(tmp.root, "slow_history"), 5000, ZoneId.of("Asia/Tokyo")),
             kotlinx.coroutines.test.StandardTestDispatcher(),
         )
-        val slowVm = SearchViewModel(api, slowHistory, quota, cooldown, entitlements, settings)
+        val slowVm = SearchViewModel(api, slowHistory, quota, cooldown, entitlements, settings, Analytics(sink))
         enqueue(okBody)
         slowVm.submitManual("4901234567894")
         val s = runBlocking {
@@ -414,6 +417,115 @@ class SearchViewModelTest {
         }
         assertNotNull(s.latestResult)
         assertEquals(0, slowHistory.state.value.totalCount)
+    }
+
+    // --- 行動計測 ---
+
+    private fun sentSources() = sink.events.filter { it.first == "search_succeeded" }.map { it.second["source"] }
+
+    @Test
+    fun successSendsSearchSucceededWithOrigin() {
+        // 手入力
+        enqueue(okBody)
+        vm.submitManual("4901234567894")
+        awaitIdle()
+        assertEquals(listOf<Any?>("manual"), sentSources())
+
+        // バーコード(クールダウンを越える)
+        nowMs += 20_000
+        enqueue(okBody)
+        vm.onDetected("4901234567895")
+        awaitIdle()
+        assertEquals(listOf<Any?>("manual", "barcode"), sentSources())
+
+        // OCR
+        nowMs += 20_000
+        vm.setScanMode(ScanMode.OCR)
+        enqueue(okBody)
+        vm.onDetected("4901234567896")
+        awaitIdle()
+        assertEquals(listOf<Any?>("manual", "barcode", "ocr"), sentSources())
+        assertEquals(setOf("search_succeeded"), sink.events.map { it.first }.toSet())
+        assertEquals(3, sink.events.size)
+    }
+
+    private val closedValues = setOf("barcode", "ocr", "manual", "quota_exceeded", "keepa_busy", "network", "other")
+
+    private fun failureReason(): Any? {
+        val failed = sink.events.filter { it.first == "search_failed" }
+        assertEquals(1, failed.size)
+        assertEquals(setOf("reason"), failed[0].second.keys)
+        return failed[0].second["reason"]
+    }
+
+    @Test
+    fun failureReasonsFollowIosTable() {
+        enqueue("""{"error":"keepa_busy"}""", code = 429)
+        vm.submitManual("4901234567894")
+        awaitIdle()
+        assertEquals("keepa_busy", failureReason())
+
+        sink.events.clear()
+        nowMs += 20_000
+        enqueue("""{"error":"quota_exceeded","quota":{"unitsRemaining":0}}""", code = 429)
+        vm.submitManual("4901234567894")
+        awaitIdle()
+        assertEquals("quota_exceeded", failureReason())
+    }
+
+    @Test
+    fun failureReasonsForOtherFormats() {
+        enqueue("""{"error":"other"}""", code = 429)
+        vm.submitManual("4901234567894")
+        awaitIdle()
+        assertEquals("network", failureReason())
+
+        sink.events.clear()
+        nowMs += 20_000
+        enqueue("<html>Bad Gateway</html>", code = 502)
+        vm.submitManual("4901234567894")
+        awaitIdle()
+        assertEquals("other", failureReason())
+
+        sink.events.clear()
+        nowMs += 20_000
+        server.close()
+        vm.submitManual("4901234567894")
+        awaitIdle()
+        assertEquals("other", failureReason())
+    }
+
+    @Test
+    fun eventsCarryOnlyClosedValues() {
+        val code = "4901234567894"
+        enqueue("""{"error":"keepa_busy"}""", code = 429)
+        vm.submitManual(code)
+        awaitIdle()
+        nowMs += 20_000
+        enqueue("""{"error":"other"}""", code = 429)
+        vm.submitManual(code)
+        awaitIdle()
+        nowMs += 20_000
+        enqueue("<html>Bad Gateway</html>", code = 502)
+        vm.submitManual(code)
+        awaitIdle()
+        nowMs += 20_000
+        enqueue(okBody)
+        vm.submitManual(code)
+        awaitIdle()
+        nowMs += 20_000
+        server.close()
+        vm.submitManual(code)
+        awaitIdle()
+
+        assertEquals(5, sink.events.size)
+        for ((_, props) in sink.events) {
+            for ((k, v) in props) {
+                assertTrue("$k=$v", v is String && v in closedValues)
+            }
+        }
+        assertFalse(sink.events.toString().contains(code))
+        assertFalse(sink.events.toString().contains("B000000001"))
     }
 
     private val quotaRequests = java.util.concurrent.atomic.AtomicInteger()

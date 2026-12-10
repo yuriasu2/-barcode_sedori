@@ -84,6 +84,7 @@ fun SearchTab(
                 cooldown = container.cooldown,
                 entitlements = container.entitlements,
                 settings = container.settings,
+                analytics = container.analytics,
             ) as T
         },
     )

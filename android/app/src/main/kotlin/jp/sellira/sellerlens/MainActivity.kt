@@ -13,6 +13,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val container = (application as SellerLensApp).container
+        container.analytics.captureAppLaunchedOnce()
 
         // デバッグビルドだけ、起動インテントの debugTab(0〜3)でタブを選ぶ(iOS の起動引数 -debugTab に当たる。
         // エミュレータでの自動確認用)。リリースビルドでは読まない。

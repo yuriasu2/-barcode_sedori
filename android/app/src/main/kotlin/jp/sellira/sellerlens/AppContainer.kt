@@ -2,6 +2,8 @@ package jp.sellira.sellerlens
 
 import android.content.Context
 import android.provider.Settings
+import android.app.Application
+import jp.sellira.sellerlens.analytics.Analytics
 import jp.sellira.sellerlens.api.ApiClient
 import jp.sellira.sellerlens.store.AppNavigation
 import jp.sellira.sellerlens.store.DataStoreKeyValueStore
@@ -40,6 +42,14 @@ class AppContainer(context: Context) {
     val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private val dataStoreScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** 行動計測。キーが無いリリースビルドでは何も送らず、デバッグビルドは本番へ送らない。 */
+    val analytics: Analytics = Analytics.create(
+        app = appContext as Application,
+        apiKey = BuildConfig.POSTHOG_API_KEY,
+        debugHost = BuildConfig.POSTHOG_DEBUG_HOST,
+        isDebug = BuildConfig.DEBUG,
+    )
 
     val deviceIdentifier: DeviceIdentifier = DeviceIdentifier(readAndroidId(appContext), SharedPrefsFallbackIdStore(appContext))
 

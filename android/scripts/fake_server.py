@@ -5,6 +5,7 @@
 http://10.0.2.2:8787 で届く。受け取った要求は標準出力へ1行ずつ出す(確認用の受信記録)。
 """
 import base64
+import gzip
 import json
 import sys
 import time
@@ -135,6 +136,32 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, rich_graph() if graph_rich else shifted_graph())
         else:
             self.reply(404, {"error": "not_found"})
+
+    def do_POST(self):
+        """行動計測(PostHog)の受け口。イベント名・プロパティのキー(並べ替え)・$lib・$os_name だけを出し、ほかの値は出さない。"""
+        url = urlparse(self.path)
+        length = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(length) if length else b""
+        # PostHog Android 4.3.3 は /i/v1/analytics/events へ送る(旧来の /batch も同じ形で受ける)。
+        if url.path.rstrip("/") not in ("/batch", "/i/v1/analytics/events"):
+            print(f"POST {url.path}", flush=True)
+            self.reply(404, {"error": "not_found"})
+            return
+        try:
+            if self.headers.get("Content-Encoding", "").lower() == "gzip":
+                raw = gzip.decompress(raw)
+            body = json.loads(raw.decode("utf-8"))
+        except (OSError, ValueError, EOFError):
+            print(f"POST {url.path} (unreadable body)", flush=True)
+            self.reply(400, {"error": "bad_request"})
+            return
+        events = body.get("batch", []) if isinstance(body, dict) else body
+        for event in events if isinstance(events, list) else []:
+            props = event.get("properties") or {}
+            keys = ",".join(sorted(props.keys()))
+            print(f"POST {url.path} event={event.get('event')} lib={props.get('$lib')} os_name={props.get('$os_name')} keys=[{keys}]",
+                  flush=True)
+        self.reply(200, {"status": 1})
 
     def log_message(self, *args):
         pass

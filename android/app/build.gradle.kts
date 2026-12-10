@@ -1,8 +1,23 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
 }
+
+// android/local.properties(git 管理外)の値を読む。ファイルも項目も無ければ空文字。
+fun localProp(name: String): String {
+    val file = rootProject.file("local.properties")
+    if (!file.exists()) return ""
+    val props = Properties()
+    file.inputStream().use { props.load(it) }
+    return props.getProperty(name, "").trim()
+}
+
+// BuildConfig の文字列定数として書ける形にする(" と \ と改行を壊さない)。
+fun buildConfigString(value: String): String =
+    "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r") + "\""
 
 android {
     namespace = "jp.sellira.sellerlens"
@@ -25,6 +40,12 @@ android {
         // -PminifyDebug を付けたときだけ、デバッグ版も R8 で縮小する(リリースと同じ規則・資源の縮小も同じ)。
         // 偽サーバー相手に、縮小後の JSON 変換・画像読み込み・カメラ・グラフを確かめるための切り替え。付けなければ従来どおり。
         debug {
+            // 計測のキーはリリースだけ。デバッグは本番へ送らない。-PposthogDebugHost=… のときだけ、そのホスト(偽サーバー)へ送る。
+            buildConfigField("String", "POSTHOG_API_KEY", buildConfigString(""))
+            buildConfigField(
+                "String", "POSTHOG_DEBUG_HOST",
+                buildConfigString((project.findProperty("posthogDebugHost") as String?)?.trim().orEmpty()),
+            )
             if (project.hasProperty("minifyDebug")) {
                 isMinifyEnabled = true
                 isShrinkResources = true
@@ -32,6 +53,8 @@ android {
             }
         }
         release {
+            buildConfigField("String", "POSTHOG_API_KEY", buildConfigString(localProp("posthog.apiKey")))
+            buildConfigField("String", "POSTHOG_DEBUG_HOST", buildConfigString(""))
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -72,6 +95,7 @@ dependencies {
     implementation(libs.mlkit.barcode.scanning)
     implementation(libs.mlkit.text.recognition)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.posthog.android)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(libs.junit)
