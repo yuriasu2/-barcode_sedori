@@ -69,6 +69,13 @@
     <string name="settings_plan_restore">購入を復元</string>
     <string name="settings_plan_restoring">購入を確認中…</string>
     <string name="settings_plan_manage">定期購入を管理</string>
+    <string name="quota_rewarded_title">動画を見てスキャンを続ける</string>
+    <string name="quota_rewarded_processing_title">反映中…</string>
+    <string name="quota_rewarded_processing_subtitle">枠の反映を待っています</string>
+    <string name="rewarded_not_ready_title">広告を準備できませんでした</string>
+    <string name="rewarded_not_ready_body">しばらくしてからお試しください。</string>
+    <string name="rewarded_delayed_title">反映に時間がかかっています</string>
+    <string name="rewarded_delayed_body">しばらくしてからお試しください。付与はサーバーに届き次第、自動的に反映されます。</string>
     <string name="quota_exhausted_title">本日の無料スキャンを使い切りました</string>
     <string name="cooldown_remaining">あと%1$d秒</string>
     <string name="graph_failed">グラフを一時的に取得できません</string>

@@ -36,6 +36,13 @@ billing_last_access = None
 # admob は search_ad だけ Google 公式のテスト用アダプティブバナー、ほかの枠は custom)。
 # POST /api/ads/event は受け取った slot・adId・kind を出力して {} を返す。
 ads_mode = "custom"
+# リワード枠。GET /debug/ads?rewarded=test|none で rewarded_scan を Google 公式のテスト用ユニットにする/なくす(既定 none)。
+rewarded_mode = "none"
+# リワードの付与の偽物。GET /debug/quota?units=N で残量を N にする。GET /debug/grant で残量を +5(上限 100)。
+# GET /debug/grant?after=N は、次の N 回目の /api/quota で +5 する(広告の付与がサーバーに届くまでの遅れの再現)。
+GRANT_UNITS = 5
+MAX_UNITS = 100
+grant_after = 0
 AD_SLOT_IDS = ("search_ad", "products_bottom", "purchase_bottom", "settings_bottom")
 BILLING_SESSION = "fake-session"
 BILLING_ERRORS = {
@@ -57,6 +64,9 @@ def ads_response(mode, platform):
 
     slots = {slot_id: custom(slot_id) for slot_id in AD_SLOT_IDS}
     slots["rewarded_scan"] = None
+    if rewarded_mode == "test":
+        slots["rewarded_scan"] = {"type": "admob", "unitId": "ca-app-pub-3940256099942544/5224354917",
+                                  "size": "adaptive", "audience": "all"}
     if mode == "unknown":
         slots["products_bottom"] = {"type": "video", "id": "fake-video"}
     elif mode == "admob":
@@ -136,7 +146,7 @@ class Handler(BaseHTTPRequestHandler):
         return True
 
     def do_GET(self):
-        global remaining, rank_override, notice_override, billing_mode, billing_fail_next, ads_mode
+        global remaining, rank_override, notice_override, billing_mode, billing_fail_next, ads_mode, rewarded_mode, grant_after
         url = urlparse(self.path)
         query = parse_qs(url.query)
         print(f"GET {self.path} auth={'yes' if self.has_auth() else 'no'}", flush=True)
@@ -152,7 +162,19 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/debug/ads":
             if query.get("mode", [""])[0] in ("custom", "empty", "unknown", "badimage", "admob"):
                 ads_mode = query["mode"][0]
-            self.reply(200, {"mode": ads_mode})
+            if query.get("rewarded", [""])[0] in ("test", "none"):
+                rewarded_mode = query["rewarded"][0]
+            self.reply(200, {"mode": ads_mode, "rewarded": rewarded_mode})
+        elif url.path == "/debug/quota":
+            if query.get("units", [""])[0].isdigit():
+                remaining = min(MAX_UNITS, int(query["units"][0]))
+            self.reply(200, {"unitsRemaining": remaining})
+        elif url.path == "/debug/grant":
+            if query.get("after", [""])[0].isdigit():
+                grant_after = int(query["after"][0])
+            else:
+                remaining = min(MAX_UNITS, remaining + GRANT_UNITS)
+            self.reply(200, {"unitsRemaining": remaining, "grantAfter": grant_after})
         elif url.path == "/api/notice":
             self.reply(200, notice_override if notice_override is not None else fixture("notice.json"))
         elif url.path == "/debug/billing":
@@ -164,8 +186,13 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/api/quota" and pro:
             self.reply(200, {"unlimited": True, "reason": "pro"})
         elif url.path == "/api/quota":
+            if grant_after > 0:
+                grant_after -= 1
+                if grant_after == 0:
+                    remaining = min(MAX_UNITS, remaining + GRANT_UNITS)
+            capped = remaining >= MAX_UNITS
             self.reply(200, {"unitsRemaining": remaining, "baseRemaining": remaining,
-                             "adAvailable": True, "capReached": False})
+                             "adAvailable": not capped, "capReached": capped})
         elif url.path == "/api/search":
             code = query.get("code", [""])[0]
             if code == "0000000000000":

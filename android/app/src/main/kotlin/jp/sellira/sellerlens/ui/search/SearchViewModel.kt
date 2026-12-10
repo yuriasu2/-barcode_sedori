@@ -2,10 +2,14 @@ package jp.sellira.sellerlens.ui.search
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import jp.sellira.sellerlens.ads.RewardedAds
+import jp.sellira.sellerlens.ads.RewardedResult
+import jp.sellira.sellerlens.ads.waitForAdGrant
 import jp.sellira.sellerlens.analytics.Analytics
 import jp.sellira.sellerlens.analytics.AnalyticsEvent
 import jp.sellira.sellerlens.api.ApiClient
 import jp.sellira.sellerlens.api.ApiError
+import jp.sellira.sellerlens.billing.PurchaseHost
 import jp.sellira.sellerlens.models.CodeType
 import jp.sellira.sellerlens.models.ScanHistoryItem
 import jp.sellira.sellerlens.models.SearchResult
@@ -38,6 +42,9 @@ enum class ScanMode(val label: String) { BARCODE("バーコード"), OCR("OCR") 
 
 enum class SearchSource { BARCODE, OCR, MANUAL }
 
+/** リワード広告の流れで出す案内。NOT_READY は広告を出せなかったとき、GRANT_DELAYED は見終えたのに枠が増えなかったとき。 */
+enum class RewardedAdAlert { NOT_READY, GRANT_DELAYED }
+
 data class CooldownNotice(val id: Long, val remaining: Int)
 
 data class SearchUiState(
@@ -53,6 +60,8 @@ data class SearchUiState(
     val showsOcrLimitAlert: Boolean = false,
     val showsInvalidCodeAlert: Boolean = false,
     val graphRange: GraphRange = GraphRange.THREE_MONTHS,
+    val isProcessingRewardedAd: Boolean = false,
+    val rewardedAdAlert: RewardedAdAlert? = null,
 )
 
 /**
@@ -70,6 +79,11 @@ class SearchViewModel(
     private val analytics: Analytics,
     private val review: ReviewPromptController,
     private val paywall: PaywallController,
+    private val rewardedAds: RewardedAds,
+    /** リワードのユニット ID が使える状態か(広告の設定が届くと true に変わる)。 */
+    private val rewardedUnitAvailable: StateFlow<Boolean>,
+    private val adGrantNowMs: () -> Long = System::currentTimeMillis,
+    private val adGrantPause: suspend (Long) -> Unit = { delay(it) },
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SearchUiState())
@@ -80,6 +94,11 @@ class SearchViewModel(
     ) { q, isPro, ui -> !SearchPolicy.isSearchUnlimited(isPro, false) && !q.canScanToday && !ui.isSearching }
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, computeExhausted())
+
+    /** 無料枠切れの表示に「動画を見て…」を出すか。上限に達した日は出さない。 */
+    val showsRewardedAdOption: StateFlow<Boolean> = combine(quota.state, rewardedUnitAvailable, ::rewardedOption)
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, rewardedOption(quota.state.value, rewardedUnitAvailable.value))
 
     val showsGraph: StateFlow<Boolean> = combine(entitlements.isPro, _uiState) { isPro, ui ->
         isPro || (!ui.lastSearchQuotaExceeded && !ui.lastGraphQuotaExceeded)
@@ -119,7 +138,16 @@ class SearchViewModel(
                 if (exhausted && _uiState.value.scanMode == ScanMode.OCR) applyScanMode(ScanMode.BARCODE)
             }
         }
+        // 枠切れの表示が出てから読み込むと、ボタンを押してから数秒待たされる。残りが1以下になったら先に読んでおく(Pro は読まない)。
+        viewModelScope.launch {
+            combine(quota.state, entitlements.isPro, showsRewardedAdOption) { q, isPro, option ->
+                !isPro && q.unitsRemaining <= 1 && option
+            }.distinctUntilChanged().collect { if (it) rewardedAds.preload() }
+        }
     }
+
+    private fun rewardedOption(q: ScanQuotaStore.State, unitAvailable: Boolean): Boolean =
+        rewardedAds.isEnabled && q.adAvailable && !q.capReached && unitAvailable
 
     private fun computeExhausted(): Boolean =
         !SearchPolicy.isSearchUnlimited(entitlements.isPro.value, false) && !quota.state.value.canScanToday
@@ -322,6 +350,53 @@ class SearchViewModel(
     /** 無料枠切れの表示の「Proにアップグレード」。 */
     fun showQuotaPaywall() {
         paywall.show(AnalyticsEvent.PaywallTrigger.SCAN_QUOTA_OVERLAY)
+    }
+
+    /**
+     * 「動画を見てスキャンを続ける」。広告を出し、見終えたら枠の付与(サーバーが行う)が残量に反映されるのを待つ。
+     * 処理中の連打は無視する。メインスレッドから呼ぶ。
+     */
+    fun startRewardedAdFlow(host: PurchaseHost) {
+        if (_uiState.value.isProcessingRewardedAd) return
+        review.recordNegativeEvent()
+        // iOS と同じく、広告を出す前に送る(実際に見たかどうかとは無関係)。
+        analytics.capture(AnalyticsEvent.RewardedAdWatched)
+        _uiState.update { it.copy(isProcessingRewardedAd = true) }
+        viewModelScope.launch {
+            try {
+                runRewardedAdFlow(host)
+            } finally {
+                _uiState.update { it.copy(isProcessingRewardedAd = false) }
+            }
+        }
+    }
+
+    private suspend fun runRewardedAdFlow(host: PurchaseHost) {
+        val result = try {
+            rewardedAds.show(host)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            RewardedResult(earnedReward = false, didPresent = false)
+        }
+        if (!result.earnedReward) {
+            // 表示まで行って途中で閉じたときは何も出さない。
+            if (!result.didPresent) _uiState.update { it.copy(rewardedAdAlert = RewardedAdAlert.NOT_READY) }
+            return
+        }
+        val granted = waitForAdGrant(
+            before = quota.state.value.unitsRemaining,
+            fetchQuota = api::quota,
+            apply = quota::apply,
+            unitsRemaining = { quota.state.value.unitsRemaining },
+            nowMs = adGrantNowMs,
+            pause = adGrantPause,
+        )
+        if (!granted) _uiState.update { it.copy(rewardedAdAlert = RewardedAdAlert.GRANT_DELAYED) }
+    }
+
+    fun dismissRewardedAdAlert() {
+        _uiState.update { it.copy(rewardedAdAlert = null) }
     }
 
     fun dismissInvalidCodeAlert() {

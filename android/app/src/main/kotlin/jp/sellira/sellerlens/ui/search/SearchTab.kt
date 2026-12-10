@@ -31,6 +31,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -64,6 +65,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import jp.sellira.sellerlens.AppContainer
 import jp.sellira.sellerlens.BuildConfig
 import jp.sellira.sellerlens.R
+import jp.sellira.sellerlens.billing.PurchaseHost
 import androidx.compose.runtime.DisposableEffect
 import jp.sellira.sellerlens.ui.ads.AdSlotView
 import jp.sellira.sellerlens.ui.chart.GraphRangeSegment
@@ -71,6 +73,7 @@ import jp.sellira.sellerlens.ui.chart.PriceHistoryChart
 import jp.sellira.sellerlens.ui.common.findActivity
 import jp.sellira.sellerlens.ui.common.launchInAppReview
 import jp.sellira.sellerlens.ui.common.openInBrowser
+import java.lang.ref.WeakReference
 
 /**
  * 検索タブ。上から 検索バー・カメラの場所(+切替・「あと◯秒」・枠切れ)・結果・グラフの場所。
@@ -96,12 +99,15 @@ fun SearchTab(
                 analytics = container.analytics,
                 review = container.review,
                 paywall = container.paywall,
+                rewardedAds = container.rewardedAds,
+                rewardedUnitAvailable = container.rewardedUnitAvailable,
             ) as T
         },
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val isQuotaExhausted by viewModel.isQuotaExhausted.collectAsStateWithLifecycle()
     val quotaState by container.quota.state.collectAsStateWithLifecycle()
+    val showsRewardedAdOption by viewModel.showsRewardedAdOption.collectAsStateWithLifecycle()
     val showsGraph by viewModel.showsGraph.collectAsStateWithLifecycle()
     val isPro by container.entitlements.isPro.collectAsStateWithLifecycle()
     val paywallTrigger by container.paywall.trigger.collectAsStateWithLifecycle()
@@ -202,16 +208,35 @@ fun SearchTab(
                 if (isQuotaExhausted) {
                     QuotaExhaustedOverlay(
                         bottomReserved = with(LocalDensity.current) { toggleHeightPx.toDp() },
-                        actions = listOf(
-                            QuotaAction(
-                                title = stringResource(R.string.quota_upgrade_title),
-                                subtitle = stringResource(R.string.quota_upgrade_subtitle),
-                                icon = Icons.Filled.Star,
-                                emphasized = true,
-                                enabled = true,
-                                onClick = viewModel::showQuotaPaywall,
-                            ),
-                        ),
+                        actions = buildList {
+                            add(
+                                QuotaAction(
+                                    title = stringResource(R.string.quota_upgrade_title),
+                                    subtitle = stringResource(R.string.quota_upgrade_subtitle),
+                                    icon = Icons.Filled.Star,
+                                    emphasized = true,
+                                    enabled = true,
+                                    onClick = viewModel::showQuotaPaywall,
+                                ),
+                            )
+                            if (showsRewardedAdOption) {
+                                val processing = state.isProcessingRewardedAd
+                                add(
+                                    QuotaAction(
+                                        title = stringResource(if (processing) R.string.quota_rewarded_processing_title else R.string.quota_rewarded_title),
+                                        subtitle = if (processing) stringResource(R.string.quota_rewarded_processing_subtitle) else null,
+                                        icon = Icons.Filled.PlayArrow,
+                                        emphasized = false,
+                                        enabled = !processing,
+                                        onClick = {
+                                            // Activity は広告を出す直前にだけ取り出す。ViewModel には弱い参照だけを渡す。
+                                            val activity = WeakReference(context.findActivity())
+                                            viewModel.startRewardedAdFlow(PurchaseHost { requireNotNull(activity.get()) })
+                                        },
+                                    ),
+                                )
+                            }
+                        },
                     )
                 } else if (!hasCameraPermission && cameraRequestResolved) {
                     // 枠切れが優先。許可を求めている最中(ダイアログ表示中)は案内を重ねない。
@@ -253,6 +278,14 @@ fun SearchTab(
             onDismissRequest = viewModel::dismissInvalidCodeAlert,
             text = { Text(stringResource(R.string.search_invalid_code)) },
             confirmButton = { TextButton(onClick = viewModel::dismissInvalidCodeAlert) { Text(stringResource(R.string.common_ok)) } },
+        )
+    }
+    state.rewardedAdAlert?.let { alert ->
+        AlertDialog(
+            onDismissRequest = viewModel::dismissRewardedAdAlert,
+            title = { Text(stringResource(if (alert == RewardedAdAlert.NOT_READY) R.string.rewarded_not_ready_title else R.string.rewarded_delayed_title)) },
+            text = { Text(stringResource(if (alert == RewardedAdAlert.NOT_READY) R.string.rewarded_not_ready_body else R.string.rewarded_delayed_body)) },
+            confirmButton = { TextButton(onClick = viewModel::dismissRewardedAdAlert) { Text(stringResource(R.string.common_ok)) } },
         )
     }
     if (state.showsOcrLimitAlert) {

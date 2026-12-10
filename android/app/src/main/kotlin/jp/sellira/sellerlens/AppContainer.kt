@@ -5,6 +5,9 @@ import android.content.Context
 import android.provider.Settings
 import jp.sellira.sellerlens.ads.AdsConfigStore
 import jp.sellira.sellerlens.ads.AdsRuntime
+import jp.sellira.sellerlens.ads.GoogleRewardedAds
+import jp.sellira.sellerlens.ads.RewardedAds
+import jp.sellira.sellerlens.ads.rewardedUnitId
 import jp.sellira.sellerlens.analytics.Analytics
 import jp.sellira.sellerlens.api.ApiClient
 import jp.sellira.sellerlens.billing.BillingApi
@@ -35,6 +38,11 @@ import jp.sellira.sellerlens.store.isLocalDebugServer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -110,6 +118,21 @@ class AppContainer(context: Context) {
 
     /** 広告 SDK の初期化。Pro の利用者では RootScreen からも呼ばない(広告を読み込む側が必要なときに初期化する)。 */
     val adsRuntime: AdsRuntime = AdsRuntime(appContext, BuildConfig.ADMOB_APP_ID, appScope)
+
+    /** リワード広告(動画を見るとスキャン枠が増える)。アプリ ID 未設定のビルドでは無効で、SDK に触れない。 */
+    val rewardedAds: RewardedAds = GoogleRewardedAds(
+        runtime = adsRuntime,
+        slots = { adsConfig.slots.value },
+        deviceId = deviceIdentifier.current,
+        isDebug = BuildConfig.DEBUG,
+        scope = appScope,
+    )
+
+    /** リワードのユニット ID が使えるか。リリース版は広告の設定が届くまで無いので、届いたら true に変わる。 */
+    val rewardedUnitAvailable: StateFlow<Boolean> = adsConfig.slots
+        .map { rewardedUnitId(it, BuildConfig.DEBUG) != null }
+        .distinctUntilChanged()
+        .stateIn(appScope, SharingStarted.Eagerly, rewardedUnitId(adsConfig.slots.value, BuildConfig.DEBUG) != null)
 
     val navigation: AppNavigation = AppNavigation()
 

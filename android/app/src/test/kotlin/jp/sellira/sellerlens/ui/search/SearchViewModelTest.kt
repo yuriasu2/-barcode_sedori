@@ -1,6 +1,9 @@
 package jp.sellira.sellerlens.ui.search
 
+import jp.sellira.sellerlens.ads.RewardedResult
 import jp.sellira.sellerlens.analytics.Analytics
+import jp.sellira.sellerlens.billing.PurchaseHost
+import jp.sellira.sellerlens.fakes.FakeRewardedAds
 import jp.sellira.sellerlens.api.ApiClient
 import jp.sellira.sellerlens.fakes.InMemoryKeyValueStore
 import jp.sellira.sellerlens.fakes.InMemorySecureStore
@@ -18,7 +21,9 @@ import jp.sellira.sellerlens.store.SettingsStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -62,6 +67,9 @@ class SearchViewModelTest {
     private lateinit var review: ReviewPromptController
     private lateinit var paywall: PaywallController
     private lateinit var vm: SearchViewModel
+    private val rewarded = FakeRewardedAds()
+    private val rewardedUnit = MutableStateFlow(true)
+    private var grantClock = 0L
     private val haptics = mutableListOf<Unit>()
     private lateinit var hapticScope: CoroutineScope
 
@@ -85,7 +93,7 @@ class SearchViewModelTest {
         reviewPrefs.put("review.activeDayCount", 2)
         review = newReview()
         paywall = PaywallController(Analytics(sink), review)
-        vm = SearchViewModel(api, history, quota, cooldown, entitlements, settings, Analytics(sink), review, paywall)
+        vm = newVm(rewarded, rewardedUnit)
         hapticScope = CoroutineScope(Job() + Dispatchers.Main)
         hapticScope.launch { vm.hapticEvents.collect { haptics += it } }
     }
@@ -100,6 +108,17 @@ class SearchViewModelTest {
             // 停止済み
         }
     }
+
+    private fun newVm(ads: FakeRewardedAds, unit: MutableStateFlow<Boolean>) = SearchViewModel(
+        api, history, quota, cooldown, entitlements, settings, Analytics(sink), review, paywall,
+        rewardedAds = ads,
+        rewardedUnitAvailable = unit,
+        // 待ち時間は実時間を待たず、疑似の時計を進める。
+        adGrantNowMs = { grantClock },
+        adGrantPause = { grantClock += it },
+    )
+
+    private val host = PurchaseHost { throw IllegalStateException("テストでは Activity を使わない") }
 
     private fun newReview() = ReviewPromptController(reviewPrefs, "1.0.0", nowMs = { 1_800_000_000_000L }, today = { today })
 
@@ -420,7 +439,7 @@ class SearchViewModelTest {
             HistoryChunkStorage(File(tmp.root, "slow_history"), 5000, ZoneId.of("Asia/Tokyo")),
             kotlinx.coroutines.test.StandardTestDispatcher(),
         )
-        val slowVm = SearchViewModel(api, slowHistory, quota, cooldown, entitlements, settings, Analytics(sink), review, paywall)
+        val slowVm = SearchViewModel(api, slowHistory, quota, cooldown, entitlements, settings, Analytics(sink), review, paywall, FakeRewardedAds(), MutableStateFlow(true))
         enqueue(okBody)
         slowVm.submitManual("4901234567894")
         val s = runBlocking {
@@ -648,7 +667,7 @@ class SearchViewModelTest {
         serverUp = true
         quota.apply(QuotaInfo(unitsRemaining = 0))
         val proVm = SearchViewModel(
-            api, history, quota, cooldown, EntitlementStore(initialServerPro = true), settings, Analytics(sink), review, paywall,
+            api, history, quota, cooldown, EntitlementStore(initialServerPro = true), settings, Analytics(sink), review, paywall, FakeRewardedAds(), MutableStateFlow(true),
         )
         proVm.onResume()
         // 要求が出るなら取り直しのジョブが作られる。作られていなければ要求は0件。
@@ -734,7 +753,7 @@ class SearchViewModelTest {
         enqueue(okBody)
         quota.apply(QuotaInfo(unitsRemaining = 0))
         val proVm = SearchViewModel(
-            api, history, quota, cooldown, EntitlementStore(initialServerPro = true), settings, Analytics(sink), review, paywall,
+            api, history, quota, cooldown, EntitlementStore(initialServerPro = true), settings, Analytics(sink), review, paywall, FakeRewardedAds(), MutableStateFlow(true),
         )
         proVm.submitManual("4901234567894")
         assertEquals("4901234567894", requestedCode())
@@ -757,5 +776,131 @@ class SearchViewModelTest {
     fun quotaOverlayUpgradeOpensPaywall() {
         vm.showQuotaPaywall()
         assertEquals(jp.sellira.sellerlens.analytics.AnalyticsEvent.PaywallTrigger.SCAN_QUOTA_OVERLAY, paywall.trigger.value)
+    }
+
+    // ---- リワード広告 ----
+
+    @Test
+    fun rewardedOptionFollowsQuotaFlags() {
+        quota.apply(QuotaInfo(unitsRemaining = 0, adAvailable = true, capReached = false))
+        assertTrue(vm.showsRewardedAdOption.value)
+        quota.apply(QuotaInfo(unitsRemaining = 0, adAvailable = true, capReached = true))
+        assertFalse(vm.showsRewardedAdOption.value)
+        quota.apply(QuotaInfo(unitsRemaining = 0, adAvailable = false, capReached = false))
+        assertFalse(vm.showsRewardedAdOption.value)
+
+        // ユニットが無い(設定が届いていない)間は出ない。届いたら出る。
+        quota.apply(QuotaInfo(unitsRemaining = 0, adAvailable = true, capReached = false))
+        val unit = MutableStateFlow(false)
+        val waiting = newVm(FakeRewardedAds(), unit)
+        assertFalse(waiting.showsRewardedAdOption.value)
+        unit.value = true
+        assertTrue(waiting.showsRewardedAdOption.value)
+
+        // 広告が無効(アプリ ID 未設定など)なら出ない。
+        val disabled = newVm(FakeRewardedAds().apply { isEnabled = false }, MutableStateFlow(true))
+        assertFalse(disabled.showsRewardedAdOption.value)
+    }
+
+    @Test
+    fun notPresentedShowsNotReadyAlert() {
+        rewarded.result = RewardedResult(earnedReward = false, didPresent = false)
+        vm.startRewardedAdFlow(host)
+        val s = vm.uiState.value
+        assertEquals(RewardedAdAlert.NOT_READY, s.rewardedAdAlert)
+        assertFalse(s.isProcessingRewardedAd)
+        vm.dismissRewardedAdAlert()
+        assertNull(vm.uiState.value.rewardedAdAlert)
+    }
+
+    @Test
+    fun dismissedEarlyShowsNothing() {
+        rewarded.result = RewardedResult(earnedReward = false, didPresent = true)
+        vm.startRewardedAdFlow(host)
+        val s = vm.uiState.value
+        assertNull(s.rewardedAdAlert)
+        assertFalse(s.isProcessingRewardedAd)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun earnedAndGrantedClearsExhaustion() {
+        quota.apply(QuotaInfo(unitsRemaining = 0))
+        assertTrue(vm.isQuotaExhausted.value)
+        enqueue("""{"unitsRemaining":5,"baseRemaining":0,"adAvailable":true,"capReached":false}""")
+        rewarded.result = RewardedResult(earnedReward = true, didPresent = true)
+        vm.startRewardedAdFlow(host)
+        val s = await { !it.isProcessingRewardedAd }
+        assertNull(s.rewardedAdAlert)
+        assertFalse(s.isProcessingRewardedAd)
+        runBlocking { withTimeout(10_000) { vm.isQuotaExhausted.first { !it } } }
+        assertEquals(5, quota.state.value.unitsRemaining)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun earnedButNotGrantedShowsDelayAlert() {
+        quota.apply(QuotaInfo(unitsRemaining = 0))
+        repeat(15) { enqueue("""{"unitsRemaining":0}""") }
+        rewarded.result = RewardedResult(earnedReward = true, didPresent = true)
+        vm.startRewardedAdFlow(host)
+        val s = await { !it.isProcessingRewardedAd }
+        assertEquals(RewardedAdAlert.GRANT_DELAYED, s.rewardedAdAlert)
+        assertFalse(s.isProcessingRewardedAd)
+        assertTrue(vm.isQuotaExhausted.value)
+        // 疑似の時計が期限まで進んだだけで、実時間は待っていない。
+        assertTrue(grantClock >= 12_000)
+        assertTrue(server.requestCount in 1..12)
+    }
+
+    @Test
+    fun doubleTapStartsOneFlow() {
+        val gate = CompletableDeferred<Unit>()
+        rewarded.gate = gate
+        vm.startRewardedAdFlow(host)
+        assertTrue(vm.uiState.value.isProcessingRewardedAd)
+        vm.startRewardedAdFlow(host)
+        assertEquals(1, rewarded.showCalls)
+        assertEquals(1, sink.events.count { it.first == "rewarded_ad_watched" })
+        gate.complete(Unit)
+        assertFalse(vm.uiState.value.isProcessingRewardedAd)
+        // 戻ったら、また押せる。
+        rewarded.gate = null
+        vm.startRewardedAdFlow(host)
+        assertEquals(2, rewarded.showCalls)
+    }
+
+    @Test
+    fun flowRecordsNegativeEventAndAnalyticsBeforeShow() {
+        var watchedAtShow = false
+        var processingAtShow = false
+        rewarded.onShowStarted = {
+            watchedAtShow = sink.events.any { it.first == "rewarded_ad_watched" }
+            processingAtShow = vm.uiState.value.isProcessingRewardedAd
+        }
+        vm.startRewardedAdFlow(host)
+        assertTrue(watchedAtShow)
+        assertTrue(processingAtShow)
+        assertFalse(review.consumeEligibility())
+    }
+
+    @Test
+    fun preloadsWhenOneUnitLeft() {
+        quota.apply(QuotaInfo(unitsRemaining = 2))
+        assertEquals(0, rewarded.preloadCalls)
+        quota.apply(QuotaInfo(unitsRemaining = 1))
+        assertEquals(1, rewarded.preloadCalls)
+        quota.apply(QuotaInfo(unitsRemaining = 0))
+        assertEquals("同じ状態の間は何度も呼ばない", 1, rewarded.preloadCalls)
+    }
+
+    @Test
+    fun doesNotPreloadForPro() {
+        entitlements.setServerPro(true)
+        quota.apply(QuotaInfo(unitsRemaining = 2))
+        quota.apply(QuotaInfo(unitsRemaining = 1))
+        assertEquals(0, rewarded.preloadCalls)
+        entitlements.setServerPro(false)
+        assertEquals("Pro でなくなって残りが1以下なら読む", 1, rewarded.preloadCalls)
     }
 }
