@@ -120,6 +120,25 @@ class SettingsStoreTest {
         assertFalse(s.spapiLinkEnabled.value)
     }
 
+    @Test fun failedRelinkAfterTokenWriteClearsInMemoryToken() = runTest {
+        val backing = InMemorySecureStore()
+        var failSeller = false
+        val flaky = object : SecureStore {
+            override fun get(key: String) = backing.get(key)
+            override fun set(key: String, value: String) =
+                if (failSeller && key == "spapi.sellerId") false else backing.set(key, value)
+            override fun delete(key: String) = backing.delete(key)
+        }
+        val s = SettingsStore(prefs, flaky, isDebug = true, io = io)
+        assertEquals(SecretSaveResult.SAVED, s.saveSpapiLink("old", "S"))
+        failSeller = true
+        assertEquals(SecretSaveResult.STORAGE_FAILED, s.saveSpapiLink("new", "S2"))
+        assertNull(backing.get("spapi.refreshToken"))
+        assertEquals("", s.spapiRefreshToken.value)
+        assertFalse(s.spApiLinkUsable.value)
+        assertTrue(s.needsSpApiRelink.value)
+    }
+
     @Test fun clearSpapiLinkKeepsSellerId() = runTest {
         val s = store()
         s.saveSpapiLink("tok", "SELLER")

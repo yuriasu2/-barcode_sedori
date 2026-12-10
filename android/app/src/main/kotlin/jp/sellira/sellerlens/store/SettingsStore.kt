@@ -6,6 +6,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 enum class SecretSaveResult { SAVED, INVALID_CHARACTERS, STORAGE_FAILED }
@@ -86,6 +88,9 @@ class SettingsStore(
     val isKeepaKeyUsable: Boolean
         get() = _keepaApiKey.value.isNotBlank()
 
+    /** 保存とメモリ更新の間に別の保存・解除が割り込まないよう、4つの書き込み関数を直列にする。 */
+    private val writeMutex = Mutex()
+
     private val _spApiLinkUsable = MutableStateFlow(isSpApiLinkUsable)
     val spApiLinkUsable: StateFlow<Boolean> = _spApiLinkUsable.asStateFlow()
 
@@ -99,19 +104,32 @@ class SettingsStore(
      * トークン → 出品者 ID → 有効フラグの順に保存し、全部書けたときだけメモリの値を更新する。
      * 出品者 ID が書けなかったらトークンを消す(トークンだけ残る半端な連携を作らない)。
      */
-    suspend fun saveSpapiLink(refreshToken: String, sellerId: String): SecretSaveResult {
+    suspend fun saveSpapiLink(refreshToken: String, sellerId: String): SecretSaveResult = writeMutex.withLock {
+        saveSpapiLinkLocked(refreshToken, sellerId)
+    }
+
+    private suspend fun saveSpapiLinkLocked(refreshToken: String, sellerId: String): SecretSaveResult {
         val token = SecretValue.normalize(refreshToken) ?: return SecretSaveResult.INVALID_CHARACTERS
         val seller = SecretValue.normalize(sellerId) ?: return SecretSaveResult.INVALID_CHARACTERS
+        var tokenRolledBack = false
         val saved = withContext(io) {
             if (!secure.set(REFRESH_TOKEN_KEY, token)) return@withContext false
             if (!secure.set(SELLER_ID_KEY, seller)) {
                 secure.delete(REFRESH_TOKEN_KEY)
+                tokenRolledBack = true
                 return@withContext false
             }
             prefs.put(SPAPI_LINK_ENABLED_KEY, true)
             true
         }
-        if (!saved) return SecretSaveResult.STORAGE_FAILED
+        if (!saved) {
+            // 先にトークンが書けて ID が書けなかった経路では、保存先のトークンは消えている。メモリも合わせる。
+            if (tokenRolledBack) {
+                _spapiRefreshToken.value = ""
+                refreshDerived()
+            }
+            return SecretSaveResult.STORAGE_FAILED
+        }
         _spapiRefreshToken.value = token
         _spapiSellerId.value = seller
         _spapiLinkEnabled.value = true
@@ -120,7 +138,7 @@ class SettingsStore(
     }
 
     /** トークンを消して連携を無効にする。出品者 ID は残す(再連携の手間を減らすため)。 */
-    suspend fun clearSpapiLink() {
+    suspend fun clearSpapiLink() = writeMutex.withLock {
         withContext(io) {
             secure.delete(REFRESH_TOKEN_KEY)
             prefs.put(SPAPI_LINK_ENABLED_KEY, false)
@@ -130,15 +148,15 @@ class SettingsStore(
         refreshDerived()
     }
 
-    suspend fun saveKeepaApiKey(value: String): SecretSaveResult {
-        val key = SecretValue.normalize(value) ?: return SecretSaveResult.INVALID_CHARACTERS
-        if (!withContext(io) { secure.set(KEEPA_KEY, key) }) return SecretSaveResult.STORAGE_FAILED
+    suspend fun saveKeepaApiKey(value: String): SecretSaveResult = writeMutex.withLock {
+        val key = SecretValue.normalize(value) ?: return@withLock SecretSaveResult.INVALID_CHARACTERS
+        if (!withContext(io) { secure.set(KEEPA_KEY, key) }) return@withLock SecretSaveResult.STORAGE_FAILED
         _keepaApiKey.value = key
         refreshDerived()
-        return SecretSaveResult.SAVED
+        SecretSaveResult.SAVED
     }
 
-    suspend fun clearKeepaApiKey() {
+    suspend fun clearKeepaApiKey() = writeMutex.withLock {
         withContext(io) { secure.delete(KEEPA_KEY) }
         _keepaApiKey.value = ""
         refreshDerived()

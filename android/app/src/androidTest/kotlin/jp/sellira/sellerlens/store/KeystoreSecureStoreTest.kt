@@ -102,12 +102,34 @@ class KeystoreSecureStoreTest {
         assertEquals("Atzr|秘密", newStore().get("test.a"))
     }
 
-    @Test fun setRecreatesKeyWhenKeystoreKeyWasDeleted() {
+    @Test fun setCreatesKeyWhenKeystoreKeyIsMissing() {
         val store = newStore()
         assertTrue(store.set("test.a", "before"))
         java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(testAlias)
         assertTrue(store.set("test.b", "after"))
         assertEquals("after", store.get("test.b"))
         assertEquals("after", newStore().get("test.b"))
+    }
+
+    /** 復号専用の鍵では暗号化の init が失敗する。作り直しの経路(recreateKeystoreKey)を本物の Keystore で通す。 */
+    @Test fun setRecreatesKeyWhenStoredKeyCannotEncrypt() {
+        val generator = javax.crypto.KeyGenerator.getInstance(
+            android.security.keystore.KeyProperties.KEY_ALGORITHM_AES,
+            "AndroidKeyStore",
+        )
+        generator.init(
+            android.security.keystore.KeyGenParameterSpec.Builder(
+                testAlias,
+                android.security.keystore.KeyProperties.PURPOSE_DECRYPT,
+            )
+                .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build(),
+        )
+        generator.generateKey()
+        val store = newStore()
+        assertTrue(store.set("k", "v"))
+        assertEquals("v", store.get("k"))
     }
 }

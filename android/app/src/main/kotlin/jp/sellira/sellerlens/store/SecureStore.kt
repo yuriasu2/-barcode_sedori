@@ -153,7 +153,12 @@ class KeystoreSecureStore internal constructor(
         }
     }
 
-    override fun set(key: String, value: String): Boolean {
+    /** 暗号化 → 作り直し → 書き込みを1本に直列化する(作り直しの clear が、並行する set の書き込みを消さないように)。 */
+    private val setLock = Any()
+
+    override fun set(key: String, value: String): Boolean = synchronized(setLock) { setLocked(key, value) }
+
+    private fun setLocked(key: String, value: String): Boolean {
         val encoded = try {
             codec.encrypt(value)
         } catch (_: InvalidKeyException) {
@@ -172,7 +177,8 @@ class KeystoreSecureStore internal constructor(
 
     /** 鍵が恒久的に使えないとき。古い暗号文は読めないので保存を空にし、鍵を作り直して1回だけ書く。 */
     private fun recreateAndSet(key: String, value: String): Boolean = try {
-        backing.clear()
+        // 読めない古い項目を残したまま進まない
+        if (!backing.clear()) return false
         val fresh = recreateKey()
         backing.write(key, SecureCodec { fresh }.encrypt(value))
     } catch (_: Exception) {
