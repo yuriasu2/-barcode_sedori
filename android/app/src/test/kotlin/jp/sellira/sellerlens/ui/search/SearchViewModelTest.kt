@@ -641,12 +641,12 @@ class SearchViewModelTest {
         installRoutingServer()
         serverUp = true
         quota.apply(QuotaInfo(unitsRemaining = 0))
-        val flow = EntitlementStore::class.java.getDeclaredField("_isPro").apply { isAccessible = true }
-            .get(entitlements) as kotlinx.coroutines.flow.MutableStateFlow<Boolean>
-        flow.value = true
-        vm.onResume()
+        val proVm = SearchViewModel(
+            api, history, quota, cooldown, EntitlementStore(initialServerPro = true), settings, Analytics(sink), review,
+        )
+        proVm.onResume()
         // 要求が出るなら取り直しのジョブが作られる。作られていなければ要求は0件。
-        assertNull(vm.quotaRefreshJob)
+        assertNull(proVm.quotaRefreshJob)
         assertNull(server.takeRequest(300, TimeUnit.MILLISECONDS))
         assertEquals(0, quotaRequests.get())
     }

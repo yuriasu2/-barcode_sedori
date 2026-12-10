@@ -1,0 +1,38 @@
+package jp.sellira.sellerlens.fakes
+
+import jp.sellira.sellerlens.billing.BillingPending
+import jp.sellira.sellerlens.billing.ProVerifier
+
+/** テスト用。synchronize の結果を順番に返す(尽きたら最後の値を繰り返す)。値は true / false / BillingPending。 */
+class FakeProVerifier(vararg results: Any) : ProVerifier {
+    private val queue = results.toMutableList()
+    private var last: Any = true
+    var accountTokenResult: Any = "account-1"
+
+    var accountTokenCalls = 0
+    val synchronizedTokens = mutableListOf<String>()
+    var markNotProCalls = 0
+
+    fun setResults(vararg results: Any) {
+        queue.clear()
+        queue.addAll(results)
+    }
+
+    override suspend fun appAccountToken(): String {
+        accountTokenCalls++
+        val r = accountTokenResult
+        if (r is BillingPending) throw r
+        return r as String
+    }
+
+    override suspend fun synchronize(purchaseToken: String): Boolean {
+        synchronizedTokens += purchaseToken
+        val r = if (queue.isNotEmpty()) queue.removeAt(0).also { last = it } else last
+        if (r is BillingPending) throw r
+        return r as Boolean
+    }
+
+    override suspend fun markNotPro() {
+        markNotProCalls++
+    }
+}
