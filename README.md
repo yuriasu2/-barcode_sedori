@@ -2,7 +2,7 @@
 
 Amazonせどり向けの仕入れリサーチiPhoneアプリです。店頭で商品のバーコード(ISBN/JAN)をかざすと、Amazonでの価格一覧・価格とランキングの推移グラフ・見込み利益をその場で確認でき、そのまま仕入れリストへ追加して Amazon へ出品するところまで行えます。
 
-Android 版は段階1まで実装済みです(検索・バーコードと OCR のスキャン・価格推移グラフ・履歴・設定・お知らせ)。課金・広告・仕入れリスト・出品は未実装で、アプリは未公開です。
+Android 版は段階3まで実装済みです(検索・バーコードと OCR のスキャン・価格推移グラフ・履歴・設定・お知らせ・Pro 課金・広告・行動計測・レビュー依頼)。Amazon 連携・仕入れリスト・利益アラート・出品は未実装(段階4)で、アプリは未公開です。実機・本番での購入・広告・計測の確認も済んでいません。
 
 このリポジトリには、iOSアプリ本体、Android アプリ(未公開)、バックエンドAPI(Cloudflare Workers)、App Store Connect 用の補助ツール、デザイン素材、設計・運用ドキュメントが入っています。
 
@@ -19,7 +19,7 @@ Android 版は段階1まで実装済みです(検索・バーコードと OCR �
 | 対象OS | iOS 16.0 以上、iPhone 専用(`TARGETED_DEVICE_FAMILY: 1`)、縦向きのみ |
 | 運営 | sellira(LP: https://sellira.jp/sellerlens/ ) |
 | API | https://api.sellira.jp(Cloudflare Workers、Worker 名 `barcode-sedori-api`) |
-| 主な外部サービス | Keepa API、Amazon SP-API(Login with Amazon で認可)、App Store Server API、Google AdMob、PostHog |
+| 主な外部サービス | Keepa API、Amazon SP-API(Login with Amazon で認可)、App Store Server API、Google Play Billing(Android)、Google AdMob、PostHog |
 | プライバシーポリシー | https://sellira.jp/privacy/(LP と一緒に別リポジトリ `sellira-site` で管理) |
 
 ## 主な機能
@@ -78,6 +78,16 @@ Android 版は段階1まで実装済みです(検索・バーコードと OCR �
 - レビュー依頼(`Store/ReviewPromptController.swift`、詳細は `REVIEW-PROMPT.md`): 累計検索10回かつ起動2日以上、直近5分に失敗・枠切れ・ペイウォール表示・ATT表示が無い、前回依頼から120日以上、直近365日で2回未満、同一バージョンで未依頼、のすべてを満たしたときだけ。起動時トリガーでは無料枠切れの間は依頼しない。
 - 行動計測は PostHog(`Store/Analytics.swift`)。型で許可した列挙値しか送れず、ASIN・価格・出品者 ID などの Amazon 由来データは構造的に送れない。セッションリプレイ無効、匿名 ID のみ。
 
+### Android 版の機能(段階3まで。`android/`)
+
+iOS 版の仕様に合わせて作っています。違う点は `docs/superpowers/specs/2026-12-09-android-version-design.md` の 8.3 と 8.4 にあります(計画から変えた点は 8.4 が正)。
+
+- **Pro 課金(Google Play Billing)**: 月額の定期購入 `jp.sellira.sellerlens.pro.monthly`。価格と無料体験の期間はコードに書かず、Play の商品情報から読みます(読めないときは価格を出さず購入ボタンを無効にし、「再読み込み」を出す)。Pro かどうかは**サーバーが返した `pro` だけ**で決め、端末の購入情報だけでは Pro 表示にしません(購入直後もサーバーの確認が取れるまで Pro にしない)。購入の承認(acknowledge)はサーバーだけが行い、アプリは呼びません。設定のプラン区画に「購入を復元」と、Pro のときだけ「定期購入を管理」(Play の定期購入の画面を開く)があります。
+- **ペイウォール**: 画面全体。価格・無料体験・購入・復元・プライバシーポリシー(Android 用の利用規約ページがまだ無いので規約リンクは出さない)。無料枠切れの表示やスキャン・検索の入口の判定から開きます。
+- **広告(AdMob)**: 検索・履歴・仕入れ・設定の各タブのアダプティブバナーと、無料枠を使い切ったときの「動画を見てスキャンを続ける」(リワード)。配信設定は `GET /api/ads?platform=android`(KV の `config-android`)で、サーバーが `admob` と指定した枠だけ AdMob、`custom` の枠は自社広告の画像バナーです。リワードの付与は AdMob の SSV(`GET /api/admob/ssv`)をサーバーが検証して行い、アプリは付与がサーバーに届くまで残量を取り直して待ちます。Pro は広告なし。キーボード表示中は検索タブの広告を出しません。広告 SDK は次世代版(`ads-mobile-sdk` 1.7.0)です。
+- **行動計測(PostHog)**: 送るのは閉じた型 `AnalyticsEvent` の値だけ(`app_launched`、`search_succeeded`、`paywall_shown`、`pro_purchased`、`quota_exhausted`、`rewarded_ad_watched` など)。検索コード・ASIN・価格・出品者 ID・purchaseToken・エラー文言は型の上で入れられません。デバッグ版は送信せず logcat にイベント名だけ出します。iOS との見分けは PostHog が自動で付ける `$lib` / `$os_name` で行います(独自の `platform` は付けない)。PostHog の SDK が自動で付ける端末系のプロパティと、起動時の設定取得(キーだけを含む GET)は止められません(段階5の Data safety 申告で扱う)。
+- **レビュー依頼**: Play のアプリ内レビュー(`review-ktx`)。条件は iOS と同じ値(累計検索10回・起動2日以上・直近5分に失敗や枠切れなどが無い・前回から120日以上・直近365日で2回未満・同一バージョンで未依頼)で、ATT が無いので「ATT 表示から5分」の条件だけ無い。設定の「レビューを書く」は Play ストアのページを開きます。
+
 ## 料金体系
 
 | | 無料 | Pro |
@@ -127,7 +137,27 @@ Android 版は段階1まで実装済みです(検索・バーコードと OCR �
      `--> Google (gstatic) .......... AdMob SSV 検証用の公開鍵取得
 ```
 
-構成図の draw.io ソースは `docs/infra.drawio` にあります。ただし現時点で収録しているのは「SP-API 認可」と「Pro 購入検証」の2図のみで、システム全体の図ではありません。
+構成図の draw.io ソースは `docs/infra.drawio` にあります。ただし現時点で収録しているのは「SP-API 認可」と「Pro 購入検証」の2図のみで、システム全体の図ではありません(Android 版の Google Play Billing・AdMob・PostHog への線は「Pro 購入検証」の図に追記しています)。
+
+### Android アプリの構成(課金・広告・計測)
+
+```
+ MainActivity ── onStart ──> PurchaseCoordinator.onForeground()
+ PurchaseCoordinator   購入・復元・起動時/前面復帰時の再確認・Play からの購入通知を直列に処理(billing/)
+   |-- PlayBillingGateway ... GooglePlayBillingGateway(本物)/ DebugFakeBillingGateway(デバッグ専用の偽物)
+   `-- ProVerifier = BillingClient ... セッション・資格をサーバーとやり取りし SecureStore に保存
+         `-- BillingApi ... 課金の通信3本(/api/billing/session, google/verify, refresh)だけを持つ小さなクライアント
+ BillingAuthorizer(api/) ... ApiClient が検索などの API に付ける資格ヘッダーを BillingClient から受け取る
+ EntitlementStore(store/) ... 画面が見る isPro。サーバーが最後に返した pro を起動時に復元(デバッグの Pro 強制もここ)
+ 広告: ads/AdsRuntime.kt(SDK の初期化)/ ui/ads/AdMobBanner.kt(バナー)/ ads/GoogleRewardedAds.kt(リワード)
+       ← 広告 SDK(com.google.android.libraries.ads.mobile.sdk)を import してよいのはこの3ファイルだけ
+       AdsConfigStore(配信設定の取得・保存)、CustomAdBanner(自社広告)は SDK に触れない
+ 計測: analytics/Analytics.kt ... com.posthog を import してよい唯一のファイル。AnalyticsEvent の値だけを送る
+```
+
+- Pro の資格(セッション・アクセス用トークン・更新用トークン・`pro`)は `SecureStore`(Android Keystore で暗号化、バックアップ対象外)に、サーバー URL ごとのキーで保存します。購入の承認はサーバーだけが行います(`docs/BILLING-OPERATIONS.md` の「Android アプリ側の動き」)。
+- 計画から変えた点は設計書 8.4 を参照してください(更新用トークンの保存条件、リワードの付与の基準、広告の初期化の再試行など)。
+
 
 ### バックエンドの要点
 
@@ -159,11 +189,11 @@ Android 版は段階1まで実装済みです(検索・バーコードと OCR �
 │   │   ├── BarcodeSedori.storekit ローカル StoreKit 構成(通常の実行では None を使用)
 │   │   └── BarcodeSedori.xcodeproj  xcodegen で生成(git 管理外)
 │   └── tests/                     swiftc 単体で実行する Swift テスト
-├── android/                       Android アプリ(Kotlin + Jetpack Compose。段階1まで実装済み・未公開)
-│   ├── app/src/main/              アプリ本体(`api/` 通信、`store/` 設定と端末識別子、`ui/` 画面とテーマ)
+├── android/                       Android アプリ(Kotlin + Jetpack Compose。段階3まで実装済み・未公開)
+│   ├── app/src/main/              アプリ本体(`api/` 通信、`billing/` 課金、`ads/` 広告、`analytics/` 計測、`store/` 設定・資格・端末識別子、`ui/` 画面とテーマ)
 │   ├── app/src/test/              JVM 単体テスト(JUnit 4、MockWebServer)
 │   ├── app/src/androidTest/       端末・エミュレータで動かすテスト(Keystore)
-│   └── scripts/env.sh             ビルド用の環境変数(`source scripts/env.sh`)
+│   └── scripts/                   `env.sh`(ビルド用の環境変数)、`fake_server.py`(開発用の偽サーバー)
 ├── server/                        Cloudflare Workers の API
 │   ├── src/                       routes.js、keepa/、spapi/、billing/、各 Durable Object、oauth.js ほか
 │   ├── test/                      node:test のテスト(`worker/` は workerd での Apple 署名検証の互換性試験)
@@ -175,7 +205,7 @@ Android 版は段階1まで実装済みです(検索・バーコードと OCR �
 ├── design/                        ロゴ、アプリアイコン、App Store スクリーンショット、課金画面案、Amazon 掲載用ロゴ
 ├── docs/
 │   ├── BILLING-OPERATIONS.md      購入検証の運用手順
-│   ├── infra.drawio               構成図(SP-API 認可、Pro 購入検証の2図)
+│   ├── infra.drawio               構成図(SP-API 認可、Pro 購入検証の2図。Android の課金・広告・計測の線を含む)
 │   └── superpowers/               機能ごとの設計書(specs/)と実装計画(plans/)
 ├── appstore-review-reply/         App Store 審査への返信文・審査メモ(提出用テキスト)
 ├── *.md                           企画書・引き継ぎ書・申請文言案など(主要ドキュメント一覧を参照)
@@ -225,8 +255,19 @@ adb shell am start -n jp.sellira.sellerlens/.MainActivity --ei debugTab 3   # �
 
 - アプリ ID は `jp.sellira.sellerlens`(iOS と同じ)、minSdk 26、縦向きのみ。依存のバージョンは `android/gradle/libs.versions.toml` の1か所で管理します。
 - 接続先は Release では `https://api.sellira.jp` に固定です。デバッグ版だけ、設定タブの「サーバー設定」で別 URL へ切り替えて「接続テスト」(`GET /health`)を試せます。
-- 開発用の偽サーバー: `python3 android/scripts/fake_server.py`(127.0.0.1:8787。エミュレータからは `http://10.0.2.2:8787`。依存なし)。デバッグ版は起動インテントで `--es debugServerUrl http://10.0.2.2:8787`(接続先)、`--es debugSearchCode <コード>`(検索タブでそのコードを検索。接続先が開発機のときだけ有効)、`--ei debugTab 0〜3`(タブ)を受け取る。本番へ検索を送らずに画面を確かめるためのもの。偽サーバーの `/debug/graph`・`/debug/rank`・`/debug/notice` で応答を切り替えられる。
-- `./gradlew assembleDebug -PminifyDebug` でデバッグ版も R8 で縮小する(リリースと同じ規則)。リリース相当の動作を、偽サーバー相手に確かめるときだけ使う。付けなければ縮小しない通常のデバッグ版。
+- 開発用の偽サーバー: `python3 android/scripts/fake_server.py`(127.0.0.1:8787。エミュレータからは `http://10.0.2.2:8787`。依存なし)。本番の検索は Keepa のトークンと無料枠を使うので、画面の確認には必ずこちらを使います。受け取った要求は標準出力に1行ずつ出ます(計測はイベント名とプロパティのキーだけ。値は出さない)。
+- デバッグ版の起動 extra(`adb shell am start -n jp.sellira.sellerlens/.MainActivity …`。デバッグ版のみ有効):
+  - `--es debugServerUrl http://10.0.2.2:8787` 接続先。**すべての起動に付ける**(`pm clear` やアンインストールの後は接続先が本番に戻る)。
+  - `--es debugSearchCode <コード>` 検索タブでそのコードを検索(接続先が開発機のときだけ有効)。`--ei debugTab 0〜3` タブ。
+  - `--es debugFakeBilling trial|notrial|unavailable|pending|cancel|off` 偽の Google Play Billing(`DebugFakeBillingGateway`)。接続先が開発機のときだけ値を返し、「購入あり」はプロセスのメモリにだけ持つ(アプリを起動し直すと購入なしに戻る)。選んだ値は保存され、**反映は次の起動から**(1回目の起動で保存し、もう一度起動する)。
+  - `--ez debugForcePro true|false` 画面だけ Pro にする(サーバーは無料利用者として扱う。設定の「【開発用】Proとして扱う」と同じ)。確認後は `--ez debugForcePro false` で戻す。
+- 偽サーバーの `/debug/…`(GET。詳細は `fake_server.py` の冒頭コメント): `/debug/graph?fail=1&rich=1`(グラフの失敗・長い履歴)、`/debug/rank?value=N`(順位の差し替え)、`/debug/notice?level=&id=&url=&long=1&none=1`(告知)、`/debug/billing?mode=ok|expired|429|503|401|notfound&fail_next=N`(課金の応答)、`/debug/ads?mode=custom|empty|unknown|badimage|admob&rewarded=test|none`(広告の設定。`admob` は Google 公式のテスト用バナー、`rewarded=test` で公式のテスト用リワード)、`/debug/quota?units=N`(無料枠の残量)、`/debug/grant?after=N`(リワードの付与。`after` は次の N 回目の `/api/quota` で +5)。ほかに `POST /api/billing/*`、`POST /api/ads/event`、`POST /api/admin/quota-reset`(`X-Admin-Token` が偽の値のとき)、計測の受け口(`POST /i/v1/analytics/events`)に応答します。
+- AdMob は Google 公式のテスト用 ID(アプリ ID・バナー・リワード)だけで確認します。本番の広告ユニット ID はコードにも偽サーバーにも書きません。テスト広告でも、確認に必要な回数を超えてタップしないでください。
+- `android/local.properties`(git 管理外)に書く項目は次の3つです。どれも無くてもビルドは通ります。値はコミットしないでください。
+  - `posthog.apiKey`: PostHog のプロジェクトキー。**リリースビルドだけ**に入ります。無いリリースは計測の初期化も送信もしません。デバッグ版は常に送信せず、ログにイベント名だけ出します(`-PposthogDebugHost=http://10.0.2.2:8787` を付けたときだけ、そのホスト=偽サーバーへ送る)。
+  - `admob.appId`: AdMob のアプリ ID。無いデバッグ版は Google 公式のテスト用アプリ ID で動きます。**無いリリース版は AdMob の枠もリワードの案内も出さず**(自社広告は出る)、ビルド時に警告を1行出します(テスト用 ID を本番に黙って出荷しないため)。
+  - `debug.adminToken`: デバッグ版の「無料枠クォータをリセット」(`POST /api/admin/quota-reset`)用の管理トークン。無いと、そのボタンは薄く表示されて押せません。リリース版には入りません。
+- Gradle のプロパティ: `-PminifyDebug` を付けるとデバッグ版も R8 で縮小する(リリースと同じ規則・資源の縮小)。リリース相当の動作(JSON 変換・画像・カメラ・課金・広告・計測)を偽サーバー相手に確かめるときだけ使い、付けなければ縮小しない通常のデバッグ版。`-PposthogDebugHost=<URL>` はデバッグ版の計測の送り先を差し替える(偽サーバーで送信内容を見るとき)。例: `./gradlew installDebug -PminifyDebug -PposthogDebugHost=http://10.0.2.2:8787`。
 - `android/local.properties`、`*.jks`、`*.keystore` は git 管理外です。署名鍵や SDK のパスをコミットしないでください。
 
 ### サーバー
@@ -292,6 +333,8 @@ cd android && source scripts/env.sh
 ./gradlew lintDebug                  # 静的検査
 ./gradlew connectedDebugAndroidTest  # Keystore の暗号化テスト。エミュレータ(または実機)が起動している必要がある
 ```
+
+単体テストは 495 件(2026-12-10 時点でそのコミットではすべて成功)。コミット前は `./gradlew testDebugUnitTest assembleDebug assembleRelease lint -q` で、リリースビルドも通します(lint の指摘は、アプリアイコン未設定の `MissingApplicationIcon` 1件だけが既知。アイコンは段階5)。
 
 `connectedDebugAndroidTest` は、エミュレータに入っているアプリの保存済みの秘密値(Amazon 連携のトークンなど)を消します(テストが本物の Keystore の鍵を作り直すため)。
 
@@ -458,6 +501,7 @@ LP(sellira.jp、プライバシーポリシー、お知らせページ、お問�
 
 新しいものを上に追記します(日付、1〜2行)。
 
+- 2026-12-10 Android 版の段階3(課金・広告・計測)が完了: 縮小(R8)したデバッグ版を偽サーバー相手に通しで確認し(偽の購入で Pro になる・広告・リワードの付与・計測のイベント)、リリースビルド・権限・ネイティブライブラリ(段階1と同一)も点検。README・構成図(Android の Google Play Billing / AdMob / PostHog の線)・`docs/BILLING-OPERATIONS.md`(Android アプリ側の動き)を実装に合わせた。実機・本番での購入と広告の確認は未実施。
 - 2026-12-10 Android 版のデバッグビルドに開発者向けの区画を追加: 「【開発用】Proとして扱う」スイッチ(画面だけ Pro。再起動なしで切り替わる)と「無料枠クォータをリセット」(`local.properties` の `debug.adminToken` が必要。リリースビルドには項目も値も入らない)。偽サーバーに `/api/admin/quota-reset` を追加。
 - 2026-12-10 Android 版にリワード広告を追加: 無料のスキャン枠を使い切ると「動画を見てスキャンを続ける」を表示し、最後まで見ると(サーバーが Google の通知を受けて付与した)枠が増えるのを最大12秒待って反映(間に合わなければ案内を出す)。広告は先読みし、準備できなければ15秒で諦めて案内。Pro では出さず SDK も動かさない。リリース版は広告の設定にリワードの枠が無い・アプリ ID が未設定なら出さない。偽サーバーに `/debug/quota`・`/debug/grant` とリワード枠を追加。
 - 2026-12-10 Android 版に AdMob のアダプティブバナーを追加: 次世代広告 SDK(ads-mobile-sdk 1.7.0)で、サーバーが `admob` と指定した枠に枠幅に合わせたバナーを表示(高さは読み込み前から確保。Pro では SDK を初期化も読み込みもしない。アプリ ID は `local.properties` の `admob.appId`。デバッグ版は空なら Google のテスト用 ID、未設定のリリースビルドは AdMob を出さずビルド時に警告)。あわせて、外部ブラウザで開く URL の判定でスキームの大文字小文字を区別しないよう修正。
