@@ -26,6 +26,7 @@ import jp.sellira.sellerlens.AppContainer
 import jp.sellira.sellerlens.R
 import jp.sellira.sellerlens.ui.products.ProductsTab
 import jp.sellira.sellerlens.ui.purchase.PurchaseTab
+import jp.sellira.sellerlens.ui.search.BlackCameraPlaceholder
 import jp.sellira.sellerlens.ui.search.SearchTab
 import jp.sellira.sellerlens.ui.settings.SettingsTab
 
@@ -67,7 +68,12 @@ fun RootScreen(container: AppContainer) {
     ) { innerPadding ->
         val contentModifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding)
         when (selected) {
-            0 -> SearchTab(contentModifier)
+            0 -> SearchTab(
+                container = container,
+                modifier = contentModifier,
+                scanner = { BlackCameraPlaceholder(it) }, // カメラは Task 9 で入れる
+                graph = {}, // グラフと期間切替は Task 10 で入れる
+            )
             1 -> ProductsTab(contentModifier)
             2 -> PurchaseTab(contentModifier)
             else -> SettingsTab(container, contentModifier)

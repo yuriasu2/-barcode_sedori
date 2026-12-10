@@ -15,9 +15,18 @@ class AppNavigation {
     private val _opensAmazonLink = MutableStateFlow(false)
     val opensAmazonLink: StateFlow<Boolean> = _opensAmazonLink.asStateFlow()
 
+    private val _pendingDebugSearchCode = MutableStateFlow<String?>(null)
+
+    /** デバッグ起動引数 debugSearchCode の受け渡し(iOS の pendingDebugSearchCode に当たる)。検索タブが受け取って null に戻す。 */
+    val pendingDebugSearchCode: StateFlow<String?> = _pendingDebugSearchCode.asStateFlow()
+
     /** 0〜3 以外は無視する。 */
     fun selectTab(index: Int) {
         if (index in TAB_RANGE) _selectedTab.value = index
+    }
+
+    fun setPendingDebugSearchCode(code: String?) {
+        _pendingDebugSearchCode.value = code
     }
 
     fun setOpensAmazonLink(value: Boolean) {

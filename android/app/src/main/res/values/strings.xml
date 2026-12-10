@@ -14,4 +14,22 @@
     <string name="settings_server_footnote">通常は変更不要です(既定: %1$s)。開発時にローカルサーバーへ向ける場合のみ変更してください。</string>
     <string name="settings_section_app_info">アプリ情報</string>
     <string name="settings_version">バージョン</string>
+
+    <string name="search_placeholder">ISBN、JANコードで検索</string>
+    <string name="search_cancel">キャンセル</string>
+    <string name="search_icon_description">検索</string>
+    <string name="search_invalid_code">入力が間違っています。10桁or13桁で入力してください。</string>
+    <string name="search_ocr_limit">OCR機能を無制限に使うにはProにアップグレードしてください。</string>
+    <string name="common_ok">OK</string>
+    <string name="common_close">閉じる</string>
+    <string name="scan_mode_barcode">バーコード</string>
+    <string name="scan_mode_ocr">OCR</string>
+    <string name="scan_mode_locked">利用上限に達しています</string>
+    <string name="search_searching">検索中…</string>
+    <string name="search_retry">再試行</string>
+    <string name="result_title_unknown">(タイトル不明)</string>
+    <string name="result_not_found">見つかりません</string>
+    <string name="result_image_description">商品画像</string>
+    <string name="quota_exhausted_title">本日の無料スキャンを使い切りました</string>
+    <string name="cooldown_remaining">あと%1$d秒</string>
 </resources>

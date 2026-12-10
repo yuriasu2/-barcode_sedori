@@ -2,6 +2,7 @@ package jp.sellira.sellerlens.store
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -34,5 +35,14 @@ class AppNavigationTest {
         assertFalse(nav.opensAmazonLink.value)
         nav.setOpensAmazonLink(true)
         assertTrue(nav.opensAmazonLink.value)
+    }
+
+    @Test
+    fun pendingDebugSearchCodeStartsNullAndCanBeSetAndCleared() {
+        assertNull(nav.pendingDebugSearchCode.value)
+        nav.setPendingDebugSearchCode("4901234567894")
+        assertEquals("4901234567894", nav.pendingDebugSearchCode.value)
+        nav.setPendingDebugSearchCode(null)
+        assertNull(nav.pendingDebugSearchCode.value)
     }
 }
