@@ -1,5 +1,6 @@
 package jp.sellira.sellerlens.ui.settings
 
+import jp.sellira.sellerlens.testutil.resetMainForTest
 import jp.sellira.sellerlens.api.ApiClient
 import jp.sellira.sellerlens.api.ApiError
 import jp.sellira.sellerlens.fakes.InMemoryKeyValueStore
@@ -14,7 +15,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import mockwebserver3.MockResponse
@@ -79,7 +79,7 @@ class SettingsViewModelTest {
         } catch (_: Exception) {
             // 停止済み
         }
-        Dispatchers.resetMain()
+        resetMainForTest()
     }
 
     private val quotaStore = ScanQuotaStore(InMemoryKeyValueStore())

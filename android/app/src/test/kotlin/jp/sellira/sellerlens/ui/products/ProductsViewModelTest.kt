@@ -1,5 +1,6 @@
 package jp.sellira.sellerlens.ui.products
 
+import jp.sellira.sellerlens.testutil.resetMainForTest
 import jp.sellira.sellerlens.models.CodeType
 import jp.sellira.sellerlens.models.ScanHistoryItem
 import jp.sellira.sellerlens.store.HistoryChunkStorage
@@ -12,7 +13,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -64,7 +64,7 @@ class ProductsViewModelTest {
 
     @After
     fun tearDown() {
-        Dispatchers.resetMain()
+        resetMainForTest()
     }
 
     private val state get() = vm.uiState.value

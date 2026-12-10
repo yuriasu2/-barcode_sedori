@@ -1,5 +1,6 @@
 package jp.sellira.sellerlens.ui.search
 
+import jp.sellira.sellerlens.testutil.resetMainForTest
 import jp.sellira.sellerlens.ads.RewardedResult
 import jp.sellira.sellerlens.analytics.Analytics
 import jp.sellira.sellerlens.billing.PurchaseHost
@@ -32,7 +33,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import mockwebserver3.Dispatcher
@@ -120,7 +120,7 @@ class SearchViewModelTest {
         } catch (_: Exception) {
             // 停止済み
         }
-        Dispatchers.resetMain()
+        resetMainForTest()
     }
 
     private fun newVm(
@@ -1191,6 +1191,8 @@ class SearchViewModelTest {
         awaitValue(vm.showsGraph, true)
         // 本番の順: グラフの取得で残量が 0 になる → 直後に onGraphLoaded。
         quota.apply(QuotaInfo(unitsRemaining = 0))
+        // 派生の値が 0 を反映するのを待ってから(古い true を読まないため)、取得完了を通知する。
+        awaitValue(vm.showsGraph, false)
         vm.onGraphLoaded("B000000001")
         awaitValue(vm.showsGraph, true)
         awaitValue(vm.showsGraphQuotaGuidance, false)

@@ -1,5 +1,8 @@
 package jp.sellira.sellerlens.testutil
 
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.resetMain
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.RecordedRequest
@@ -59,4 +62,37 @@ class GatedDispatcher : Dispatcher() {
         }
         return item.response
     }
+}
+
+/**
+ * `Dispatchers.Default` / `Dispatchers.IO` の作業スレッドが全て空くまで待つ(上限つき・固定の sleep ではない)。
+ * 理由: ApiClient は応答の解析を `withContext(Dispatchers.Default)` で行い、終わると呼び出し側(viewModelScope = Main)へ
+ * Default のスレッドから戻る。OkHttp のスレッドを待っても、この戻りは待てないので、テストの後片付けの
+ * `resetMain()` や次のテストの `setMain()` と重なると "Dispatchers.Main is used concurrently with setting it" になりうる(推測。再現はしていない)。
+ * 作業スレッドの数だけ「全員が揃うまで居座る」タスクを投げ、全部が走り始めた = ほかの作業が走っていない、とする。
+ */
+fun drainBackgroundDispatchers() {
+    repeat(2) {
+        drain(Dispatchers.Default, Runtime.getRuntime().availableProcessors().coerceAtLeast(2))
+        drain(Dispatchers.IO, 64)
+    }
+}
+
+private fun drain(dispatcher: CoroutineDispatcher, workers: Int) {
+    val allRunning = CountDownLatch(workers)
+    val done = CountDownLatch(workers)
+    repeat(workers) {
+        dispatcher.dispatch(kotlin.coroutines.EmptyCoroutineContext) {
+            allRunning.countDown()
+            allRunning.await(5, TimeUnit.SECONDS)
+            done.countDown()
+        }
+    }
+    check(done.await(10, TimeUnit.SECONDS)) { "バックグラウンドの作業が終わらない" }
+}
+
+/** `setMain` を使うテストの後片付けの最後に呼ぶ共通の入口。背景スレッドを空にしてから `resetMain()` する。 */
+fun resetMainForTest() {
+    drainBackgroundDispatchers()
+    Dispatchers.resetMain()
 }

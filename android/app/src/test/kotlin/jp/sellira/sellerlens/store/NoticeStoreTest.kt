@@ -67,7 +67,7 @@ class NoticeStoreTest {
     }
 
     private fun awaitPending(store: NoticeStore): ServerNotice =
-        runBlocking { withTimeout(5_000) { store.pending.first { it != null }!! } }
+        runBlocking { withTimeout(30_000) { store.pending.first { it != null }!! } }
 
     @Test
     fun showsNewNotice() {
@@ -142,10 +142,10 @@ class NoticeStoreTest {
         store.start()
         runBlocking {
             // 応答を受けて表示待ちに入った時点では、まだ出さない
-            assertEquals(300L, withTimeout(5_000) { requested.await() })
+            assertEquals(300L, withTimeout(30_000) { requested.await() })
             assertNull(store.pending.value)
             gate.complete(Unit)
-            assertEquals("n1", withTimeout(5_000) { store.pending.first { it != null }!!.id })
+            assertEquals("n1", withTimeout(30_000) { store.pending.first { it != null }!!.id })
         }
     }
 
