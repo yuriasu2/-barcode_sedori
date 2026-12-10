@@ -7,7 +7,10 @@
     <!-- 縦向き固定は設計上の決定(iOS と同じ)。ただし短辺 600dp 以上の画面では
          Android 16 が targetSdk 36 のアプリでも固定を無視するので、段階1で対応する。 -->
     <issue id="LockedOrientationActivity" severity="ignore" />
-    <issue id="DiscouragedApi" severity="ignore" />
+    <!-- マニフェストの screenOrientation(縦向き固定)だけを対象にする。ほかの場所で出たら直す。 -->
+    <issue id="DiscouragedApi">
+        <ignore path="src/main/AndroidManifest.xml" />
+    </issue>
 
     <!-- KTX の拡張は androidx.core:core-ktx にあるが、これは直接の依存ではない(推移的に入るだけ)。
          構文の簡略化のためだけに依存は足さない。 -->

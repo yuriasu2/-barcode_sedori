@@ -12,6 +12,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -58,21 +60,63 @@ fun LatestResultCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            val keyword = if (unresolved) null else LinkUrlBuilder.searchKeyword(result.title, result.modelNumber, searchByModelNumber)
+            val buttonCount = if (unresolved) 0 else linkKinds.count { LinkUrlBuilder.isVisible(it, result.asin, keyword, false) }
+            CaptionAndLinks(buttonCount = buttonCount) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     CaptionLine(Icons.Filled.QrCodeScanner, scannedCode)
                     CaptionLine(Icons.AutoMirrored.Filled.ShowChart, Formatters.plainRank(result.salesRank))
                 }
-                if (!unresolved) {
-                    val keyword = LinkUrlBuilder.searchKeyword(result.title, result.modelNumber, searchByModelNumber)
+                if (buttonCount > 0) {
                     LinkButtonsRow(
                         kinds = linkKinds,
                         asin = result.asin,
                         keyword = keyword,
                         onOpenLink = onOpenLink,
-                        modifier = Modifier.weight(1f),
                     )
                 }
+            }
+        }
+    }
+}
+
+/** リンクボタン1つの最小の幅。これを下回るなら、ボタンの列を情報の下の行へ回す。 */
+private val MinButtonWidth = 34.dp
+/** 下の行へ回したときのボタン1つの幅(高さ 34dp に近い形を保つ)。 */
+private val StackedButtonWidth = 40.dp
+private val ButtonSpacing = 6.dp
+private val CaptionLinksGap = 10.dp
+
+/**
+ * 情報(コードと順位)とリンクボタンの列を並べる。横に並べてボタンが [MinButtonWidth] を下回る幅しか
+ * 残らないとき(狭い画面・大きい文字)は、ボタンの列を情報の下の行へ回し、ボタンが縦長に潰れないようにする。
+ * 横に並べるときは、残りの幅を等分する(従来どおり)。
+ */
+@Composable
+private fun CaptionAndLinks(buttonCount: Int, content: @Composable () -> Unit) {
+    Layout(content = content) { measurables, constraints ->
+        val caption = measurables[0].measure(Constraints(maxWidth = constraints.maxWidth))
+        if (measurables.size < 2 || buttonCount == 0) {
+            return@Layout layout(caption.width, caption.height) { caption.placeRelative(0, 0) }
+        }
+        val spacing = ButtonSpacing.roundToPx()
+        val gap = CaptionLinksGap.roundToPx()
+        val available = constraints.maxWidth - caption.width - gap
+        val needed = buttonCount * MinButtonWidth.roundToPx() + (buttonCount - 1) * spacing
+        if (available >= needed) {
+            val links = measurables[1].measure(Constraints.fixedWidth(available))
+            val height = maxOf(caption.height, links.height)
+            layout(constraints.maxWidth, height) {
+                caption.placeRelative(0, (height - caption.height) / 2)
+                links.placeRelative(caption.width + gap, (height - links.height) / 2)
+            }
+        } else {
+            val width = minOf(constraints.maxWidth, buttonCount * StackedButtonWidth.roundToPx() + (buttonCount - 1) * spacing)
+            val links = measurables[1].measure(Constraints.fixedWidth(width))
+            val rowGap = 6.dp.roundToPx()
+            layout(constraints.maxWidth, caption.height + rowGap + links.height) {
+                caption.placeRelative(0, 0)
+                links.placeRelative(0, caption.height + rowGap)
             }
         }
     }

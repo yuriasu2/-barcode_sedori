@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -26,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,7 +48,11 @@ import jp.sellira.sellerlens.ui.links.LinkButtonStyle
 @Composable
 fun LinkButtonSettingsScreen(settings: SettingsStore, onBack: () -> Unit, modifier: Modifier = Modifier) {
     // 編集中の選択は画面の中だけに持ち、ちょうど4つになった瞬間だけ保存する。
-    val selection = remember { LinkButtonSelection(settings.linkButtons.value) }
+    // 画面の回転で作り直されても編集中の選択が残るよう、選択の並びは wire 名のカンマ区切りで rememberSaveable に持つ。
+    var savedWires by rememberSaveable { mutableStateOf(settings.linkButtons.value.joinToString(",") { it.wire }) }
+    val selection = remember {
+        LinkButtonSelection(savedWires.split(",").mapNotNull { w -> LinkButtonKind.entries.firstOrNull { it.wire == w } })
+    }
     var selected by remember { mutableStateOf(selection.selected) }
     val byModelNumber by settings.linkSearchByModelNumber.collectAsStateWithLifecycle()
 
@@ -87,6 +94,7 @@ fun LinkButtonSettingsScreen(settings: SettingsStore, onBack: () -> Unit, modifi
                         .clickable(enabled = enabled) {
                             selection.toggle(kind)?.let(settings::setLinkButtons)
                             selected = selection.selected
+                            savedWires = selected.joinToString(",") { it.wire }
                         },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -117,7 +125,11 @@ fun LinkButtonSettingsScreen(settings: SettingsStore, onBack: () -> Unit, modifi
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
-                    .clickable { settings.setLinkSearchByModelNumber(!byModelNumber) },
+                    .toggleable(
+                        value = byModelNumber,
+                        role = Role.Switch,
+                        onValueChange = { settings.setLinkSearchByModelNumber(it) },
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {

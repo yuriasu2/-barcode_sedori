@@ -3,6 +3,8 @@ package jp.sellira.sellerlens.ui.settings
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
@@ -122,9 +124,11 @@ private fun SettingsContent(
         SettingsRow(stringResource(R.string.settings_link_buttons), onClick = onOpenLinkSettings) {
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        SettingsRow(stringResource(R.string.settings_haptics), onClick = { container.settings.setScanSuccessHapticsEnabled(!haptics) }) {
-            Switch(checked = haptics, onCheckedChange = null)
-        }
+        SettingsSwitchRow(
+            title = stringResource(R.string.settings_haptics),
+            checked = haptics,
+            onCheckedChange = { container.settings.setScanSuccessHapticsEnabled(it) },
+        )
         SettingsRow(
             stringResource(R.string.settings_clear_history),
             onClick = { showsClearConfirm = true },
@@ -194,6 +198,22 @@ private fun SettingsRow(
     ) {
         Text(title, style = MaterialTheme.typography.bodyLarge, color = color, modifier = Modifier.weight(1f))
         trailing?.invoke()
+    }
+}
+
+/** 行全体をスイッチとして扱う(TalkBack がスイッチの状態を読む)。 */
+@Composable
+private fun SettingsSwitchRow(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 

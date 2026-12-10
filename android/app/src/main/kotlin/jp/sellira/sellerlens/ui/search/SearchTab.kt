@@ -38,6 +38,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -95,7 +96,7 @@ fun SearchTab(
     val searchByModelNumber by container.settings.linkSearchByModelNumber.collectAsStateWithLifecycle()
     val pendingDebugCode by container.navigation.pendingDebugSearchCode.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    var searchText by remember { mutableStateOf("") }
+    var searchText by rememberSaveable { mutableStateOf("") }
 
     // カメラの許可。最初に表示したとき、許可が無ければプロセスにつき1回だけ OS のダイアログで求める。
     // 画面が前面に戻るたびに状態を読み直す(設定アプリで許可して戻ったら案内が消えてカメラが動く)。

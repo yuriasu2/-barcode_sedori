@@ -2,9 +2,9 @@
 
 Amazonせどり向けの仕入れリサーチiPhoneアプリです。店頭で商品のバーコード(ISBN/JAN)をかざすと、Amazonでの価格一覧・価格とランキングの推移グラフ・見込み利益をその場で確認でき、そのまま仕入れリストへ追加して Amazon へ出品するところまで行えます。
 
-Android 版は開発中で、現時点では土台(4タブの枠・設定の保存・API クライアント・サーバー疎通確認)だけで未公開です。
+Android 版は段階1まで実装済みです(検索・バーコードと OCR のスキャン・価格推移グラフ・履歴・設定・お知らせ)。課金・広告・仕入れリスト・出品は未実装で、アプリは未公開です。
 
-このリポジトリには、iOSアプリ本体、Android アプリ(開発中)、バックエンドAPI(Cloudflare Workers)、App Store Connect 用の補助ツール、デザイン素材、設計・運用ドキュメントが入っています。
+このリポジトリには、iOSアプリ本体、Android アプリ(未公開)、バックエンドAPI(Cloudflare Workers)、App Store Connect 用の補助ツール、デザイン素材、設計・運用ドキュメントが入っています。
 
 > 状態は 2026-10-23 時点です。コードとドキュメントが食い違う場合はコードを正としています。
 
@@ -159,7 +159,7 @@ Android 版は開発中で、現時点では土台(4タブの枠・設定の保�
 │   │   ├── BarcodeSedori.storekit ローカル StoreKit 構成(通常の実行では None を使用)
 │   │   └── BarcodeSedori.xcodeproj  xcodegen で生成(git 管理外)
 │   └── tests/                     swiftc 単体で実行する Swift テスト
-├── android/                       Android アプリ(Kotlin + Jetpack Compose。開発中・未公開)
+├── android/                       Android アプリ(Kotlin + Jetpack Compose。段階1まで実装済み・未公開)
 │   ├── app/src/main/              アプリ本体(`api/` 通信、`store/` 設定と端末識別子、`ui/` 画面とテーマ)
 │   ├── app/src/test/              JVM 単体テスト(JUnit 4、MockWebServer)
 │   ├── app/src/androidTest/       端末・エミュレータで動かすテスト(Keystore)
@@ -206,6 +206,8 @@ xcodebuild -project ios/BarcodeSedori/BarcodeSedori.xcodeproj \
   -scheme BarcodeSedori -destination 'generic/platform=iOS Simulator' build
 ```
 
+- 開発用の偽サーバー: `python3 android/scripts/fake_server.py`(127.0.0.1:8787。エミュレータからは `http://10.0.2.2:8787`。依存なし)。デバッグ版は起動インテントで `--es debugServerUrl http://10.0.2.2:8787`(接続先)、`--es debugSearchCode <コード>`(検索タブでそのコードを検索。接続先が開発機のときだけ有効)、`--ei debugTab 0〜3`(タブ)を受け取る。本番へ検索を送らずに画面を確かめるためのもの。偽サーバーの `/debug/graph`・`/debug/rank`・`/debug/notice` で応答を切り替えられる。
+- `./gradlew assembleDebug -PminifyDebug` でデバッグ版も R8 で縮小する(リリースと同じ規則)。リリース相当の動作を、偽サーバー相手に確かめるときだけ使う。付けなければ縮小しない通常のデバッグ版。
 - 接続先は Release では `https://api.sellira.jp` に固定です。DEBUG ビルドだけ、設定タブの「サーバー設定」で別 URL(ステージング Worker など)へ切り替えられます。DEBUG には Pro 強制トグルや無料枠リセットなどの開発者向け機能もありますが、`#if DEBUG` で囲んであり Release には含まれません。
 - 依存パッケージ(Swift Package Manager): `GoogleMobileAds`(11 系に固定)、`PostHog`(3 系)。
 
@@ -455,6 +457,8 @@ LP(sellira.jp、プライバシーポリシー、お知らせページ、お問�
 ## 実装履歴
 
 新しいものを上に追記します(日付、1〜2行)。
+
+- 2026-12-10 Android 版の段階1(検索の中核)が完了: 仕上げとして、幅 320〜360dp・文字 1.3 倍で結果カードのリンクボタンが縦長に潰れないよう下の行へ回す、検索欄の入力と設定の編集中の選択を画面回転後も残す、スイッチ行を TalkBack がスイッチとして読むようにする、リリース(R8)で ML Kit の初期化が壊れる問題の keep ルール、lint の無視をマニフェストだけに絞る、を実施。エミュレータ(幅広・横向き・縮小版・リリース版を機内モードで起動)で確認した範囲のみで、実機でのスキャン・OCR の読み取りと本番サーバーでの検索は未確認・未実施。
 
 - 2026-12-10 Android 版に告知ポップアップを追加: 起動後に1回だけサーバーの告知を取得し、未読なら2秒後に画面全体へ重ねて表示(通常は青、警告は橙。本文は長くてもカード内でスクロール、URL の行から外部ブラウザを開ける)。暗幕を押しても閉じず、「閉じる」か戻る操作で閉じて既読になる。取得に失敗したら何も出さない。開発用の偽サーバーに /debug/notice を追加。
 - 2026-12-10 Android 版に設定画面を追加: 検索の区画(リンクボタン設定=表示する4つの選択と型番検索の切替、バイブレーション、検索履歴の削除=履歴・保存グラフ・グラフのキャッシュを消去)とサポートの区画(お知らせ、ご意見・お問い合わせ=アプリ版・OS・機種・プラン・連携の有無だけを付けて開く)。デバッグビルドだけ「ダミー履歴を5,000件生成」。戻る操作で下位画面 → 設定の順に閉じる。履歴行の文字の収め方のキャッシュが効かない問題も直した。

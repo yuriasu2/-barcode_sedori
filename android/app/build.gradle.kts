@@ -22,6 +22,15 @@ android {
     }
 
     buildTypes {
+        // -PminifyDebug を付けたときだけ、デバッグ版も R8 で縮小する(リリースと同じ規則・資源の縮小も同じ)。
+        // 偽サーバー相手に、縮小後の JSON 変換・画像読み込み・カメラ・グラフを確かめるための切り替え。付けなければ従来どおり。
+        debug {
+            if (project.hasProperty("minifyDebug")) {
+                isMinifyEnabled = true
+                isShrinkResources = true
+                proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            }
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
