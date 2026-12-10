@@ -28,6 +28,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import jp.sellira.sellerlens.R
 
@@ -49,7 +50,7 @@ fun SearchBar(text: String, onTextChange: (String) -> Unit, onSubmit: (String) -
             value = text,
             onValueChange = onTextChange,
             modifier = Modifier.weight(1f).onFocusChanged { focused = it.isFocused },
-            placeholder = { Text(stringResource(R.string.search_placeholder)) },
+            placeholder = { Text(stringResource(R.string.search_placeholder), maxLines = 1, overflow = TextOverflow.Ellipsis) },
             leadingIcon = { Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.search_icon_description)) },
             singleLine = true,
             shape = RoundedCornerShape(10.dp),

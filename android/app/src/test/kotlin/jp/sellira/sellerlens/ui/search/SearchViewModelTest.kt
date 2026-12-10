@@ -418,6 +418,7 @@ class SearchViewModelTest {
 
     private val quotaRequests = java.util.concurrent.atomic.AtomicInteger()
     @Volatile private var serverUp = false
+    @Volatile private var searchDelayMs = 0L
     @Volatile private var quotaBody = """{"unitsRemaining":5,"baseRemaining":5}"""
 
     /** 検索と残量の取り直しを、経路ごとに応答する。serverUp が false の間は接続を切る。 */
@@ -431,7 +432,8 @@ class SearchViewModelTest {
                 }
                 return when (path) {
                     "/api/quota" -> MockResponse.Builder().code(200).body(quotaBody).build()
-                    else -> MockResponse.Builder().code(200).body(okBody).build()
+                    else -> MockResponse.Builder().code(200).body(okBody)
+                        .apply { if (searchDelayMs > 0) headersDelay(searchDelayMs, TimeUnit.MILLISECONDS) }.build()
                 }
             }
         }
@@ -507,7 +509,9 @@ class SearchViewModelTest {
         quotaBody = """{"unitsRemaining":0,"baseRemaining":0}"""
         quota.apply(QuotaInfo(unitsRemaining = 0))
         vm.onResume()
-        runBlocking { withTimeout(10_000) { while (quotaRequests.get() < 1) kotlinx.coroutines.delay(10) } }
+        // 取り直しの完了を待ってから、枠切れのままであることを確かめる。
+        runBlocking { withTimeout(10_000) { vm.quotaRefreshJob!!.join() } }
+        assertEquals(1, quotaRequests.get())
         assertFalse(quota.state.value.canScanToday)
         assertEquals(0, quota.state.value.unitsRemaining)
     }
@@ -521,11 +525,25 @@ class SearchViewModelTest {
             .get(entitlements) as kotlinx.coroutines.flow.MutableStateFlow<Boolean>
         flow.value = true
         vm.onResume()
-        // 無制限のときに要求が出ていれば、あとの要求と合わせて2件になる。
-        flow.value = false
-        quotaBody = """{"unitsRemaining":0}"""
+        // 要求が出るなら取り直しのジョブが作られる。作られていなければ要求は0件。
+        assertNull(vm.quotaRefreshJob)
+        assertNull(server.takeRequest(300, TimeUnit.MILLISECONDS))
+        assertEquals(0, quotaRequests.get())
+    }
+
+    @Test
+    fun noQuotaRefreshWhileSearchIsInFlight() {
+        installRoutingServer()
+        serverUp = true
+        searchDelayMs = 1_500
+        // 残り1回の状態で検索を始める(ローカルで消費して端末側が尽きる)。
+        quota.apply(QuotaInfo(unitsRemaining = 1))
+        vm.submitManual("4901234567894")
+        assertTrue(vm.uiState.value.isSearching)
+        assertFalse(quota.state.value.canScanToday)
         vm.onResume()
-        runBlocking { withTimeout(10_000) { while (quotaRequests.get() < 1) kotlinx.coroutines.delay(10) } }
-        assertEquals(1, quotaRequests.get())
+        assertNull(vm.quotaRefreshJob)
+        assertEquals(0, quotaRequests.get())
+        awaitIdle()
     }
 }

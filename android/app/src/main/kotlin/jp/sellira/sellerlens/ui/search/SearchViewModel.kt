@@ -212,7 +212,9 @@ class SearchViewModel(
         }
     }
 
-    private var quotaRefreshJob: Job? = null
+    /** 進行中の取り直し。テストが完了を待つために internal。 */
+    internal var quotaRefreshJob: Job? = null
+        private set
 
     /**
      * 端末側の残量だけが尽きた状態(通信に失敗しても消費は戻さない)から抜けるため、サーバーの残量を取り直す。
@@ -220,6 +222,8 @@ class SearchViewModel(
      */
     private fun refreshQuotaIfExhausted() {
         if (!computeExhausted()) return
+        // 検索の通信中に取り直すと、検索の応答より新しい値で残量を上書きしかねない。
+        if (_uiState.value.isSearching) return
         if (quotaRefreshJob?.isActive == true) return
         quotaRefreshJob = viewModelScope.launch {
             try {
