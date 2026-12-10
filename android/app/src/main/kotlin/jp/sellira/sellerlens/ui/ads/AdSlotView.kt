@@ -33,10 +33,13 @@ fun AdSlotView(
                 fixedHeight = fixedHeight,
             )
         }
-        is AdSlot.AdMob -> AdMobBanner(
-            unitId = slot.slot.unitId,
-            runtime = container.adsRuntime,
-            modifier = modifier,
-        )
+        // アプリ ID が無い(未設定のリリース)ときは何も置かない(空の枠を残さない)。
+        is AdSlot.AdMob -> if (container.adsRuntime.isConfigured) {
+            AdMobBanner(
+                unitId = slot.slot.unitId,
+                runtime = container.adsRuntime,
+                modifier = modifier,
+            )
+        }
     }
 }

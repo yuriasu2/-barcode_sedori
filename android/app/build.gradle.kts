@@ -19,9 +19,10 @@ fun localProp(name: String): String {
 fun buildConfigString(value: String): String =
     "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r") + "\""
 
-// AdMob のアプリ ID。local.properties の admob.appId が空なら、Google 公式のテスト用アプリ ID。
-fun admobAppId(): String =
-    localProp("admob.appId").ifEmpty { "ca-app-pub-3940256099942544~3347511713" }
+// AdMob のアプリ ID。local.properties の admob.appId。デバッグ版だけ、空なら Google 公式のテスト用アプリ ID。
+// リリース版は空のまま(未設定のリリースは AdMob の広告を出さない。本番にテスト用 ID を黙って出荷しない)。
+fun admobAppId(): String = localProp("admob.appId")
+val ADMOB_TEST_APP_ID = "ca-app-pub-3940256099942544~3347511713"
 
 android {
     namespace = "jp.sellira.sellerlens"
@@ -44,7 +45,7 @@ android {
         // -PminifyDebug を付けたときだけ、デバッグ版も R8 で縮小する(リリースと同じ規則・資源の縮小も同じ)。
         // 偽サーバー相手に、縮小後の JSON 変換・画像読み込み・カメラ・グラフを確かめるための切り替え。付けなければ従来どおり。
         debug {
-            buildConfigField("String", "ADMOB_APP_ID", buildConfigString(admobAppId()))
+            buildConfigField("String", "ADMOB_APP_ID", buildConfigString(admobAppId().ifEmpty { ADMOB_TEST_APP_ID }))
             // 計測のキーはリリースだけ。デバッグは本番へ送らない。-PposthogDebugHost=… のときだけ、そのホスト(偽サーバー)へ送る。
             buildConfigField("String", "POSTHOG_API_KEY", buildConfigString(""))
             buildConfigField(
@@ -113,4 +114,12 @@ dependencies {
 
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
+}
+
+// リリースのビルドで admob.appId が空なら、警告を1行出す(失敗はさせない。デバッグだけのビルドでは出さない)。
+gradle.taskGraph.whenReady {
+    val releaseRequested = allTasks.any { it.project == project && it.name in setOf("assembleRelease", "bundleRelease") }
+    if (releaseRequested && admobAppId().isEmpty()) {
+        logger.warn("warning: admob.appId が未設定です。このリリースビルドは AdMob の広告を出しません。")
+    }
 }
