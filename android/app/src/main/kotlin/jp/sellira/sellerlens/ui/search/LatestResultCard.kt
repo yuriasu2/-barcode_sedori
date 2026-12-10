@@ -29,6 +29,8 @@ import jp.sellira.sellerlens.ui.common.Formatters
 import jp.sellira.sellerlens.ui.common.ProductImage
 import jp.sellira.sellerlens.ui.links.LinkButtonsRow
 import jp.sellira.sellerlens.ui.links.LinkUrlBuilder
+import jp.sellira.sellerlens.ui.theme.alertFrame
+import androidx.compose.foundation.layout.padding
 
 private val NotFoundOrange = Color(0xFFF97316)
 
@@ -44,9 +46,15 @@ fun LatestResultCard(
     searchByModelNumber: Boolean,
     onOpenLink: (String) -> Unit,
     modifier: Modifier = Modifier,
+    /** 利益アラートが発火したとき、カードを緑の枠で囲む(文言やアイコンは出さない)。 */
+    profitAlertTriggered: Boolean = false,
 ) {
     val unresolved = result.codeType == CodeType.UNRESOLVED
-    Row(modifier = modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+    Row(
+        modifier = modifier.fillMaxWidth().then(if (profitAlertTriggered) Modifier.alertFrame().padding(horizontal = 10.dp, vertical = 8.dp) else Modifier),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
         ProductImage(result.imageUrl)
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (unresolved) {

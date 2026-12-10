@@ -81,6 +81,7 @@ import jp.sellira.sellerlens.ui.common.findActivity
 import jp.sellira.sellerlens.ui.common.launchInAppReview
 import jp.sellira.sellerlens.models.OfferDisplay
 import jp.sellira.sellerlens.ui.common.openInBrowser
+import jp.sellira.sellerlens.ui.common.vibrateProfitAlert
 import jp.sellira.sellerlens.ui.offers.OffersPanels
 import jp.sellira.sellerlens.ui.products.ProductDetailScreen
 import java.lang.ref.WeakReference
@@ -183,6 +184,11 @@ fun SearchTab(
             }
             view.performHapticFeedback(feedback)
         }
+    }
+
+    // 利益アラートの振動(検索1回につき最大1回)。スキャン成功の短い振動とは別。
+    LaunchedEffect(viewModel) {
+        viewModel.alertHapticEvents.collect { vibrateProfitAlert(context) }
     }
 
     // デバッグ起動引数 debugSearchCode(自動確認用)。受け取ったら検索して null に戻す。
@@ -425,6 +431,7 @@ private fun ResultArea(
             linkKinds = linkKinds,
             searchByModelNumber = searchByModelNumber,
             onOpenLink = onOpenLink,
+            profitAlertTriggered = state.profitAlertTriggered,
         )
         busy != null -> KeepaBusyCard(
             message = busy,

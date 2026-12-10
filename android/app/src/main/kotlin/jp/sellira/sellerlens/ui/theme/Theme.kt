@@ -1,11 +1,21 @@
 package jp.sellira.sellerlens.ui.theme
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+
+/** Pro の表示と利益アラートの枠に使う緑(iOS の .green と同じ)。 */
+val AlertGreen = Color(0xFF34C759)
+
+/** 利益アラートが発火した結果カード・履歴の行を囲む枠(角丸 10dp・太さ 3dp。iOS と同じ)。 */
+fun Modifier.alertFrame(): Modifier = border(3.dp, AlertGreen, RoundedCornerShape(10.dp))
 
 private val LightColors = lightColorScheme(
     primary = Color(0xFF4169E1),

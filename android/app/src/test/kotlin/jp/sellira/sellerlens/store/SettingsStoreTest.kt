@@ -3,6 +3,8 @@ package jp.sellira.sellerlens.store
 import jp.sellira.sellerlens.fakes.InMemoryKeyValueStore
 import jp.sellira.sellerlens.fakes.InMemorySecureStore
 import jp.sellira.sellerlens.models.LinkButtonKind
+import jp.sellira.sellerlens.models.ProfitAlertSettings
+import jp.sellira.sellerlens.models.ProfitAlertTarget
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -250,5 +252,25 @@ class SettingsStoreTest {
         val s2 = store()
         assertTrue(s2.linkSearchByModelNumber.value)
         assertFalse(s2.scanSuccessHapticsEnabled.value)
+    }
+
+    @Test fun profitAlertDefaultsWhenNothingSaved() {
+        assertEquals(ProfitAlertSettings(), store().profitAlert.value)
+    }
+
+    @Test fun profitAlertSurvivesRecreate() {
+        store().updateProfitAlert { it.copy(enabled = true, rankThreshold = 5000, targetCondition = ProfitAlertTarget.USED, sellerCountNewThreshold = 3) }
+        val reloaded = store().profitAlert.value
+        assertTrue(reloaded.enabled)
+        assertEquals(5000, reloaded.rankThreshold)
+        assertEquals(ProfitAlertTarget.USED, reloaded.targetCondition)
+        assertEquals(3, reloaded.sellerCountNewThreshold)
+        assertEquals(3, prefs.getInt("settings.profitAlert.sellerCountThreshold"))
+        assertEquals("used", prefs.getString("settings.profitAlert.targetCondition"))
+    }
+
+    @Test fun unreadableTargetConditionIsBoth() {
+        prefs.put("settings.profitAlert.targetCondition", "x")
+        assertEquals(ProfitAlertTarget.BOTH, store().profitAlert.value.targetCondition)
     }
 }

@@ -28,10 +28,8 @@ import jp.sellira.sellerlens.AppContainer
 import jp.sellira.sellerlens.R
 import jp.sellira.sellerlens.analytics.AnalyticsEvent
 import jp.sellira.sellerlens.billing.BillingMessages
+import jp.sellira.sellerlens.ui.theme.AlertGreen
 import kotlinx.coroutines.launch
-
-/** Pro の表示に使う緑(iOS の .green と同じ)。 */
-private val ProGreen = Color(0xFF34C759)
 
 /** 設定のいちばん上の「プラン」区画。現在のプラン・アップグレード・復元・定期購入の管理。 */
 @Composable
@@ -44,11 +42,11 @@ internal fun PlanSection(container: AppContainer) {
     SettingsRow(stringResource(R.string.settings_plan_current)) {
         if (isPro) {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = ProGreen, modifier = Modifier.size(18.dp))
+                Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = AlertGreen, modifier = Modifier.size(18.dp))
                 Text(
                     stringResource(R.string.settings_plan_pro),
                     style = MaterialTheme.typography.bodyLarge,
-                    color = ProGreen,
+                    color = AlertGreen,
                     fontWeight = FontWeight.Bold,
                 )
             }

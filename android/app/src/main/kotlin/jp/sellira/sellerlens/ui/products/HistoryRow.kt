@@ -42,6 +42,7 @@ import jp.sellira.sellerlens.models.ScanHistoryItem
 import jp.sellira.sellerlens.store.GraphArchive
 import jp.sellira.sellerlens.ui.common.Formatters
 import jp.sellira.sellerlens.ui.common.ProductImage
+import jp.sellira.sellerlens.ui.theme.alertFrame
 import java.time.ZoneId
 
 /** 履歴の行に出す文字の組み立て(iOS の HistoryRow と同じ。オファー一覧は段階4なので、保存してある価格と出品者数だけを使う)。 */
@@ -68,7 +69,7 @@ internal object HistoryRowText {
 /**
  * 履歴1行。左にサムネイル(50dp)とミニ順位グラフ、右にタイトル・検索日/コード/順位・価格。
  * 検索日/コード/順位の行と価格の行は、収まらなければ 0.7 倍まで縮め、それでも入らない項目は次の行へ送る。
- * 利益アラートの枠とカートへの一括追加は段階4。
+ * 利益アラートが発火した行(profitAlertTriggered が true)は緑の枠で囲む。カートへの一括追加は段階4。
  */
 @Composable
 fun HistoryRow(
@@ -79,6 +80,7 @@ fun HistoryRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val alerted = item.profitAlertTriggered == true
     val zone = ZoneId.systemDefault()
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val selectionDescription = stringResource(if (isSelected) R.string.products_row_selected else R.string.products_row_unselected)
@@ -92,7 +94,9 @@ fun HistoryRow(
                     Modifier.clickable(role = Role.Button, onClick = onClick)
                 },
             )
-            .padding(horizontal = if (isSelecting) 12.dp else 16.dp, vertical = 6.dp),
+            // 発火した行は緑の枠で囲む。枠の分(横 8dp・縦 5dp)だけ外側の余白を減らし、中身の位置は変えない。
+            .padding(horizontal = (if (isSelecting) 12.dp else 16.dp) - if (alerted) 8.dp else 0.dp, vertical = if (alerted) 1.dp else 6.dp)
+            .then(if (alerted) Modifier.alertFrame().padding(horizontal = 8.dp, vertical = 5.dp) else Modifier),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.Top,
     ) {

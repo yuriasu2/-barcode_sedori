@@ -12,6 +12,7 @@ import jp.sellira.sellerlens.api.ApiError
 import jp.sellira.sellerlens.billing.PurchaseHost
 import jp.sellira.sellerlens.models.CodeType
 import jp.sellira.sellerlens.models.OfferDisplay
+import jp.sellira.sellerlens.models.ProfitAlertEvaluator
 import jp.sellira.sellerlens.models.ScanHistoryItem
 import jp.sellira.sellerlens.models.SearchResult
 import jp.sellira.sellerlens.scanner.ScanEmitter
@@ -70,6 +71,8 @@ data class SearchUiState(
     val hasLocalGraph: Boolean = false,
     /** 開いている商品詳細(オファーのパネルを押したとき)。非 null の間は検索タブの中身の代わりに商品詳細を出す。 */
     val detailItem: ScanHistoryItem? = null,
+    /** 表示中の結果が利益アラートの条件を満たしたか(Pro のときだけ判定する)。 */
+    val profitAlertTriggered: Boolean = false,
 )
 
 /**
@@ -151,6 +154,10 @@ class SearchViewModel(
 
     private val _hapticEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
     val hapticEvents: SharedFlow<Unit> = _hapticEvents.asSharedFlow()
+
+    /** 利益アラートの振動。発火した検索1回につき1件(振動の設定が切なら出さない)。 */
+    private val _alertHapticEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+    val alertHapticEvents: SharedFlow<Unit> = _alertHapticEvents.asSharedFlow()
 
     private val emitter = ScanEmitter(
         remainingSeconds = ::cooldownRemaining,
@@ -288,6 +295,7 @@ class SearchViewModel(
                     latestScannedCode = code,
                     hasLocalGraph = false,
                     detailItem = null,
+                    profitAlertTriggered = false,
                 )
             }
             latestItem = null
@@ -319,13 +327,29 @@ class SearchViewModel(
             } catch (_: Exception) {
                 false
             }
+            // 利益アラートは Pro だけ判定する(無料は設定が残っていても発火しない)。判定しなければ null。
+            val alertSettings = settings.profitAlert.value
+            val verdict = if (entitlements.isPro.value) ProfitAlertEvaluator.evaluate(alertSettings, result) else null
             // 履歴の項目は先に作る(商品詳細へ渡すものと保存するものを同じ id にするため)。
-            val item = if (result.codeType != CodeType.UNRESOLVED) ScanHistoryItem.from(code, result) else null
+            val item = if (result.codeType != CodeType.UNRESOLVED) {
+                ScanHistoryItem.from(code, result, profitAlertTriggered = verdict?.isTriggered)
+            } else {
+                null
+            }
             // 結果の表示を履歴の書き込み(全チャンクの読み直しを伴う)で待たせない。
             synchronized(lock) {
                 if (generation == myGeneration) {
                     latestItem = item
-                    _uiState.update { it.copy(latestResult = result, isSearching = false, hasLocalGraph = local) }
+                    // 振動は結果の表示と同時(検索1回につき最大1回)。テストが状態を見た時点で届いているよう、先に出す。
+                    if (verdict?.isTriggered == true && alertSettings.hapticsEnabled) _alertHapticEvents.tryEmit(Unit)
+                    _uiState.update {
+                        it.copy(
+                            latestResult = result,
+                            isSearching = false,
+                            hasLocalGraph = local,
+                            profitAlertTriggered = verdict?.isTriggered == true,
+                        )
+                    }
                 }
             }
             if (item != null) history.add(item)

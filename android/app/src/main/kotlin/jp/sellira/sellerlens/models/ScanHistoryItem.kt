@@ -28,7 +28,7 @@ data class ScanHistoryItem(
     val sellerCounts: ProfitInputs.ConditionCounts? = null,
     /** SP-API 経路の検索で同梱されたオファー一覧。Keepa 経路・古い保存形式では null(商品詳細はロック表示)。 */
     val offersResult: OffersResult? = null,
-    /** 段階4で使う。段階1では常に null。 */
+    /** 利益アラートが発火したか。Pro でなく判定していないときは null(判定して該当しなかった false と区別する)。 */
     val profitAlertTriggered: Boolean? = null,
 ) {
     companion object {
@@ -37,6 +37,7 @@ data class ScanHistoryItem(
             result: SearchResult,
             id: String = java.util.UUID.randomUUID().toString(),
             scannedAt: Long = System.currentTimeMillis(),
+            profitAlertTriggered: Boolean? = null,
         ): ScanHistoryItem = ScanHistoryItem(
             id = id,
             scannedAt = scannedAt,
@@ -52,6 +53,7 @@ data class ScanHistoryItem(
             releaseDate = result.releaseDate,
             sellerCounts = result.profitInputs?.sellerCounts,
             offersResult = result.offers,
+            profitAlertTriggered = profitAlertTriggered,
         )
     }
 }

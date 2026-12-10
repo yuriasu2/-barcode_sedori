@@ -9,6 +9,7 @@ import jp.sellira.sellerlens.fakes.InMemoryKeyValueStore
 import jp.sellira.sellerlens.fakes.InMemorySecureStore
 import jp.sellira.sellerlens.fakes.RecordingSink
 import jp.sellira.sellerlens.models.CodeType
+import jp.sellira.sellerlens.models.ProfitAlertSettings
 import jp.sellira.sellerlens.models.QuotaInfo
 import jp.sellira.sellerlens.store.BusyGuidance
 import jp.sellira.sellerlens.store.EntitlementStore
@@ -76,6 +77,8 @@ class SearchViewModelTest {
     private val rewardedUnit = MutableStateFlow(true)
     private var grantClock = 0L
     private val haptics = mutableListOf<Unit>()
+    /** 利益アラートの振動の件数(OkHttp のスレッドから数えるので、スレッド間で安全な StateFlow にする)。 */
+    private val alertHaptics = MutableStateFlow(0)
     private lateinit var hapticScope: CoroutineScope
     private lateinit var http: okhttp3.OkHttpClient
 
@@ -103,6 +106,7 @@ class SearchViewModelTest {
         vm = newVm(rewarded, rewardedUnit)
         hapticScope = CoroutineScope(Job() + Dispatchers.Main)
         hapticScope.launch { vm.hapticEvents.collect { haptics += it } }
+        hapticScope.launch { vm.alertHapticEvents.collect { alertHaptics.value += 1 } }
     }
 
     @After
@@ -1274,5 +1278,84 @@ class SearchViewModelTest {
     fun offersTapWithoutResultDoesNothing() {
         vm.onOffersTap()
         assertNull(vm.uiState.value.detailItem)
+    }
+
+    // ---- 利益アラート ----
+
+    private fun keepaFixture() = File("src/test/resources/fixtures/search-keepa.json").readText()
+
+    /** 粗利の条件だけを有効にする(search-keepa.json の breakEven.new = 1210.5、仕入れ額 0、基準 300 で発火)。 */
+    private fun enableMarginAlert(threshold: Int = 300, haptics: Boolean = true) {
+        settings.updateProfitAlert {
+            ProfitAlertSettings(enabled = true, hapticsEnabled = haptics, marginEnabled = true, marginThreshold = threshold, purchaseCost = 0)
+        }
+    }
+
+    @Test
+    fun proUserGetsAlert() {
+        entitlements.setServerPro(true)
+        enableMarginAlert()
+        enqueue(keepaFixture())
+        vm.submitManual("4901234567894")
+        val s = await { it.profitAlertTriggered }
+        assertTrue(s.profitAlertTriggered)
+        runBlocking { withTimeout(10_000) { alertHaptics.first { it >= 1 } } }
+        assertEquals(1, alertHaptics.value)
+        awaitHistory(1)
+        assertEquals(true, historyItems().single().profitAlertTriggered)
+    }
+
+    @Test
+    fun alertWithoutHapticsWhenDisabled() {
+        entitlements.setServerPro(true)
+        enableMarginAlert(haptics = false)
+        enqueue(keepaFixture())
+        vm.submitManual("4901234567894")
+        val s = await { it.profitAlertTriggered }
+        assertTrue(s.profitAlertTriggered)
+        assertEquals(0, alertHaptics.value)
+    }
+
+    @Test
+    fun freeUserNeverGetsAlert() {
+        enableMarginAlert()
+        enqueue(keepaFixture())
+        vm.submitManual("4901234567894")
+        val s = awaitIdle()
+        assertNotNull(s.latestResult)
+        assertFalse(s.profitAlertTriggered)
+        assertEquals(0, alertHaptics.value)
+        awaitHistory(1)
+        assertNull(historyItems().single().profitAlertTriggered)
+    }
+
+    @Test
+    fun proUserNotTriggeredIsRecordedAsFalse() {
+        entitlements.setServerPro(true)
+        enableMarginAlert(threshold = 99_999)
+        enqueue(keepaFixture())
+        vm.submitManual("4901234567894")
+        val s = awaitIdle()
+        assertNotNull(s.latestResult)
+        assertFalse(s.profitAlertTriggered)
+        assertEquals(0, alertHaptics.value)
+        awaitHistory(1)
+        assertEquals(false, historyItems().single().profitAlertTriggered)
+    }
+
+    @Test
+    fun alertClearsOnNextSearch() {
+        entitlements.setServerPro(true)
+        enableMarginAlert()
+        enqueue(keepaFixture())
+        vm.submitManual("4901234567894")
+        await { it.profitAlertTriggered }
+        nowMs += 60_000 // 検索の待ち時間を越える
+        // 次の検索が失敗しても、検索を始めた時点で前の判定は消えている。
+        enqueue("""{"error":"x"}""", code = 500)
+        vm.submitManual("4101092052")
+        val s = awaitIdle()
+        assertNull(s.latestResult)
+        assertFalse(s.profitAlertTriggered)
     }
 }

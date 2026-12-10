@@ -1,6 +1,8 @@
 package jp.sellira.sellerlens.store
 
 import jp.sellira.sellerlens.models.LinkButtonKind
+import jp.sellira.sellerlens.models.ProfitAlertSettings
+import jp.sellira.sellerlens.models.ProfitAlertTarget
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,6 +59,47 @@ class SettingsStore(
 
     private val _scanSuccessHapticsEnabled = MutableStateFlow(prefs.getBoolean(SCAN_SUCCESS_HAPTICS_KEY) ?: true)
     val scanSuccessHapticsEnabled: StateFlow<Boolean> = _scanSuccessHapticsEnabled.asStateFlow()
+
+    private val _profitAlert = MutableStateFlow(loadProfitAlert())
+    val profitAlert: StateFlow<ProfitAlertSettings> = _profitAlert.asStateFlow()
+
+    private fun loadProfitAlert(): ProfitAlertSettings {
+        val d = ProfitAlertSettings()
+        return ProfitAlertSettings(
+            enabled = prefs.getBoolean(PA_ENABLED) ?: d.enabled,
+            hapticsEnabled = prefs.getBoolean(PA_HAPTICS) ?: d.hapticsEnabled,
+            marginEnabled = prefs.getBoolean(PA_MARGIN_ENABLED) ?: d.marginEnabled,
+            marginThreshold = prefs.getInt(PA_MARGIN_THRESHOLD) ?: d.marginThreshold,
+            purchaseCost = prefs.getInt(PA_PURCHASE_COST) ?: d.purchaseCost,
+            targetCondition = ProfitAlertTarget.fromWire(prefs.getString(PA_TARGET)),
+            rankEnabled = prefs.getBoolean(PA_RANK_ENABLED) ?: d.rankEnabled,
+            rankThreshold = prefs.getInt(PA_RANK_THRESHOLD) ?: d.rankThreshold,
+            sellerCountEnabled = prefs.getBoolean(PA_SELLER_ENABLED) ?: d.sellerCountEnabled,
+            sellerCountNewThreshold = prefs.getInt(PA_SELLER_NEW) ?: d.sellerCountNewThreshold,
+            sellerCountUsedThreshold = prefs.getInt(PA_SELLER_USED) ?: d.sellerCountUsedThreshold,
+            listPriceEnabled = prefs.getBoolean(PA_LIST_PRICE_ENABLED) ?: d.listPriceEnabled,
+        )
+    }
+
+    /** 利益アラートの設定を書き換えて保存する。変わった項目だけを書く。メインスレッドから呼ぶ。 */
+    fun updateProfitAlert(transform: (ProfitAlertSettings) -> ProfitAlertSettings) {
+        val old = _profitAlert.value
+        val new = transform(old)
+        if (new == old) return
+        _profitAlert.value = new
+        if (new.enabled != old.enabled) prefs.put(PA_ENABLED, new.enabled)
+        if (new.hapticsEnabled != old.hapticsEnabled) prefs.put(PA_HAPTICS, new.hapticsEnabled)
+        if (new.marginEnabled != old.marginEnabled) prefs.put(PA_MARGIN_ENABLED, new.marginEnabled)
+        if (new.marginThreshold != old.marginThreshold) prefs.put(PA_MARGIN_THRESHOLD, new.marginThreshold)
+        if (new.purchaseCost != old.purchaseCost) prefs.put(PA_PURCHASE_COST, new.purchaseCost)
+        if (new.targetCondition != old.targetCondition) prefs.put(PA_TARGET, new.targetCondition.wire)
+        if (new.rankEnabled != old.rankEnabled) prefs.put(PA_RANK_ENABLED, new.rankEnabled)
+        if (new.rankThreshold != old.rankThreshold) prefs.put(PA_RANK_THRESHOLD, new.rankThreshold)
+        if (new.sellerCountEnabled != old.sellerCountEnabled) prefs.put(PA_SELLER_ENABLED, new.sellerCountEnabled)
+        if (new.sellerCountNewThreshold != old.sellerCountNewThreshold) prefs.put(PA_SELLER_NEW, new.sellerCountNewThreshold)
+        if (new.sellerCountUsedThreshold != old.sellerCountUsedThreshold) prefs.put(PA_SELLER_USED, new.sellerCountUsedThreshold)
+        if (new.listPriceEnabled != old.listPriceEnabled) prefs.put(PA_LIST_PRICE_ENABLED, new.listPriceEnabled)
+    }
 
     /** リリースビルドでは常に本番サーバー(設定しても変わらない)。 */
     fun setServerURLString(value: String) {
@@ -180,6 +223,19 @@ class SettingsStore(
         private const val LINK_BUTTONS_KEY = "settings.linkButtons"
         private const val LINK_SEARCH_BY_MODEL_NUMBER_KEY = "settings.linkSearchByModelNumber"
         private const val SCAN_SUCCESS_HAPTICS_KEY = "settings.scanSuccessHapticsEnabled"
+        // 利益アラート(キー名は iOS と同じ。新品の出品者数の基準だけ iOS が `sellerCountThreshold`)。
+        private const val PA_ENABLED = "settings.profitAlert.enabled"
+        private const val PA_HAPTICS = "settings.profitAlert.hapticsEnabled"
+        private const val PA_MARGIN_ENABLED = "settings.profitAlert.marginEnabled"
+        private const val PA_MARGIN_THRESHOLD = "settings.profitAlert.marginThreshold"
+        private const val PA_PURCHASE_COST = "settings.profitAlert.purchaseCost"
+        private const val PA_TARGET = "settings.profitAlert.targetCondition"
+        private const val PA_RANK_ENABLED = "settings.profitAlert.rankEnabled"
+        private const val PA_RANK_THRESHOLD = "settings.profitAlert.rankThreshold"
+        private const val PA_SELLER_ENABLED = "settings.profitAlert.sellerCountEnabled"
+        private const val PA_SELLER_NEW = "settings.profitAlert.sellerCountThreshold"
+        private const val PA_SELLER_USED = "settings.profitAlert.sellerCountUsedThreshold"
+        private const val PA_LIST_PRICE_ENABLED = "settings.profitAlert.listPriceEnabled"
         private const val REFRESH_TOKEN_KEY = "spapi.refreshToken"
         private const val SELLER_ID_KEY = "spapi.sellerId"
         private const val KEEPA_KEY = "keepa.apiKey"

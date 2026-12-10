@@ -85,20 +85,24 @@ fun SettingsTab(container: AppContainer, modifier: Modifier = Modifier) {
     var route by rememberSaveable { mutableStateOf<SettingsRoute?>(null) }
     // 下位の画面は設定タブの中で切り替える。戻る操作で1段ずつ閉じる。
     BackHandler(enabled = route != null) { route = null }
-    // Pro でなくなったら(購入状態の更新など)Keepa連携の画面は閉じる。
+    // Pro でなくなったら(購入状態の更新など)Pro 限定の画面(Keepa連携・アラート設定)は閉じる。
     val isPro by container.entitlements.isPro.collectAsStateWithLifecycle()
-    LaunchedEffect(isPro) { if (!isPro && route == SettingsRoute.KEEPA_LINK) route = null }
+    LaunchedEffect(isPro) {
+        if (!isPro && (route == SettingsRoute.KEEPA_LINK || route == SettingsRoute.PROFIT_ALERT)) route = null
+    }
     when (route) {
         SettingsRoute.LINK_BUTTONS ->
             LinkButtonSettingsScreen(container.settings, onBack = { route = null }, modifier = modifier)
         SettingsRoute.KEEPA_LINK ->
             KeepaLinkScreen(container, onBack = { route = null }, modifier = modifier)
+        SettingsRoute.PROFIT_ALERT ->
+            ProfitAlertSettingsScreen(container.settings, onBack = { route = null }, modifier = modifier)
         null -> SettingsContent(viewModel, container, onOpen = { route = it }, modifier = modifier)
     }
 }
 
 /** 設定タブの下位の画面。null が設定の一覧。 */
-enum class SettingsRoute { LINK_BUTTONS, KEEPA_LINK }
+enum class SettingsRoute { LINK_BUTTONS, KEEPA_LINK, PROFIT_ALERT }
 
 @Composable
 private fun SettingsContent(
@@ -166,6 +170,16 @@ private fun SettingsContent(
             SectionTitle(stringResource(R.string.settings_section_search))
             SettingsRow(stringResource(R.string.settings_link_buttons), onClick = { onOpen(SettingsRoute.LINK_BUTTONS) }) {
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (isPro) {
+                SettingsRow(stringResource(R.string.settings_profit_alert), onClick = { onOpen(SettingsRoute.PROFIT_ALERT) }) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            } else {
+                LockedSettingsRow(
+                    stringResource(R.string.settings_profit_alert_locked),
+                    onClick = { container.paywall.show(AnalyticsEvent.PaywallTrigger.PROFIT_ALERT_LOCK) },
+                )
             }
             SettingsSwitchRow(
                 title = stringResource(R.string.settings_haptics),
@@ -265,17 +279,22 @@ internal fun LockedSettingsRow(title: String, onClick: () -> Unit) {
 
 /** 行全体をスイッチとして扱う(TalkBack がスイッチの状態を読む)。 */
 @Composable
-private fun SettingsSwitchRow(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+internal fun SettingsSwitchRow(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: Boolean = true) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange),
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = null)
+        Text(
+            title,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.38f),
+            modifier = Modifier.weight(1f),
+        )
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }
 

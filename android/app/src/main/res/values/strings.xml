@@ -18,6 +18,8 @@
     <string name="settings_keepa_link_locked">Keepa連携はProで</string>
     <string name="settings_section_search">検索</string>
     <string name="settings_link_buttons">リンクボタン設定</string>
+    <string name="settings_profit_alert">アラート設定</string>
+    <string name="settings_profit_alert_locked">利益アラートはProで</string>
     <string name="settings_haptics">バイブレーション</string>
     <string name="settings_clear_history">検索履歴を削除</string>
     <string name="settings_history_limit_note">%1$s件以降の履歴は古い順に削除されます</string>
@@ -41,6 +43,32 @@
     <string name="link_settings_model_number">型番で検索する</string>
     <string name="link_settings_model_number_note">オフのときは商品名で検索します。型番が無い商品(書籍など)は自動的に商品名で検索します。</string>
     <string name="link_settings_selected">選択中</string>
+
+    <string name="profit_alert_title">アラート設定</string>
+    <string name="profit_alert_enable">アラートを有効にする</string>
+    <string name="profit_alert_haptics">バイブレーションを有効にする</string>
+    <string name="profit_alert_section_rank">ランキング</string>
+    <string name="profit_alert_rank_enable">ランキングを必要条件</string>
+    <string name="profit_alert_rank_label">順位</string>
+    <string name="profit_alert_rank_suffix">位以内</string>
+    <string name="profit_alert_section_margin">粗利益</string>
+    <string name="profit_alert_margin_enable">粗利益を必要条件</string>
+    <string name="profit_alert_cost_label">仕入れ額(円)</string>
+    <string name="profit_alert_margin_label">粗利額</string>
+    <string name="profit_alert_margin_suffix">円以上</string>
+    <string name="profit_alert_section_sellers">出品者数</string>
+    <string name="profit_alert_sellers_enable">出品者数を必要条件</string>
+    <string name="profit_alert_sellers_new">新品</string>
+    <string name="profit_alert_sellers_used">中古</string>
+    <string name="profit_alert_sellers_suffix">人以下</string>
+    <string name="profit_alert_sellers_note">0を指定した側は判定しない</string>
+    <string name="profit_alert_section_target">対象コンディション</string>
+    <string name="profit_alert_target_new">新品</string>
+    <string name="profit_alert_target_used">中古</string>
+    <string name="profit_alert_target_both">両方</string>
+    <string name="profit_alert_target_note">粗利益、プレミアム価格の対象コンディションを選べます</string>
+    <string name="profit_alert_section_premium">プレミアム価格</string>
+    <string name="profit_alert_list_price_enable">定価超えを必要条件</string>
 
     <string name="search_placeholder">ISBN、JANコードで検索</string>
     <string name="search_cancel">キャンセル</string>
