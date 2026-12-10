@@ -1,5 +1,23 @@
 package jp.sellira.sellerlens.ui.settings
 
+import android.os.Build
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import jp.sellira.sellerlens.store.ScanHistoryStore
+import jp.sellira.sellerlens.ui.common.openInBrowser
+import java.text.NumberFormat
+import java.util.Locale
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -46,14 +64,34 @@ fun SettingsTab(container: AppContainer, modifier: Modifier = Modifier) {
         factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                SettingsViewModel(container.settings, container.apiClient, BuildConfig.DEBUG) as T
+                SettingsViewModel(
+                    container.settings, container.apiClient, container.history,
+                    container.graphArchive, container.graphs, BuildConfig.DEBUG,
+                ) as T
         },
     )
-    SettingsContent(viewModel, modifier)
+    var showsLinkSettings by rememberSaveable { mutableStateOf(false) }
+    // 下位の画面は設定タブの中で切り替える。戻る操作で1段ずつ閉じる。
+    BackHandler(enabled = showsLinkSettings) { showsLinkSettings = false }
+    if (showsLinkSettings) {
+        LinkButtonSettingsScreen(container.settings, onBack = { showsLinkSettings = false }, modifier = modifier)
+    } else {
+        SettingsContent(viewModel, container, onOpenLinkSettings = { showsLinkSettings = true }, modifier = modifier)
+    }
 }
 
 @Composable
-private fun SettingsContent(viewModel: SettingsViewModel, modifier: Modifier = Modifier) {
+private fun SettingsContent(
+    viewModel: SettingsViewModel,
+    container: AppContainer,
+    onOpenLinkSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val haptics by container.settings.scanSuccessHapticsEnabled.collectAsStateWithLifecycle()
+    val isPro by container.entitlements.isPro.collectAsStateWithLifecycle()
+    var showsClearConfirm by rememberSaveable { mutableStateOf(false) }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -71,29 +109,91 @@ private fun SettingsContent(viewModel: SettingsViewModel, modifier: Modifier = M
         // コンパイル時定数で囲み、リリースでは ServerSection を R8 が取り除けるようにする。
         if (BuildConfig.DEBUG) {
             ServerSection(viewModel)
+            FilledTonalButton(
+                onClick = viewModel::seedDummyHistory,
+                modifier = Modifier.padding(top = 12.dp),
+            ) {
+                Text(stringResource(R.string.settings_seed_dummy, NumberFormat.getIntegerInstance(Locale.JAPAN).format(SettingsViewModel.DUMMY_COUNT)))
+            }
             Spacer(Modifier.height(24.dp))
         }
 
-        SectionTitle(stringResource(R.string.settings_section_app_info))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = stringResource(R.string.settings_version),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                text = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        SectionTitle(stringResource(R.string.settings_section_search))
+        SettingsRow(stringResource(R.string.settings_link_buttons), onClick = onOpenLinkSettings) {
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        SettingsRow(stringResource(R.string.settings_haptics), onClick = { container.settings.setScanSuccessHapticsEnabled(!haptics) }) {
+            Switch(checked = haptics, onCheckedChange = null)
+        }
+        SettingsRow(
+            stringResource(R.string.settings_clear_history),
+            onClick = { showsClearConfirm = true },
+            color = MaterialTheme.colorScheme.error,
+        )
+        Text(
+            text = stringResource(R.string.settings_history_limit_note, ScanHistoryStore.MAX_ITEMS.toString()),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp),
+        )
         Spacer(Modifier.height(24.dp))
+
+        SectionTitle(stringResource(R.string.settings_section_support))
+        SettingsRow(stringResource(R.string.settings_news), onClick = { openInBrowser(context, SupportLinks.NEWS_URL) })
+        SettingsRow(
+            stringResource(R.string.settings_contact),
+            onClick = {
+                openInBrowser(
+                    context,
+                    SupportLinks.contactUrl(
+                        BuildConfig.VERSION_NAME,
+                        BuildConfig.VERSION_CODE.toString(),
+                        "Android " + Build.VERSION.RELEASE,
+                        Build.MODEL,
+                        isPro,
+                        container.settings.isSpApiLinkUsable,
+                    ),
+                )
+            },
+        )
+        Spacer(Modifier.height(24.dp))
+    }
+
+    if (showsClearConfirm) {
+        AlertDialog(
+            onDismissRequest = { showsClearConfirm = false },
+            title = { Text(stringResource(R.string.settings_clear_history_title)) },
+            text = { Text(stringResource(R.string.settings_clear_history_message)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showsClearConfirm = false
+                    viewModel.clearHistory()
+                }) { Text(stringResource(R.string.settings_clear_history_confirm), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showsClearConfirm = false }) { Text(stringResource(R.string.settings_cancel)) }
+            },
+        )
+    }
+}
+
+@Composable
+private fun SettingsRow(
+    title: String,
+    onClick: () -> Unit,
+    color: Color = MaterialTheme.colorScheme.onSurface,
+    trailing: @Composable (() -> Unit)? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(title, style = MaterialTheme.typography.bodyLarge, color = color, modifier = Modifier.weight(1f))
+        trailing?.invoke()
     }
 }
 

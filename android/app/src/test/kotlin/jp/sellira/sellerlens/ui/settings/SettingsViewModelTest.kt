@@ -24,6 +24,17 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
+import jp.sellira.sellerlens.models.CodeType
+import jp.sellira.sellerlens.models.ScanHistoryItem
+import jp.sellira.sellerlens.store.GraphArchive
+import jp.sellira.sellerlens.store.GraphRepository
+import jp.sellira.sellerlens.store.HistoryChunkStorage
+import jp.sellira.sellerlens.store.ScanHistoryStore
+import jp.sellira.sellerlens.store.ScanQuotaStore
+import java.io.File
+import java.time.ZoneId
 import java.util.concurrent.TimeUnit
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -31,6 +42,11 @@ class SettingsViewModelTest {
     private lateinit var server: MockWebServer
     private lateinit var settings: SettingsStore
     private lateinit var api: ApiClient
+    private lateinit var history: ScanHistoryStore
+    private lateinit var graphArchive: GraphArchive
+    private lateinit var graphs: GraphRepository
+
+    @get:Rule val tmp = TemporaryFolder()
 
     @Before
     fun setUp() {
@@ -40,6 +56,12 @@ class SettingsViewModelTest {
         settings = SettingsStore(InMemoryKeyValueStore(), InMemorySecureStore(), isDebug = true)
         settings.setServerURLString(server.url("/").toString())
         api = ApiClient(settings, deviceId = "test-device")
+        history = ScanHistoryStore(
+            HistoryChunkStorage(File(tmp.root, "scan_history"), 5000, ZoneId.of("Asia/Tokyo")),
+            UnconfinedTestDispatcher(),
+        )
+        graphArchive = GraphArchive(File(tmp.root, "graphs-v2"), io = UnconfinedTestDispatcher())
+        graphs = GraphRepository(api, graphArchive, ScanQuotaStore(InMemoryKeyValueStore()))
     }
 
     @After
@@ -52,7 +74,9 @@ class SettingsViewModelTest {
         }
     }
 
-    private fun viewModel() = SettingsViewModel(settings, api, isDebug = true)
+    private fun viewModel(isDebug: Boolean = true) = SettingsViewModel(
+        settings, api, history, graphArchive, graphs, isDebug = isDebug,
+    )
 
     /** 結果(Success / Failure)が出るまで待つ。ネットワークは実スレッドで動くので実時間で待つ。 */
     private fun SettingsViewModel.awaitResult(): SettingsViewModel.ConnectionState = runBlocking {
@@ -192,6 +216,34 @@ class SettingsViewModelTest {
     @Test
     fun exposesIsDebug() {
         assertTrue(viewModel().isDebug)
-        assertTrue(!SettingsViewModel(settings, api, isDebug = false).isDebug)
+        assertTrue(!viewModel(isDebug = false).isDebug)
+    }
+
+    private fun item(i: Int) = ScanHistoryItem(
+        id = "id-$i", scannedAt = i * 1000L, scannedCode = "490000000%04d".format(i),
+        codeType = CodeType.JAN, title = "商品 $i",
+    )
+
+    @Test
+    fun clearHistoryRemovesHistoryGraphsAndMemoryCache() = runBlocking {
+        (0 until 3).forEach { history.add(item(it)) }
+        val fixture = checkNotNull(javaClass.getResourceAsStream("/fixtures/graph-data.json")).bufferedReader().use { it.readText() }
+        server.enqueue(MockResponse.Builder().code(200).addHeader("Content-Type", "application/json").body(fixture).build())
+        graphs.load("B000TEST01", true)
+        assertEquals(3, history.state.value.items.size)
+        assertTrue(graphArchive.hasData("B000TEST01"))
+
+        viewModel().clearHistory()
+
+        assertEquals(0, history.state.value.items.size)
+        assertEquals(0, history.state.value.totalCount)
+        assertTrue(!graphArchive.hasData("B000TEST01"))
+        assertNull(graphs.cached("B000TEST01"))
+    }
+
+    @Test
+    fun seedDummyHistoryDoesNothingWhenNotDebug() = runBlocking {
+        viewModel(isDebug = false).seedDummyHistory()
+        assertEquals(0, history.state.value.items.size)
     }
 }

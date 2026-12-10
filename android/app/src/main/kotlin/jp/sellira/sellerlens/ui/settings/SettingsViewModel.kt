@@ -3,6 +3,9 @@ package jp.sellira.sellerlens.ui.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import jp.sellira.sellerlens.api.ApiClient
+import jp.sellira.sellerlens.store.GraphArchive
+import jp.sellira.sellerlens.store.GraphRepository
+import jp.sellira.sellerlens.store.ScanHistoryStore
 import jp.sellira.sellerlens.store.SettingsStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -14,10 +17,13 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-/** 設定タブの状態。サーバー URL の編集と接続テスト(デバッグビルドのみ使う)を扱う。 */
+/** 設定タブの状態。履歴の削除、サーバー URL の編集と接続テスト(デバッグビルドのみ使う)を扱う。 */
 class SettingsViewModel(
     private val settings: SettingsStore,
     private val api: ApiClient,
+    private val history: ScanHistoryStore,
+    private val graphArchive: GraphArchive,
+    private val graphs: GraphRepository,
     val isDebug: Boolean,
 ) : ViewModel() {
 
@@ -92,7 +98,23 @@ class SettingsViewModel(
         if (stillCurrent) job.start() else job.cancel()
     }
 
+    /** 履歴、保存したグラフ、グラフのメモリキャッシュを消す(iOS 版の「検索履歴を削除」と同じ)。 */
+    fun clearHistory() {
+        viewModelScope.launch {
+            history.clear()
+            graphArchive.removeAll()
+            graphs.clearMemoryCache()
+        }
+    }
+
+    /** デバッグビルド専用: ダミーの履歴を5,000件生成する。 */
+    fun seedDummyHistory() {
+        if (!isDebug) return
+        viewModelScope.launch { history.seedDummyItems(DUMMY_COUNT) }
+    }
+
     companion object {
+        const val DUMMY_COUNT = ScanHistoryStore.MAX_ITEMS
         const val SUCCESS_MESSAGE = "サーバーに接続できました。"
     }
 }

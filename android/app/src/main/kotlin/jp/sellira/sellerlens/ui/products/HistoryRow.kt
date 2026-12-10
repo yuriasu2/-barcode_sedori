@@ -128,7 +128,7 @@ fun HistoryRow(
     }
 }
 
-private class FitItem(val text: String, val icon: ImageVector? = null)
+private data class FitItem(val text: String, val icon: ImageVector? = null)
 
 private const val CaptionSizeSp = 11f
 private const val IconSizeDp = 12f

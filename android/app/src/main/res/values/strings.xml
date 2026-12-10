@@ -12,8 +12,25 @@
     <string name="settings_server_url_label">サーバーURL</string>
     <string name="settings_connection_test">接続テスト</string>
     <string name="settings_server_footnote">通常は変更不要です(既定: %1$s)。開発時にローカルサーバーへ向ける場合のみ変更してください。</string>
-    <string name="settings_section_app_info">アプリ情報</string>
-    <string name="settings_version">バージョン</string>
+    <string name="settings_section_search">検索</string>
+    <string name="settings_link_buttons">リンクボタン設定</string>
+    <string name="settings_haptics">バイブレーション</string>
+    <string name="settings_clear_history">検索履歴を削除</string>
+    <string name="settings_history_limit_note">%1$s件以降の履歴は古い順に削除されます</string>
+    <string name="settings_clear_history_title">検索履歴を削除しますか？</string>
+    <string name="settings_clear_history_message">履歴データを全て削除します。この操作は取り消せません。実行しますか？</string>
+    <string name="settings_clear_history_confirm">削除する</string>
+    <string name="settings_cancel">キャンセル</string>
+    <string name="settings_section_support">サポート</string>
+    <string name="settings_news">お知らせ</string>
+    <string name="settings_contact">ご意見・お問い合わせ</string>
+    <string name="settings_seed_dummy">ダミー履歴を%1$s件生成</string>
+    <string name="link_settings_title">リンクボタン設定</string>
+    <string name="link_settings_header">表示する4つを選択</string>
+    <string name="link_settings_footer">現在%1$d/4個選択中。4つ選ぶと結果カードに反映されます。4つ選択済みのときは他を外してから選んでください。</string>
+    <string name="link_settings_model_number">型番で検索する</string>
+    <string name="link_settings_model_number_note">オフのときは商品名で検索します。型番が無い商品(書籍など)は自動的に商品名で検索します。</string>
+    <string name="link_settings_selected">選択中</string>
 
     <string name="search_placeholder">ISBN、JANコードで検索</string>
     <string name="search_cancel">キャンセル</string>
