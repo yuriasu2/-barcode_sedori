@@ -57,6 +57,7 @@ BILLING_ERRORS = {
 
 
 FAKE_REFRESH_TOKEN = "fake-refresh-token"
+FAKE_KEEPA_KEY = "fake-keepa-key"
 ENCRYPT_SCRIPT = Path(__file__).resolve().parent / "fake_oauth_encrypt.js"
 PK_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
 # 直近の /oauth/login で受け取った公開鍵(秘密ではないが記録には出さない)。/debug/oauth がこれで暗号化する。
@@ -252,6 +253,16 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, {"ok": True})
             else:
                 self.reply(200, {"ok": False, "message": "LWA token request failed: 400"})
+        elif url.path == "/api/keepa-test":
+            # キーの値は出力しない(有無だけ)。
+            key = self.headers.get("X-Keepa-Key")
+            print(f"  keepa-key={'yes' if key is not None else 'no'}", flush=True)
+            if key is None:
+                self.reply(400, {"error": "keepa_api_key_missing", "message": "Keepa APIキーが未設定です"})
+            elif key == FAKE_KEEPA_KEY:
+                self.reply(200, {"ok": True, "tokensLeft": 300})
+            else:
+                self.reply(200, {"ok": False, "message": "invalid key"})
         elif url.path == "/api/search":
             code = query.get("code", [""])[0]
             link_token = self.headers.get("X-Spapi-Refresh-Token")

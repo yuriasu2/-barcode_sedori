@@ -31,7 +31,12 @@ enum class AmazonLinkStatus {
 }
 
 /** 接続テストの結果ダイアログに出す内容。 */
-data class ConnectionTestResult(val title: String, val message: String)
+data class ConnectionTestResult(val title: String, val message: String) {
+    companion object {
+        const val SUCCESS_TITLE = "接続成功"
+        const val FAILURE_TITLE = "接続失敗"
+    }
+}
 
 /** Amazon 連携画面の状態。ログイン URL の組み立ては [AmazonLinkCoordinator] に任せる。 */
 class AmazonLinkViewModel(
@@ -117,9 +122,9 @@ class AmazonLinkViewModel(
     }
 
     companion object {
-        const val SUCCESS_TITLE = "接続成功"
+        const val SUCCESS_TITLE = ConnectionTestResult.SUCCESS_TITLE
         const val SUCCESS_MESSAGE = "SP-APIに接続できました。"
-        const val FAILURE_TITLE = "接続失敗"
+        const val FAILURE_TITLE = ConnectionTestResult.FAILURE_TITLE
         const val FAILURE_MESSAGE = "SP-APIへの接続に失敗しました。"
     }
 }

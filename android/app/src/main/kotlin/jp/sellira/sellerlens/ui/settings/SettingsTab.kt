@@ -11,10 +11,12 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -64,6 +66,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import jp.sellira.sellerlens.AppContainer
 import jp.sellira.sellerlens.BuildConfig
 import jp.sellira.sellerlens.R
+import jp.sellira.sellerlens.analytics.AnalyticsEvent
 import jp.sellira.sellerlens.store.SettingsStore
 
 @Composable
@@ -79,21 +82,29 @@ fun SettingsTab(container: AppContainer, modifier: Modifier = Modifier) {
                 ) as T
         },
     )
-    var showsLinkSettings by rememberSaveable { mutableStateOf(false) }
+    var route by rememberSaveable { mutableStateOf<SettingsRoute?>(null) }
     // 下位の画面は設定タブの中で切り替える。戻る操作で1段ずつ閉じる。
-    BackHandler(enabled = showsLinkSettings) { showsLinkSettings = false }
-    if (showsLinkSettings) {
-        LinkButtonSettingsScreen(container.settings, onBack = { showsLinkSettings = false }, modifier = modifier)
-    } else {
-        SettingsContent(viewModel, container, onOpenLinkSettings = { showsLinkSettings = true }, modifier = modifier)
+    BackHandler(enabled = route != null) { route = null }
+    // Pro でなくなったら(購入状態の更新など)Keepa連携の画面は閉じる。
+    val isPro by container.entitlements.isPro.collectAsStateWithLifecycle()
+    LaunchedEffect(isPro) { if (!isPro && route == SettingsRoute.KEEPA_LINK) route = null }
+    when (route) {
+        SettingsRoute.LINK_BUTTONS ->
+            LinkButtonSettingsScreen(container.settings, onBack = { route = null }, modifier = modifier)
+        SettingsRoute.KEEPA_LINK ->
+            KeepaLinkScreen(container, onBack = { route = null }, modifier = modifier)
+        null -> SettingsContent(viewModel, container, onOpen = { route = it }, modifier = modifier)
     }
 }
+
+/** 設定タブの下位の画面。null が設定の一覧。 */
+enum class SettingsRoute { LINK_BUTTONS, KEEPA_LINK }
 
 @Composable
 private fun SettingsContent(
     viewModel: SettingsViewModel,
     container: AppContainer,
-    onOpenLinkSettings: () -> Unit,
+    onOpen: (SettingsRoute) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -140,10 +151,20 @@ private fun SettingsContent(
             SettingsRow(stringResource(R.string.settings_amazon_link), onClick = { container.navigation.setOpensAmazonLink(true) }) {
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            if (isPro) {
+                SettingsRow(stringResource(R.string.settings_keepa_link), onClick = { onOpen(SettingsRoute.KEEPA_LINK) }) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            } else {
+                LockedSettingsRow(
+                    stringResource(R.string.settings_keepa_link_locked),
+                    onClick = { container.paywall.show(AnalyticsEvent.PaywallTrigger.KEEPA_LINK_LOCK) },
+                )
+            }
             Spacer(Modifier.height(24.dp))
 
             SectionTitle(stringResource(R.string.settings_section_search))
-            SettingsRow(stringResource(R.string.settings_link_buttons), onClick = onOpenLinkSettings) {
+            SettingsRow(stringResource(R.string.settings_link_buttons), onClick = { onOpen(SettingsRoute.LINK_BUTTONS) }) {
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             SettingsSwitchRow(
@@ -222,6 +243,23 @@ internal fun SettingsRow(
     ) {
         Text(title, style = MaterialTheme.typography.bodyLarge, color = color, modifier = Modifier.weight(1f))
         trailing?.invoke()
+    }
+}
+
+/** Pro 限定の行。鍵のアイコン + 文言 + 右向きの矢印。行全体が押せる。 */
+@Composable
+internal fun LockedSettingsRow(title: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(role = Role.Button, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(Icons.Filled.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

@@ -14,6 +14,8 @@
     <string name="settings_server_footnote">通常は変更不要です(既定: %1$s)。開発時にローカルサーバーへ向ける場合のみ変更してください。</string>
     <string name="settings_section_link">連携</string>
     <string name="settings_amazon_link">Amazon連携</string>
+    <string name="settings_keepa_link">Keepa連携</string>
+    <string name="settings_keepa_link_locked">Keepa連携はProで</string>
     <string name="settings_section_search">検索</string>
     <string name="settings_link_buttons">リンクボタン設定</string>
     <string name="settings_haptics">バイブレーション</string>
@@ -127,6 +129,14 @@
     <string name="summary_release_date">発売日</string>
     <string name="summary_scanned_date">検索日</string>
 
+    <string name="keepa_link_title">Keepa連携</string>
+    <string name="keepa_link_field_label">Keepa APIキー</string>
+    <string name="keepa_link_note">自分のKeepaApiキーを設定するとグラフの取得が自分の枠で行われます。グラフの表示待ち時間がなく表示が早くなります。</string>
+    <string name="keepa_link_saved">保存しました</string>
+    <string name="keepa_link_save">保存</string>
+    <string name="keepa_link_delete">キーを削除</string>
+    <string name="keepa_link_test">接続テスト</string>
+    <string name="keepa_link_ok">OK</string>
     <string name="amazon_link_title">Amazon連携</string>
     <string name="amazon_link_close">閉じる</string>
     <string name="amazon_link_intro">Amazon大口契約のセラーアカウントでログインしてアクセス許可をすると、連携完了になります。</string>
