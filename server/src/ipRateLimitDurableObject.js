@@ -27,6 +27,13 @@ export class IpRateLimitDO {
     const url = new URL(request.url);
 
     if (url.pathname === '/check') {
+      // namespace付きインスタンス(SP-API経路など)は上限が既定と異なるため、
+      // 呼び出し側がクエリで渡す。このインスタンスは常に同じnamespaceからしか呼ばれない
+      // (idFromNameのキーにnamespaceを含めている)ので、都度上書きしても混線しない。
+      const limitParam = parseInt(url.searchParams.get('limit'), 10);
+      if (Number.isInteger(limitParam) && limitParam > 0 && limitParam <= 100000) {
+        this.core.limitPerMin = limitParam;
+      }
       const result = this.core.check();
       return new Response(JSON.stringify(result), {
         status: 200,

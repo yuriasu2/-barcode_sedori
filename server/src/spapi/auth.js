@@ -24,6 +24,42 @@ const tokenCache = new Map();
 const inflightRequests = new Map();
 
 /**
+ * 認証に失敗したトークンのネガティブキャッシュ。
+ * 偽・失効トークンを大量に送られると、リクエストごとにAmazonのLWAを叩いて失敗し、
+ * こちらのLWAクライアントがAmazon側でスロットルされて正規の連携ユーザーまで巻き込まれる。
+ * そこで400/401(invalid_grant/invalid_client等)になったトークンのハッシュを5分覚えておき、
+ * その間はAmazonを呼ばずに即失敗させる。
+ * 5xx・ネットワークエラーは一時障害の可能性が高く、正規トークンを巻き込むため記憶しない。
+ * 保存するのはcredentialsCacheKey(SHA256)のみで、生のトークンは持たない。
+ * isolate内のMapのみ(isolateごとに独立)。共有キャッシュ(Cache API)へ載せないのは、
+ * 失敗の記憶が少しずれても実害が小さく、Cache APIへの書き込みを偽トークンの数だけ
+ * 増やしたくないため。
+ */
+const NEGATIVE_TTL_MS = 5 * 60 * 1000;
+const NEGATIVE_MAX_ENTRIES = 1000;
+// キャッシュキー -> { status, expiresAt }(Mapの挿入順を使ったLRU風)
+const negativeCache = new Map();
+
+function negativeCacheGet(key, now) {
+  const entry = negativeCache.get(key);
+  if (!entry) return null;
+  if (entry.expiresAt <= now) {
+    negativeCache.delete(key);
+    return null;
+  }
+  return entry;
+}
+
+function negativeCacheSet(key, status, now) {
+  negativeCache.delete(key); // 再挿入して末尾(最新)へ
+  negativeCache.set(key, { status, expiresAt: now + NEGATIVE_TTL_MS });
+  while (negativeCache.size > NEGATIVE_MAX_ENTRIES) {
+    // 先頭(最古)から捨てる
+    negativeCache.delete(negativeCache.keys().next().value);
+  }
+}
+
+/**
  * 引数で渡された認証情報、無ければ .env から解決する。
  * @param {{clientId?:string, clientSecret?:string, refreshToken?:string}} [credentials]
  */
@@ -66,7 +102,9 @@ async function fetchNewToken(config) {
   if (!res.ok) {
     // レスポンスボディにはエラー詳細が含まれる可能性があるが、機密情報を含みうるため
     // ログ・エラーメッセージには含めずステータスコードのみを伝える。
-    throw new Error(`LWA token request failed: ${res.status}`);
+    const err = new Error(`LWA token request failed: ${res.status}`);
+    err.lwaStatus = res.status;
+    throw err;
   }
 
   const json = await res.json();
@@ -91,6 +129,13 @@ async function getAccessToken(credentials) {
     return cached.accessToken;
   }
 
+  // 認証失敗が確定しているトークンはAmazonを呼ばず、routes側が見慣れた
+  // 同じ形のエラー(502 search_failed)で即失敗させる。
+  const negative = negativeCacheGet(cacheKey, now);
+  if (negative) {
+    throw new Error(`LWA token request failed: ${negative.status} (cached)`);
+  }
+
   const inflight = inflightRequests.get(cacheKey);
   if (inflight) {
     return inflight;
@@ -104,6 +149,9 @@ async function getAccessToken(credentials) {
     })
     .catch((err) => {
       inflightRequests.delete(cacheKey);
+      if (err && (err.lwaStatus === 400 || err.lwaStatus === 401)) {
+        negativeCacheSet(cacheKey, err.lwaStatus, Date.now());
+      }
       throw err;
     });
 
@@ -115,6 +163,7 @@ async function getAccessToken(credentials) {
 function _resetCache() {
   tokenCache.clear();
   inflightRequests.clear();
+  negativeCache.clear();
 }
 
-module.exports = { getAccessToken, credentialsCacheKey, _resetCache };
+module.exports = { getAccessToken, credentialsCacheKey, NEGATIVE_TTL_MS, _resetCache };

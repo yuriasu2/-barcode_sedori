@@ -143,11 +143,11 @@ const cores = new Map();
 /** メモリ肥大化防止のしきい値。超えたら全消しする(レート制限なので取りこぼしても実害が小さい)。 */
 const MAX_CORES = 10000;
 
-function checkAndCountInMemory(key) {
+function checkAndCountInMemory(key, limitOverride) {
   if (cores.size > MAX_CORES) cores.clear();
   let core = cores.get(key);
   if (!core) {
-    core = new RateLimitCore(readLimitPerMin(null));
+    core = new RateLimitCore(limitOverride || readLimitPerMin(null));
     cores.set(key, core);
   }
   return core.check();
@@ -182,21 +182,30 @@ function passthrough() {
  * IP 1件分を数えて可否を返す。
  * @param {string|null} ip クライアントIP。nullなら素通しする
  *   (Cloudflare以外の実行環境=CF-Connecting-IPが無い環境。攻撃対象ではないため)。
+ * @param {{namespace?: string, limit?: number}} [options]
+ *   namespace: 指定すると、既定(Keepa経路)とは別のカウンタ(別DOインスタンス)で数える。
+ *     用途ごとに上限が違うため、同じIPでもKeepa経路の枠を食い合わないようにする。
+ *   limit: そのnamespaceの上限(回/分)。省略時は既定の上限。
+ *   どちらも省略した既存の呼び出しは従来と完全に同じ挙動。
  */
-async function checkAndCount(ip) {
+async function checkAndCount(ip, options) {
   if (!ip) return passthrough();
 
   // DO経路・インメモリ経路の双方で同じキーを使う(片方だけIPv6を丸めると
   // 経路によって回避可否が変わってしまうため)。
-  const key = rateLimitKeyFor(ip);
+  const namespace = options && options.namespace ? String(options.namespace) : '';
+  const limit = options && Number.isInteger(options.limit) && options.limit > 0 ? options.limit : 0;
+  const baseKey = rateLimitKeyFor(ip);
+  const key = namespace ? `${namespace}:${baseKey}` : baseKey;
 
   const binding = getDurableBinding();
-  if (!binding) return checkAndCountInMemory(key);
+  if (!binding) return checkAndCountInMemory(key, limit);
 
   try {
     const id = binding.idFromName(key);
     const stub = binding.get(id);
-    const res = await stub.fetch('https://do/check', { method: 'POST' });
+    // namespace付きの上限はDO側のenv(IP_RATE_LIMIT_PER_MIN)とは別物なので、クエリで渡す。
+    const res = await stub.fetch(limit ? `https://do/check?limit=${limit}` : 'https://do/check', { method: 'POST' });
     if (!res.ok) throw new Error(`ipRateLimit DO returned status ${res.status}`);
     return await res.json();
   } catch (err) {

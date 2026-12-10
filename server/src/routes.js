@@ -957,6 +957,17 @@ router.get('/api/search', async (req, res) => {
     const cacheKey = `spapi:${credentialsHashPrefix(credentials)}:${plan}:${code}`;
     const cached = await searchCache.get(cacheKey);
     if (cached) return res.json(cached);
+    // キャッシュヒットは何も消費しないので対象外。ミスのときだけIP単位で数える。
+    // X-Spapi-Refresh-Tokenは中身を検証せず受け付けるため、無制限だと偽トークンを
+    // 大量に送ってAmazonのLWAを叩かせ、こちらのLWAクライアントをスロットルさせられる。
+    // Keepa経路(20回/分)とは別枠(namespace)にして、正規の連携ユーザーの高速スキャンを
+    // 妨げないよう上限は高め(既定60回/分)にしている。
+    const spapiLimit = parseInt(process.env.SPAPI_IP_RATE_LIMIT_PER_MIN, 10);
+    const spapiRateLimit = await ipRateLimit.checkAndCount(clientIpOf(req.headers), {
+      namespace: 'spapi',
+      limit: Number.isFinite(spapiLimit) && spapiLimit > 0 ? spapiLimit : 60,
+    });
+    if (!spapiRateLimit.allowed) return sendRateLimited(res, spapiRateLimit.retryAfterSec);
     return handleSearchViaSpApi(req, res, code, credentials, cacheKey);
   }
 
