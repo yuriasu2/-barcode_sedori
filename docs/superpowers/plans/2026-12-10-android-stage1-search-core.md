@@ -1003,7 +1003,7 @@ val pendingDebugSearchCode: StateFlow<String?>; fun setPendingDebugSearchCode(co
 - 「あと◯秒」: `cooldownNotice` が変わるたびにカメラの中央へ出す。黒 60%、角丸14、白の「あと`remaining`秒」。`remaining + 0.1` 秒で消し、消すときに `clearCooldownNotice()` を呼ぶ。補足の文(iOS の「Amazon連携で待ち時間が1秒になります」)を出す引数 `hint: String?` を用意し、段階1では null を渡す。
 - 画面が前面に戻るたび(`ON_RESUME`)に `viewModel.onResume()` を呼ぶ(日付またぎ。Review Focus 3)。
 - デバッグビルドだけ、起動インテントの `debugSearchCode`(文字列)を `AppNavigation.setPendingDebugSearchCode` に渡し、検索タブが受け取って `submitManual` し、null に戻す(iOS の起動引数 `-debugSearchCode` に当たる。既存の `debugTab` と同じ場所に書く)。
-- デバッグビルドだけ、起動インテントの `debugServerUrl`(文字列)があれば、先に `settings.setServerURLString` で保存する。`debugSearchCode` は、その時点のサーバー URL が既定(`SettingsStore.DEFAULT_SERVER_URL` = 本番)のときは無視する。自動操作で本番へ検索を送らないための安全策(2026-12-10 事前点検で追加)。
+- デバッグビルドだけ、起動インテントの `debugServerUrl`(文字列)があれば、先に `settings.setServerURLString` で保存する。`debugSearchCode` は、その時点のサーバー URL のホストが `10.0.2.2`・`localhost`・`127.0.0.1` のいずれかのときだけ受け付け、それ以外(本番を含む)では無視する(判定は `P/store/DebugServerGuard.kt` の `isLocalDebugServer`。2026-12-10 のレビューで、当初の「既定 URL との一致で無視」から許可リスト方式へ厳格化)。自動操作で本番へ検索を送らないための安全策(2026-12-10 事前点検で追加)。
 - 色は Material 3 のテーマから選ぶ(ライト・ダークの両方で読めること)。アイコンは `material-icons-extended` から選ぶ。
 
 **追加する依存(必要性・代替・コスト):**
