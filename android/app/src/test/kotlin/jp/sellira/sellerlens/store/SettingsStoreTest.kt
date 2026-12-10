@@ -2,6 +2,7 @@ package jp.sellira.sellerlens.store
 
 import jp.sellira.sellerlens.fakes.InMemoryKeyValueStore
 import jp.sellira.sellerlens.fakes.InMemorySecureStore
+import jp.sellira.sellerlens.models.LinkButtonKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -135,5 +136,52 @@ class SettingsStoreTest {
         assertEquals("Atzr|x", s.spapiRefreshToken.value)
         assertEquals("A1", s.spapiSellerId.value)
         assertEquals("k", s.keepaApiKey.value)
+    }
+
+    @Test fun linkSettingsDefaults() {
+        val s = store()
+        assertEquals(LinkButtonKind.DEFAULT, s.linkButtons.value)
+        assertFalse(s.linkSearchByModelNumber.value)
+        assertTrue(s.scanSuccessHapticsEnabled.value)
+    }
+
+    @Test fun linkButtonsPersistWhenFourDistinct() {
+        val s = store()
+        val kinds = listOf(LinkButtonKind.KEEPA, LinkButtonKind.AMAZON, LinkButtonKind.RAKUMA, LinkButtonKind.KAKAKU)
+        s.setLinkButtons(kinds)
+        assertEquals(kinds, s.linkButtons.value)
+        assertEquals("""["keepa","amazon","rakuma","kakaku"]""", prefs.getString("settings.linkButtons"))
+        assertEquals(kinds, store().linkButtons.value)
+    }
+
+    @Test fun linkButtonsIgnoreInvalidSelections() {
+        val s = store()
+        s.setLinkButtons(listOf(LinkButtonKind.KEEPA, LinkButtonKind.AMAZON, LinkButtonKind.RAKUMA, LinkButtonKind.KAKAKU))
+        val saved = s.linkButtons.value
+        s.setLinkButtons(listOf(LinkButtonKind.AMAZON, LinkButtonKind.MERCARI, LinkButtonKind.RAKUTEN))
+        s.setLinkButtons(
+            listOf(LinkButtonKind.AMAZON, LinkButtonKind.MERCARI, LinkButtonKind.RAKUTEN, LinkButtonKind.KEEPA, LinkButtonKind.KAKAKU),
+        )
+        s.setLinkButtons(listOf(LinkButtonKind.AMAZON, LinkButtonKind.AMAZON, LinkButtonKind.MERCARI, LinkButtonKind.RAKUTEN))
+        assertEquals(saved, s.linkButtons.value)
+        assertEquals(saved, store().linkButtons.value)
+    }
+
+    @Test fun corruptLinkButtonsFallBackToDefault() {
+        prefs.put("settings.linkButtons", "{broken")
+        assertEquals(LinkButtonKind.DEFAULT, store().linkButtons.value)
+    }
+
+    @Test fun linkSearchByModelNumberAndHapticsPersist() {
+        val s = store()
+        s.setLinkSearchByModelNumber(true)
+        s.setScanSuccessHapticsEnabled(false)
+        assertTrue(s.linkSearchByModelNumber.value)
+        assertFalse(s.scanSuccessHapticsEnabled.value)
+        assertEquals(true, prefs.getBoolean("settings.linkSearchByModelNumber"))
+        assertEquals(false, prefs.getBoolean("settings.scanSuccessHapticsEnabled"))
+        val s2 = store()
+        assertTrue(s2.linkSearchByModelNumber.value)
+        assertFalse(s2.scanSuccessHapticsEnabled.value)
     }
 }
