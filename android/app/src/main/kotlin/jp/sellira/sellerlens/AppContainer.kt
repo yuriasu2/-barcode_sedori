@@ -5,6 +5,13 @@ import android.content.Context
 import android.provider.Settings
 import jp.sellira.sellerlens.analytics.Analytics
 import jp.sellira.sellerlens.api.ApiClient
+import jp.sellira.sellerlens.billing.BillingApi
+import jp.sellira.sellerlens.billing.BillingClient
+import jp.sellira.sellerlens.billing.DebugFakeBillingGateway
+import jp.sellira.sellerlens.billing.FakeBillingMode
+import jp.sellira.sellerlens.billing.GooglePlayBillingGateway
+import jp.sellira.sellerlens.billing.PlayBillingGateway
+import jp.sellira.sellerlens.billing.PurchaseCoordinator
 import jp.sellira.sellerlens.store.AppNavigation
 import jp.sellira.sellerlens.store.DataStoreKeyValueStore
 import jp.sellira.sellerlens.store.DeviceIdentifier
@@ -21,6 +28,7 @@ import jp.sellira.sellerlens.store.SearchCooldownStore
 import jp.sellira.sellerlens.store.SecureStore
 import jp.sellira.sellerlens.store.SettingsStore
 import jp.sellira.sellerlens.store.SharedPrefsFallbackIdStore
+import jp.sellira.sellerlens.store.isLocalDebugServer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -64,7 +72,24 @@ class AppContainer(context: Context) {
         isDebug = BuildConfig.DEBUG,
     )
 
-    val entitlements: EntitlementStore = EntitlementStore()
+    // 課金の通信と保存は「今のサーバー URL」を毎回読む(debugServerUrl は AppContainer の生成より後に保存されるため)。
+    private val billingApi: BillingApi = BillingApi(baseUrl = { settings.serverURLString.value })
+
+    /** 本物(Google Play)か、デバッグ用の偽か。生成時に決まる(debugFakeBilling の変更は次の起動から効く)。 */
+    private val billingGateway: PlayBillingGateway = chooseBillingGateway()
+
+    val billing: BillingClient = BillingClient(
+        api = billingApi,
+        secure = secureStore,
+        serverUrl = { settings.serverURLString.value },
+        purchases = billingGateway::queryPurchase,
+    )
+
+    val entitlements: EntitlementStore = EntitlementStore(
+        initialServerPro = billing.pro.value,
+        prefs = prefs,
+        isDebug = BuildConfig.DEBUG,
+    )
 
     val quota: ScanQuotaStore = ScanQuotaStore(prefs)
 
@@ -73,6 +98,7 @@ class AppContainer(context: Context) {
     val apiClient: ApiClient = ApiClient(
         settings,
         deviceIdentifier.current,
+        authorizer = billing,
         isProCached = { entitlements.isPro.value },
     )
 
@@ -88,11 +114,45 @@ class AppContainer(context: Context) {
 
     val notices: NoticeStore = NoticeStore(apiClient, prefs, appScope, onNoticeFetched = review::recordNegativeEvent)
 
+    /** 購入・復元・購入状態の再確認。`start()` は RootScreen から、`onForeground()` は MainActivity.onStart から。 */
+    val purchases: PurchaseCoordinator = PurchaseCoordinator(
+        verifier = billing,
+        gateway = billingGateway,
+        analytics = analytics,
+        scope = appScope,
+        isDebug = BuildConfig.DEBUG,
+    )
+
     init {
         appScope.launch { history.load() }
+        // Pro かどうかはサーバーが返した pro だけで決める(billing.pro の変化をそのまま権利へ流す)。
+        appScope.launch { billing.pro.collect { entitlements.setServerPro(it) } }
+    }
+
+    /**
+     * デバッグビルドだけ。起動 extra `debugFakeBilling`(trial / notrial / unavailable / pending / cancel / off)を
+     * 保存する。次の起動から効く(どの実装を使うかは生成時に決まるため)。
+     */
+    fun setDebugFakeBilling(value: String) {
+        if (!BuildConfig.DEBUG) return
+        if (value == "off") {
+            prefs.put(KEY_DEBUG_FAKE_BILLING, null)
+        } else {
+            FakeBillingMode.fromExtra(value)?.let { prefs.put(KEY_DEBUG_FAKE_BILLING, it.name) }
+        }
+    }
+
+    private fun chooseBillingGateway(): PlayBillingGateway {
+        if (BuildConfig.DEBUG && isLocalDebugServer(settings.serverURLString.value)) {
+            FakeBillingMode.fromStored(prefs.getString(KEY_DEBUG_FAKE_BILLING))
+                ?.let { return DebugFakeBillingGateway(it) }
+        }
+        return GooglePlayBillingGateway(appContext)
     }
 
     private companion object {
+        const val KEY_DEBUG_FAKE_BILLING = "debug.fakeBilling"
+
         // 生の ANDROID_ID は端末の外へ出さない(deriveDeviceId でハッシュ化した値だけをサーバーへ送る)ので、
         // HardwareIds の警告(広告・解析用の識別子としての利用を避ける趣旨)には当たらない。
         @Suppress("HardwareIds")

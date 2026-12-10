@@ -26,6 +26,19 @@ graph_rich = False
 rank_override = None
 # GET /debug/notice?level=warning&id=x&url=https://example.com&long=1 で、以後の /api/notice の応答を差し替える(none=1 で告知なし)。引数なしで戻す。
 notice_override = None
+# 課金の偽物。GET /debug/billing?mode=ok|expired|429|503|401|notfound で verify / refresh の応答を切り替え、
+# GET /debug/billing?fail_next=N で次の N 回だけ 503 にする。最後に発行した accessToken だけを正しいものとして扱う。
+billing_mode = "ok"
+billing_fail_next = 0
+billing_seq = 0
+billing_last_access = None
+BILLING_SESSION = "fake-session"
+BILLING_ERRORS = {
+    "429": (429, "billing_rate_limited", "購入状態の確認が集中しています。少し待って再度お試しください。"),
+    "503": (503, "billing_unavailable", "購入状態を確認できませんでした。再購入せず、しばらくしてから再度お試しください。"),
+    "401": (401, "billing_unauthorized", "購入状態を確認できませんでした。再購入せず、しばらくしてから再度お試しください。"),
+    "notfound": (400, "purchase_not_found", "購入が見つかりませんでした。"),
+}
 
 
 def fixture(name):
@@ -75,17 +88,47 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(raw)
 
+    def has_auth(self):
+        return self.headers.get("Authorization") is not None
+
+    def is_pro_request(self):
+        """Authorization が最後に発行した accessToken と一致する(X-Billing-Session も正しい)ときだけ true。"""
+        return (billing_last_access is not None
+                and self.headers.get("Authorization") == f"Bearer {billing_last_access}"
+                and self.headers.get("X-Billing-Session") == BILLING_SESSION)
+
+    def reject_bad_authorization(self, path):
+        """本物のサーバーと同じく、課金以外の経路でも Authorization が正しくなければ 401 にする。返したら true。"""
+        if not self.has_auth() or path.startswith(("/debug/", "/img/")):
+            return False
+        if self.is_pro_request():
+            return False
+        self.reply(401, {"error": "billing_unauthorized",
+                         "message": "購入状態を確認できませんでした。再購入せず、しばらくしてから再度お試しください。"})
+        return True
+
     def do_GET(self):
-        global remaining, rank_override, notice_override
+        global remaining, rank_override, notice_override, billing_mode, billing_fail_next
         url = urlparse(self.path)
         query = parse_qs(url.query)
-        print(f"GET {self.path}", flush=True)
+        print(f"GET {self.path} auth={'yes' if self.has_auth() else 'no'}", flush=True)
+        if self.reject_bad_authorization(url.path):
+            return
+        pro = self.is_pro_request()
         if url.path == "/health":
             self.reply(200, b"ok", "text/plain")
         elif url.path == "/img/test.png":
             self.reply(200, TEST_PNG, "image/png")
         elif url.path == "/api/notice":
             self.reply(200, notice_override if notice_override is not None else fixture("notice.json"))
+        elif url.path == "/debug/billing":
+            if "mode" in query and query["mode"][0] in ("ok", "expired", *BILLING_ERRORS.keys()):
+                billing_mode = query["mode"][0]
+            if query.get("fail_next", [""])[0].isdigit():
+                billing_fail_next = int(query["fail_next"][0])
+            self.reply(200, {"mode": billing_mode, "fail_next": billing_fail_next})
+        elif url.path == "/api/quota" and pro:
+            self.reply(200, {"unlimited": True, "reason": "pro"})
         elif url.path == "/api/quota":
             self.reply(200, {"unitsRemaining": remaining, "baseRemaining": remaining,
                              "adAvailable": True, "capReached": False})
@@ -102,10 +145,14 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 data = fixture("search-keepa.json")
                 data["imageUrl"] = "http://10.0.2.2:8787/img/test.png"
-                data["quota"] = {"unitsRemaining": remaining}
+                if pro:
+                    data.pop("quota", None)
+                else:
+                    data["quota"] = {"unitsRemaining": remaining}
                 if rank_override is not None:
                     data["salesRank"] = rank_override
-                remaining = max(0, remaining - 1)
+                if not pro:
+                    remaining = max(0, remaining - 1)
                 self.reply(200, data)
         elif url.path == "/debug/graph":
             global graph_fail, graph_rich
@@ -133,7 +180,10 @@ class Handler(BaseHTTPRequestHandler):
             if graph_fail:
                 self.reply(500, {"error": "internal"})
             else:
-                self.reply(200, rich_graph() if graph_rich else shifted_graph())
+                data = rich_graph() if graph_rich else shifted_graph()
+                if pro:
+                    data.pop("quota", None)
+                self.reply(200, data)
         else:
             self.reply(404, {"error": "not_found"})
 
@@ -142,6 +192,9 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         length = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(length) if length else b""
+        if url.path.startswith("/api/billing/"):
+            self.handle_billing(url.path)
+            return
         # PostHog Android 4.3.3 は /i/v1/analytics/events へ送る(旧来の /batch も同じ形で受ける)。
         if url.path.rstrip("/") not in ("/batch", "/i/v1/analytics/events"):
             print(f"POST {url.path}", flush=True)
@@ -162,6 +215,40 @@ class Handler(BaseHTTPRequestHandler):
             print(f"POST {url.path} event={event.get('event')} lib={props.get('$lib')} os_name={props.get('$os_name')} keys=[{keys}]",
                   flush=True)
         self.reply(200, {"status": 1})
+
+    def handle_billing(self, path):
+        """課金の偽の経路。値(session・トークン・purchaseToken)は出力しない。"""
+        global billing_fail_next, billing_seq, billing_last_access
+        print(f"POST {path} auth={'yes' if self.has_auth() else 'no'}", flush=True)
+        if path == "/api/billing/session":
+            self.reply(200, {"session": BILLING_SESSION, "appAccountToken": "00000000-0000-4000-8000-000000000001"})
+            return
+        if path not in ("/api/billing/google/verify", "/api/billing/refresh"):
+            self.reply(404, {"error": "not_found"})
+            return
+        if self.headers.get("X-Billing-Session") is None:
+            status, code, message = BILLING_ERRORS["401"]
+            self.reply(status, {"error": code, "message": message})
+            return
+        if billing_fail_next > 0:
+            billing_fail_next -= 1
+            status, code, message = BILLING_ERRORS["503"]
+            self.reply(status, {"error": code, "message": message})
+            return
+        if billing_mode in BILLING_ERRORS:
+            status, code, message = BILLING_ERRORS[billing_mode]
+            self.reply(status, {"error": code, "message": message})
+            return
+        billing_seq += 1
+        if billing_mode == "expired":
+            billing_last_access = None
+            self.reply(200, {"pro": False, "pending": False, "provisional": False, "expiresAt": 0,
+                             "accessToken": None, "refreshToken": f"fake-refresh-{billing_seq}"})
+            return
+        billing_last_access = f"fake-access-{billing_seq}"
+        self.reply(200, {"pro": True, "pending": False, "provisional": False,
+                         "expiresAt": int(time.time() * 1000) + 15 * 60 * 1000,
+                         "accessToken": billing_last_access, "refreshToken": f"fake-refresh-{billing_seq}"})
 
     def log_message(self, *args):
         pass
