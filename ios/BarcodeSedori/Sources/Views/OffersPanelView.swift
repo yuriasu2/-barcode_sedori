@@ -65,7 +65,7 @@ struct OffersPanelView: View {
         }
     }
 
-    /// ロック時のぼかしダミーオファー + 鍵オーバーレイ(タップはパネルのonTapGestureでペイウォールへ)。
+    /// ロック時のぼかしダミーオファー + 案内文(タップはパネルのonTapGestureでペイウォールへ)。
     private var lockedOffersTeaser: some View {
         ZStack {
             VStack(alignment: .leading, spacing: 4) {
@@ -86,8 +86,8 @@ struct OffersPanelView: View {
             .blur(radius: 4)
             .accessibilityHidden(true)
 
+            // 鍵アイコンは置かない(文言だけで「連携すると見られる」ことは伝わり、鍵は有料機能と誤解されやすいため)。
             VStack(spacing: 2) {
-                LockIconView(size: 18)
                 Text("価格一覧はAmazon連携で表示")
                     .font(.caption2)
                     .fontWeight(.bold)
