@@ -1189,10 +1189,11 @@ class SearchViewModelTest {
     fun graphStaysVisibleWhenQuotaHitsZeroBeforeLoadedCallback() {
         searchLinkedWithQuota(1)
         awaitValue(vm.showsGraph, true)
+        // 結果の反映のあとに OkHttp のスレッドで行う履歴の書き込みまで待つ(そのスレッドの派生値の計算が終わっている印)。
+        awaitHistory(1)
         // 本番の順: グラフの取得で残量が 0 になる → 直後に onGraphLoaded。
         quota.apply(QuotaInfo(unitsRemaining = 0))
-        // 派生の値が 0 を反映するのを待ってから(古い true を読まないため)、取得完了を通知する。
-        awaitValue(vm.showsGraph, false)
+        assertEquals(0, quota.state.value.unitsRemaining)
         vm.onGraphLoaded("B000000001")
         awaitValue(vm.showsGraph, true)
         awaitValue(vm.showsGraphQuotaGuidance, false)

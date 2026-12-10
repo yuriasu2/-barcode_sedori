@@ -530,6 +530,7 @@ class BillingClientTest {
         grant(access = "acc2", refresh = "ref2")
         runBlocking { c.authorization(true) }
         assertEquals(1, secure.setCalls.size)
+        assertTrue(secure.setCalls.all { !it.second })
         // authorization() が資格を取り直す経路(refresh が 401 → 購入を問い合わせて検証)
         secure.setCalls.clear()
         lookup = PurchaseLookup.Found("tok")
@@ -538,6 +539,7 @@ class BillingClientTest {
         grant()
         runBlocking { c.authorization(true) }
         assertTrue(secure.setCalls.isNotEmpty())
+        assertTrue(secure.setCalls.all { !it.second })
         // dropGrant()
         secure.setCalls.clear()
         runBlocking { c.markNotPro() }

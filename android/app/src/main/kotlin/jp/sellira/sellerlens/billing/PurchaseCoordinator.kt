@@ -253,7 +253,8 @@ class PurchaseCoordinator(
 
     private suspend fun applyUpdate(token: String) {
         try {
-            verify(token, purchaseRetryDelaysMs, userInitiated = true)
+            // Play からの通知は、アプリで操作中とは限らない(保留の完了・再登録・遅れた結果)ので、鍵の作り直しは許さない。
+            verify(token, purchaseRetryDelaysMs, userInitiated = false)
             _uiState.update { it.copy(isPurchaseSyncPending = false) }
         } catch (_: BillingPending) {
             _uiState.update { it.copy(isPurchaseSyncPending = true) }
@@ -276,7 +277,7 @@ class PurchaseCoordinator(
     }
 
     /**
-     * サーバーに確認する。[userInitiated] は、購入・復元・購入の更新(利用者の操作から始まる経路)だけ true で、
+     * サーバーに確認する。[userInitiated] は、購入フローの結果の検証と復元(利用者の操作から始まる経路)だけ true で、
      * 資格の保存での鍵の作り直しを許す。起動時・復帰時の自動の再確認([refresh])は false。
      * [BillingPending] なら [delays] の各値だけ待ってやり直し、最後まで失敗したら最後の例外を投げる。 */
     private suspend fun verify(token: String, delays: List<Long>, userInitiated: Boolean): Boolean {

@@ -49,8 +49,8 @@ interface ProVerifier {
 
     /**
      * サーバーが返した pro。やり直せる失敗は [BillingPending]。
-     * [userInitiated] が true(購入直後の検証・購入の復元・購入の更新)のときだけ、資格の保存で鍵の作り直しを許す。
-     * 起動時・復帰時の自動の同期は false(裏の保存で保存先を全消去しないため)。
+     * [userInitiated] が true(アプリ内の購入フローの結果の検証・購入の復元)のときだけ、資格の保存で鍵の作り直しを許す。
+     * Play からの購入更新の通知・起動時・復帰時の自動の同期は false(裏の保存で保存先を全消去しないため)。
      */
     suspend fun synchronize(purchaseToken: String, userInitiated: Boolean = false): Boolean
 

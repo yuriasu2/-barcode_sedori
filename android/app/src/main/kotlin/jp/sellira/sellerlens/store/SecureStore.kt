@@ -25,7 +25,7 @@ interface SecureStore {
     /**
      * 保存できたら true。鍵の用意や暗号化に失敗したら false。
      * [recreateOnDeadKey] が true のときだけ、鍵が使えないと確定した場合に、保存を空にして鍵を作り直してよい
-     * (利用者が今まさに行っている操作用: 連携・Keepa キーの保存、課金の購入の開始・購入直後の検証・復元。
+     * (利用者が今まさに行っている操作用: 連携・Keepa キーの保存、課金の購入の開始・購入フローの結果の検証・復元。
      * 約15分ごとの更新や起動時・復帰時の自動の同期など、裏の保存では false のままにする)。
      */
     fun set(key: String, value: String, recreateOnDeadKey: Boolean = false): Boolean
