@@ -3,10 +3,12 @@ package jp.sellira.sellerlens.api
 import jp.sellira.sellerlens.models.AdminQuotaResetResult
 import jp.sellira.sellerlens.models.AdsResponse
 import jp.sellira.sellerlens.models.GraphData
+import jp.sellira.sellerlens.models.KeepaTestResult
 import jp.sellira.sellerlens.models.NoticeResponse
 import jp.sellira.sellerlens.models.QuotaInfo
 import jp.sellira.sellerlens.models.SearchResult
 import jp.sellira.sellerlens.models.ServerNotice
+import jp.sellira.sellerlens.models.SpApiTestResult
 import jp.sellira.sellerlens.store.SettingsStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -74,6 +76,14 @@ class ApiClient(
     /** GET /api/quota */
     suspend fun quota(): QuotaInfo =
         perform("GET", "/api/quota", serializer = QuotaInfo.serializer())
+
+    /** GET /api/spapi/test — 連携の接続テスト(連携のヘッダーは共通処理で付く)。 */
+    suspend fun spapiTest(): SpApiTestResult =
+        perform("GET", "/api/spapi/test", serializer = SpApiTestResult.serializer())
+
+    /** GET /api/keepa-test — Keepa キーの接続テスト(Pro で保存済みのキーがあるときだけヘッダーが付く)。 */
+    suspend fun keepaTest(): KeepaTestResult =
+        perform("GET", "/api/keepa-test", serializer = KeepaTestResult.serializer())
 
     /** GET /api/ads?platform=android — サーバー管理型広告の配信設定(認証不要)。 */
     suspend fun fetchAds(): AdsResponse =

@@ -2,6 +2,7 @@ package jp.sellira.sellerlens
 
 import android.app.Application
 import android.content.Context
+import android.os.SystemClock
 import android.provider.Settings
 import jp.sellira.sellerlens.ads.AdsConfigStore
 import jp.sellira.sellerlens.ads.AdsRuntime
@@ -17,6 +18,7 @@ import jp.sellira.sellerlens.billing.FakeBillingMode
 import jp.sellira.sellerlens.billing.GooglePlayBillingGateway
 import jp.sellira.sellerlens.billing.PlayBillingGateway
 import jp.sellira.sellerlens.billing.PurchaseCoordinator
+import jp.sellira.sellerlens.link.AmazonLinkCoordinator
 import jp.sellira.sellerlens.store.AppNavigation
 import jp.sellira.sellerlens.store.DataStoreKeyValueStore
 import jp.sellira.sellerlens.store.DeviceIdentifier
@@ -112,6 +114,15 @@ class AppContainer(context: Context) {
         deviceIdentifier.current,
         authorizer = billing,
         isProCached = { entitlements.isPro.value },
+    )
+
+    /** Amazon 連携の開始と戻りの処理。 */
+    val amazonLink: AmazonLinkCoordinator = AmazonLinkCoordinator(
+        settings = settings,
+        analytics = analytics,
+        serverUrl = { settings.serverURLString.value },
+        isDebug = BuildConfig.DEBUG,
+        elapsedMs = SystemClock::elapsedRealtime,
     )
 
     /** 広告の配信設定と自社広告の計測。`start()` は RootScreen から。 */

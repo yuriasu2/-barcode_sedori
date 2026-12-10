@@ -37,6 +37,12 @@ class SpApiAuthCallbackTest {
     }
 
     @Test
+    fun userinfoOrPortMakesItNotOurs() {
+        assertEquals(SpApiAuthCallback.NotOurs, parse("barcodesedori://user@spapi-auth?v=2&epk=$e&iv=$i&ct=$c"))
+        assertEquals(SpApiAuthCallback.NotOurs, parse("barcodesedori://spapi-auth:80?v=2&epk=$e&iv=$i&ct=$c"))
+    }
+
+    @Test
     fun foreignSchemeOrHostIsNotOurs() {
         assertEquals(SpApiAuthCallback.NotOurs, parse("https://spapi-auth?v=2&epk=$e&iv=$i&ct=$c"))
         assertEquals(SpApiAuthCallback.NotOurs, parse("barcodesedori://other?v=2&epk=$e&iv=$i&ct=$c"))

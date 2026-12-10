@@ -1,16 +1,9 @@
 package jp.sellira.sellerlens.link
 
 import java.io.File
-import java.math.BigInteger
 import java.security.KeyFactory
-import java.security.KeyPairGenerator
-import java.security.spec.ECGenParameterSpec
 import java.security.spec.PKCS8EncodedKeySpec
 import java.util.Base64
-import javax.crypto.Cipher
-import javax.crypto.KeyAgreement
-import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.SecretKeySpec
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -33,31 +26,6 @@ class SpApiAuthCryptoTest {
         val file = File("../../server/test/fixtures/spapi-auth-v2-vector.json")
         if (!file.exists()) fail("既知の入力が見つからない: ${file.absolutePath}")
         return Json.parseToJsonElement(file.readText()).jsonObject
-    }
-
-    /** テスト側でサーバー役を務める(使い捨て鍵 → ECDH → HKDF → AES-GCM)。 */
-    private fun serverEncrypt(appPublic: ByteArray, plaintext: ByteArray): Triple<ByteArray, ByteArray, ByteArray> {
-        val eph = SpApiAuthCrypto.generateKeyPair()
-        val spec = java.security.AlgorithmParameters.getInstance("EC").apply {
-            init(ECGenParameterSpec("secp256r1"))
-        }.getParameterSpec(java.security.spec.ECParameterSpec::class.java)
-        val point = java.security.spec.ECPoint(
-            BigInteger(1, appPublic.copyOfRange(1, 33)),
-            BigInteger(1, appPublic.copyOfRange(33, 65)),
-        )
-        val appKey = KeyFactory.getInstance("EC").generatePublic(java.security.spec.ECPublicKeySpec(point, spec))
-        val shared = KeyAgreement.getInstance("ECDH").run {
-            init(eph.privateKey)
-            doPhase(appKey, true)
-            generateSecret()
-        }
-        val label = SpApiAuthCrypto.LABEL.toByteArray(Charsets.UTF_8)
-        val key = SpApiAuthCrypto.hkdfSha256(shared, ByteArray(32), label + eph.publicKeyRaw + appPublic, 32)
-        val iv = ByteArray(12).also { java.security.SecureRandom().nextBytes(it) }
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv))
-        cipher.updateAAD(label)
-        return Triple(eph.publicKeyRaw, iv, cipher.doFinal(plaintext))
     }
 
     @Test
@@ -126,6 +94,12 @@ class SpApiAuthCryptoTest {
         val app = SpApiAuthCrypto.generateKeyPair()
         val (epk, iv, ct) = serverEncrypt(app.publicKeyRaw, "hello".toByteArray())
         assertNull(SpApiAuthCrypto.decrypt(app, epk.clone().also { it[64] = (it[64].toInt() xor 1).toByte() }, iv, ct))
+        val badY = epk.clone().also { it[64] = (it[64].toInt() xor 1).toByte() }
+        assertFalse(SpApiAuthCrypto.isOnCurve(badY))
+        assertTrue(SpApiAuthCrypto.isOnCurve(epk))
+        // X が素数 p 以上の値でも曲線上とは認めない
+        val bigX = epk.clone().also { for (i in 1..32) it[i] = 0xFF.toByte() }
+        assertFalse(SpApiAuthCrypto.isOnCurve(bigX))
         assertNull(SpApiAuthCrypto.decrypt(app, epk.copyOf(64), iv, ct))
         assertNull(SpApiAuthCrypto.decrypt(app, epk.clone().also { it[0] = 0x02 }, iv, ct))
     }

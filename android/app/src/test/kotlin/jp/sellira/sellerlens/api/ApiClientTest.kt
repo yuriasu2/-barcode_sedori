@@ -100,6 +100,54 @@ class ApiClientTest {
         return thrown
     }
 
+    // ---- 接続テスト ----
+
+    @Test
+    fun spapiTestCallsEndpointAndReadsResult() {
+        server.enqueue(ok("""{"ok":false,"message":"x"}"""))
+        val r = runBlocking { client().spapiTest() }
+        assertFalse(r.ok)
+        assertEquals("x", r.message)
+        val req = next()
+        assertEquals("GET", req.method)
+        assertEquals("/api/spapi/test", req.url.encodedPath)
+    }
+
+    @Test
+    fun keepaTestCallsEndpointAndReadsResult() {
+        server.enqueue(ok("""{"ok":true,"tokensLeft":300}"""))
+        val r = runBlocking { client().keepaTest() }
+        assertTrue(r.ok)
+        assertEquals(300, r.tokensLeft)
+        val req = next()
+        assertEquals("GET", req.method)
+        assertEquals("/api/keepa-test", req.url.encodedPath)
+    }
+
+    @Test
+    fun connectionTestsSendLinkAndKeepaHeaders() {
+        seed(token = "fake-refresh-token", seller = "A000FAKESELLER", enabled = true, keepa = "fake-keepa-key")
+        server.enqueue(ok("""{"ok":true}"""))
+        server.enqueue(ok("""{"ok":true}"""))
+        runBlocking {
+            client(isPro = true).spapiTest()
+            client(isPro = true).keepaTest()
+        }
+        val a = next()
+        assertEquals("fake-refresh-token", a.headers["X-Spapi-Refresh-Token"])
+        assertEquals("A000FAKESELLER", a.headers["X-Spapi-Seller-Id"])
+        val b = next()
+        assertEquals("fake-keepa-key", b.headers["X-Keepa-Key"])
+    }
+
+    @Test
+    fun connectionTestsMapHttp400() {
+        server.enqueue(ok("{}", 400))
+        expectError<ApiError.Http> { client().spapiTest() }
+        server.enqueue(ok("{}", 400))
+        expectError<ApiError.Http> { client().keepaTest() }
+    }
+
     // ---- ヘッダー ----
 
     @Test

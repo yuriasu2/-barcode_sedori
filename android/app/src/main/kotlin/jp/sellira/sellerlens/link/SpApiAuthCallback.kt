@@ -13,7 +13,7 @@ data class SpApiCredentials(val refreshToken: String, val sellerId: String) {
 
 /** 連携の戻り URL(`barcodesedori://spapi-auth?v=2&epk=…&iv=…&ct=…`)の解析結果。 */
 sealed interface SpApiAuthCallback {
-    /** スキームかホストが違う。 */
+    /** スキームか authority が違う(userinfo・ポート付きも含む)。 */
     data object NotOurs : SpApiAuthCallback
 
     /** 自分宛てだが受け付けない形。 */
@@ -34,7 +34,7 @@ sealed interface SpApiAuthCallback {
             } catch (_: Exception) {
                 return NotOurs
             }
-            if (uri.scheme?.lowercase() != SCHEME || uri.host?.lowercase() != HOST) return NotOurs
+            if (uri.scheme?.lowercase() != SCHEME || uri.rawAuthority?.lowercase() != HOST) return NotOurs
 
             val query = uri.rawQuery ?: return Rejected
             val params = HashMap<String, String>()
