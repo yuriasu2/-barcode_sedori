@@ -8,6 +8,7 @@ import jp.sellira.sellerlens.fakes.RecordingSink
 import jp.sellira.sellerlens.models.CodeType
 import jp.sellira.sellerlens.models.QuotaInfo
 import jp.sellira.sellerlens.store.EntitlementStore
+import jp.sellira.sellerlens.store.PaywallController
 import jp.sellira.sellerlens.store.HistoryChunkStorage
 import jp.sellira.sellerlens.store.ScanHistoryStore
 import jp.sellira.sellerlens.store.ReviewPromptController
@@ -59,6 +60,7 @@ class SearchViewModelTest {
     private val sink = RecordingSink()
     private val reviewPrefs = InMemoryKeyValueStore()
     private lateinit var review: ReviewPromptController
+    private lateinit var paywall: PaywallController
     private lateinit var vm: SearchViewModel
     private val haptics = mutableListOf<Unit>()
     private lateinit var hapticScope: CoroutineScope
@@ -82,7 +84,8 @@ class SearchViewModelTest {
         reviewPrefs.put("review.searchCount", 10)
         reviewPrefs.put("review.activeDayCount", 2)
         review = newReview()
-        vm = SearchViewModel(api, history, quota, cooldown, entitlements, settings, Analytics(sink), review)
+        paywall = PaywallController(Analytics(sink), review)
+        vm = SearchViewModel(api, history, quota, cooldown, entitlements, settings, Analytics(sink), review, paywall)
         hapticScope = CoroutineScope(Job() + Dispatchers.Main)
         hapticScope.launch { vm.hapticEvents.collect { haptics += it } }
     }
@@ -417,7 +420,7 @@ class SearchViewModelTest {
             HistoryChunkStorage(File(tmp.root, "slow_history"), 5000, ZoneId.of("Asia/Tokyo")),
             kotlinx.coroutines.test.StandardTestDispatcher(),
         )
-        val slowVm = SearchViewModel(api, slowHistory, quota, cooldown, entitlements, settings, Analytics(sink), review)
+        val slowVm = SearchViewModel(api, slowHistory, quota, cooldown, entitlements, settings, Analytics(sink), review, paywall)
         enqueue(okBody)
         slowVm.submitManual("4901234567894")
         val s = runBlocking {
@@ -537,6 +540,8 @@ class SearchViewModelTest {
     }
 
     private val quotaRequests = java.util.concurrent.atomic.AtomicInteger()
+    private val searchRequests = java.util.concurrent.atomic.AtomicInteger()
+    private fun searchRequestCount() = searchRequests.get()
     @Volatile private var serverUp = false
     @Volatile private var searchDelayMs = 0L
     @Volatile private var quotaBody = """{"unitsRemaining":5,"baseRemaining":5}"""
@@ -547,6 +552,7 @@ class SearchViewModelTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.url.encodedPath
                 if (path == "/api/quota") quotaRequests.incrementAndGet()
+                if (path == "/api/search") searchRequests.incrementAndGet()
                 if (!serverUp) {
                     return MockResponse.Builder().onRequestStart(mockwebserver3.SocketEffect.CloseSocket()).build()
                 }
@@ -642,7 +648,7 @@ class SearchViewModelTest {
         serverUp = true
         quota.apply(QuotaInfo(unitsRemaining = 0))
         val proVm = SearchViewModel(
-            api, history, quota, cooldown, EntitlementStore(initialServerPro = true), settings, Analytics(sink), review,
+            api, history, quota, cooldown, EntitlementStore(initialServerPro = true), settings, Analytics(sink), review, paywall,
         )
         proVm.onResume()
         // 要求が出るなら取り直しのジョブが作られる。作られていなければ要求は0件。
@@ -708,5 +714,48 @@ class SearchViewModelTest {
         vm.submitManual("4901234567894")
         awaitIdle()
         assertFalse(review.consumeEligibility())
+    }
+
+    @Test
+    fun searchWhileExhaustedOpensPaywall() {
+        installRoutingServer()
+        quota.apply(QuotaInfo(unitsRemaining = 0))
+        serverUp = true
+        vm.submitManual("4901234567894")
+        assertEquals(listOf("quota_exhausted", "paywall_shown"), sink.events.map { it.first })
+        assertEquals(mapOf<String, Any>("trigger" to "search_quota_guard"), sink.events[1].second)
+        assertEquals(jp.sellira.sellerlens.analytics.AnalyticsEvent.PaywallTrigger.SEARCH_QUOTA_GUARD, paywall.trigger.value)
+        assertEquals(0, searchRequestCount())
+        assertFalse(review.consumeEligibility())
+    }
+
+    @Test
+    fun proNeverSeesQuotaPaywall() {
+        enqueue(okBody)
+        quota.apply(QuotaInfo(unitsRemaining = 0))
+        val proVm = SearchViewModel(
+            api, history, quota, cooldown, EntitlementStore(initialServerPro = true), settings, Analytics(sink), review, paywall,
+        )
+        proVm.submitManual("4901234567894")
+        assertEquals("4901234567894", requestedCode())
+        assertTrue(sink.events.none { it.first == "paywall_shown" })
+        assertNull(paywall.trigger.value)
+    }
+
+    @Test
+    fun ocrLimitAlertUpgradeOpensPaywall() {
+        repeat(ScanQuotaStore.FREE_OCR_DAILY_LIMIT) { assertTrue(quota.registerOcrUseIfAllowed()) }
+        vm.setScanMode(ScanMode.OCR)
+        assertTrue(vm.uiState.value.showsOcrLimitAlert)
+        vm.upgradeFromOcrLimitAlert()
+        assertFalse(vm.uiState.value.showsOcrLimitAlert)
+        assertEquals(jp.sellira.sellerlens.analytics.AnalyticsEvent.PaywallTrigger.OCR_LIMIT_ALERT, paywall.trigger.value)
+        assertEquals(listOf("paywall_shown"), sink.events.map { it.first })
+    }
+
+    @Test
+    fun quotaOverlayUpgradeOpensPaywall() {
+        vm.showQuotaPaywall()
+        assertEquals(jp.sellira.sellerlens.analytics.AnalyticsEvent.PaywallTrigger.SCAN_QUOTA_OVERLAY, paywall.trigger.value)
     }
 }

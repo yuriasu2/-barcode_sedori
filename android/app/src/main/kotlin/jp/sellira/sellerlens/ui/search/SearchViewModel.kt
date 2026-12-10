@@ -11,6 +11,7 @@ import jp.sellira.sellerlens.models.ScanHistoryItem
 import jp.sellira.sellerlens.models.SearchResult
 import jp.sellira.sellerlens.scanner.ScanEmitter
 import jp.sellira.sellerlens.store.EntitlementStore
+import jp.sellira.sellerlens.store.PaywallController
 import jp.sellira.sellerlens.store.ReviewPromptController
 import jp.sellira.sellerlens.store.ScanHistoryStore
 import jp.sellira.sellerlens.store.ScanQuotaStore
@@ -68,6 +69,7 @@ class SearchViewModel(
     private val settings: SettingsStore,
     private val analytics: Analytics,
     private val review: ReviewPromptController,
+    private val paywall: PaywallController,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SearchUiState())
@@ -160,9 +162,12 @@ class SearchViewModel(
         // アプリを開いたまま日付が変わった場合に備える。
         quota.resetForNewDayIfNeeded()
         val unlimited = SearchPolicy.isSearchUnlimited(entitlements.isPro.value, false)
-        // 枠切れは専用の表示が理由を示しているので、ここでは何も言わない。
         if (!unlimited && !quota.state.value.canScanToday) {
             refreshQuotaIfExhausted()
+            // 枠切れの表示だけでなく、入力した操作に対してペイウォールで案内する。
+            review.recordNegativeEvent()
+            analytics.capture(AnalyticsEvent.QuotaExhausted)
+            paywall.show(AnalyticsEvent.PaywallTrigger.SEARCH_QUOTA_GUARD)
             return
         }
         val remaining = cooldownRemaining()
@@ -306,6 +311,17 @@ class SearchViewModel(
 
     fun dismissOcrLimitAlert() {
         _uiState.update { it.copy(showsOcrLimitAlert = false) }
+    }
+
+    /** OCR 上限のダイアログの「アップグレード」。ダイアログを閉じてペイウォールを出す。 */
+    fun upgradeFromOcrLimitAlert() {
+        dismissOcrLimitAlert()
+        paywall.show(AnalyticsEvent.PaywallTrigger.OCR_LIMIT_ALERT)
+    }
+
+    /** 無料枠切れの表示の「Proにアップグレード」。 */
+    fun showQuotaPaywall() {
+        paywall.show(AnalyticsEvent.PaywallTrigger.SCAN_QUOTA_OVERLAY)
     }
 
     fun dismissInvalidCodeAlert() {

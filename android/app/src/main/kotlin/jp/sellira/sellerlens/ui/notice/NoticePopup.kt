@@ -53,7 +53,7 @@ import jp.sellira.sellerlens.models.NoticeLevel
 import jp.sellira.sellerlens.models.ServerNotice
 
 private val InfoColor = Color(0xFF3B82F6)
-private val WarningColor = Color(0xFFF97316)
+internal val WarningColor = Color(0xFFF97316)
 
 /** カードの最大幅。幅の広い画面で横に伸びないようにする(中央寄せ)。 */
 private val MaxCardWidth = 400.dp

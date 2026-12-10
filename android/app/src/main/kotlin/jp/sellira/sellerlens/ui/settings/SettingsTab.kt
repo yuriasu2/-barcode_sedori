@@ -112,6 +112,9 @@ private fun SettingsContent(
             modifier = Modifier.padding(top = 24.dp, bottom = 16.dp),
         )
 
+        PlanSection(container)
+        Spacer(Modifier.height(24.dp))
+
         // コンパイル時定数で囲み、リリースでは ServerSection を R8 が取り除けるようにする。
         if (BuildConfig.DEBUG) {
             ServerSection(viewModel)
@@ -187,9 +190,9 @@ private fun SettingsContent(
 }
 
 @Composable
-private fun SettingsRow(
+internal fun SettingsRow(
     title: String,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)? = null,
     color: Color = MaterialTheme.colorScheme.onSurface,
     trailing: @Composable (() -> Unit)? = null,
 ) {
@@ -197,7 +200,7 @@ private fun SettingsRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clickable(onClick = onClick),
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -223,7 +226,7 @@ private fun SettingsSwitchRow(title: String, checked: Boolean, onCheckedChange: 
 }
 
 @Composable
-private fun SectionTitle(text: String) {
+internal fun SectionTitle(text: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.labelLarge,

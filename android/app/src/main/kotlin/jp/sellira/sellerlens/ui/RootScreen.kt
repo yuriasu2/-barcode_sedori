@@ -29,6 +29,7 @@ import jp.sellira.sellerlens.AppContainer
 import jp.sellira.sellerlens.R
 import jp.sellira.sellerlens.ui.common.openInBrowser
 import jp.sellira.sellerlens.ui.notice.NoticePopup
+import jp.sellira.sellerlens.ui.paywall.PaywallScreen
 import jp.sellira.sellerlens.ui.products.ProductsTab
 import jp.sellira.sellerlens.ui.purchase.PurchaseTab
 import jp.sellira.sellerlens.ui.search.SearchTab
@@ -49,6 +50,7 @@ fun RootScreen(container: AppContainer) {
     val navigation = container.navigation
     val selected by navigation.selectedTab.collectAsStateWithLifecycle()
     val notice by container.notices.pending.collectAsStateWithLifecycle()
+    val paywallTrigger by container.paywall.trigger.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val saveableStateHolder = rememberSaveableStateHolder()
 
@@ -91,6 +93,9 @@ fun RootScreen(container: AppContainer) {
             }
         }
     }
+
+    // ペイウォールは画面全体を覆う別ウィンドウ。出ている間、下の画面は操作できない(検索タブのカメラも止まる)。
+    if (paywallTrigger != null) PaywallScreen(container)
 
     // 下部タブより前面(別ウィンドウのダイアログ)に重ねる。出ている間、下の画面は操作できない。
     notice?.let { n ->

@@ -21,6 +21,7 @@ import jp.sellira.sellerlens.store.GraphRepository
 import jp.sellira.sellerlens.store.HistoryChunkStorage
 import jp.sellira.sellerlens.store.KeystoreSecureStore
 import jp.sellira.sellerlens.store.NoticeStore
+import jp.sellira.sellerlens.store.PaywallController
 import jp.sellira.sellerlens.store.ReviewPromptController
 import jp.sellira.sellerlens.store.ScanHistoryStore
 import jp.sellira.sellerlens.store.ScanQuotaStore
@@ -111,6 +112,9 @@ class AppContainer(context: Context) {
     val graphs: GraphRepository = GraphRepository(apiClient, graphArchive, quota)
 
     val review: ReviewPromptController = ReviewPromptController(prefs, BuildConfig.VERSION_NAME)
+
+    /** ペイウォールを出すかどうか。RootScreen が見て、検索・設定などが show する。 */
+    val paywall: PaywallController = PaywallController(analytics, review)
 
     val notices: NoticeStore = NoticeStore(apiClient, prefs, appScope, onNoticeFetched = review::recordNegativeEvent)
 

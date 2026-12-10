@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -88,6 +90,7 @@ fun SearchTab(
                 settings = container.settings,
                 analytics = container.analytics,
                 review = container.review,
+                paywall = container.paywall,
             ) as T
         },
     )
@@ -96,6 +99,7 @@ fun SearchTab(
     val quotaState by container.quota.state.collectAsStateWithLifecycle()
     val showsGraph by viewModel.showsGraph.collectAsStateWithLifecycle()
     val isPro by container.entitlements.isPro.collectAsStateWithLifecycle()
+    val paywallTrigger by container.paywall.trigger.collectAsStateWithLifecycle()
     val linkKinds by container.settings.linkButtons.collectAsStateWithLifecycle()
     val searchByModelNumber by container.settings.linkSearchByModelNumber.collectAsStateWithLifecycle()
     val pendingDebugCode by container.navigation.pendingDebugSearchCode.collectAsStateWithLifecycle()
@@ -170,7 +174,7 @@ fun SearchTab(
 
         Box(modifier = Modifier.fillMaxWidth().height(cameraHeight)) {
             ScannerView(
-                isActive = hasCameraPermission && !isQuotaExhausted,
+                isActive = hasCameraPermission && !isQuotaExhausted && paywallTrigger == null,
                 isOcrMode = state.scanMode == ScanMode.OCR,
                 onDetected = viewModel::onDetected,
                 modifier = Modifier.fillMaxSize(),
@@ -188,7 +192,18 @@ fun SearchTab(
                 modifier = Modifier.align(Alignment.Center),
             )
             if (isQuotaExhausted) {
-                QuotaExhaustedOverlay(actions = emptyList())
+                QuotaExhaustedOverlay(
+                    actions = listOf(
+                        QuotaAction(
+                            title = stringResource(R.string.quota_upgrade_title),
+                            subtitle = stringResource(R.string.quota_upgrade_subtitle),
+                            icon = Icons.Filled.Star,
+                            emphasized = true,
+                            enabled = true,
+                            onClick = viewModel::showQuotaPaywall,
+                        ),
+                    ),
+                )
             } else if (!hasCameraPermission && cameraRequestResolved) {
                 // 枠切れが優先。許可を求めている最中(ダイアログ表示中)は案内を重ねない。
                 CameraPermissionOverlay(onOpenSettings = { openAppSettings(context) })
@@ -233,8 +248,8 @@ fun SearchTab(
         AlertDialog(
             onDismissRequest = viewModel::dismissOcrLimitAlert,
             text = { Text(stringResource(R.string.search_ocr_limit)) },
-            // 「アップグレード」は段階3で足す。
-            confirmButton = { TextButton(onClick = viewModel::dismissOcrLimitAlert) { Text(stringResource(R.string.common_close)) } },
+            confirmButton = { TextButton(onClick = viewModel::upgradeFromOcrLimitAlert) { Text(stringResource(R.string.search_ocr_upgrade)) } },
+            dismissButton = { TextButton(onClick = viewModel::dismissOcrLimitAlert) { Text(stringResource(R.string.common_close)) } },
         )
     }
 }

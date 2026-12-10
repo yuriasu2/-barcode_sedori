@@ -28,7 +28,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import jp.sellira.sellerlens.R
 
-/** 枠切れオーバーレイのボタン1つ。段階1では使わない(Pro・動画・Amazon 連携のボタンは後の段階が足す)。 */
+/** 枠切れオーバーレイのボタン1つ。 */
 data class QuotaAction(
     val title: String,
     val subtitle: String?,
