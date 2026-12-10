@@ -9,15 +9,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -28,6 +29,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -36,6 +38,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import jp.sellira.sellerlens.R
@@ -130,7 +134,10 @@ private fun OffersPanel(
     modifier: Modifier = Modifier,
 ) {
     val sorted = if (locked) emptyList() else OfferDisplay.sorted(offers)
-    val hasMore = sorted.size > MAX_VISIBLE_ROWS
+    val scrollState = rememberScrollState()
+    // 折り返しで溢れた場合も含め、中身が高さの上限を超えているか(測定前は Int.MAX_VALUE なので除く)。
+    val overflows = !locked && scrollState.maxValue in 1 until Int.MAX_VALUE
+    val hasMore = overflows && scrollState.canScrollForward
     val tapModifier = if (isActionable) {
         // 押せる領域は 48dp 以上(パネルは見出し + 本文で常にそれ以上の高さ)。
         Modifier.clickable(role = Role.Button, onClick = onTap)
@@ -156,7 +163,7 @@ private fun OffersPanel(
             )
             // ▼ を出すときは、その分だけ下の余白を足す(最後の行と重ならないように)。
             Column(
-                modifier = Modifier.padding(start = 8.dp, top = 8.dp, end = 8.dp, bottom = if (hasMore) 14.dp else 8.dp),
+                modifier = Modifier.padding(start = 8.dp, top = 8.dp, end = 8.dp, bottom = if (overflows) 14.dp else 8.dp),
                 verticalArrangement = Arrangement.spacedBy(RowSpacing),
             ) {
                 when {
@@ -164,7 +171,7 @@ private fun OffersPanel(
                         SimplePriceRow(simpleLabel, simplePrice)
                         LockedTeaser()
                     }
-                    sorted.isNotEmpty() -> OfferRows(sorted, shippingKnown)
+                    sorted.isNotEmpty() -> OfferRows(sorted, shippingKnown, scrollState)
                     simplePrice != null -> SimplePriceRow(simpleLabel, simplePrice)
                     else -> Text(
                         text = stringResource(R.string.offers_empty),
@@ -188,31 +195,49 @@ private fun OffersPanel(
     }
 }
 
+private val LabelStyle = TextStyle(fontSize = 11.sp, lineHeight = RowLineHeight, color = Color.White)
+private val PriceStyle = TextStyle(fontSize = 12.sp, lineHeight = RowLineHeight, fontWeight = FontWeight.Bold, color = Color.White)
+
+/**
+ * 左にラベル、右寄せで価格の1行。1行に収まるなら横に並べ、収まらなければ価格を次の行へ折り返して右寄せにする。
+ * 価格だけで1行に収まらないとき(桁数の多い価格)の最後の手段として、価格を 11sp まで縮め、それでも入らなければ省略記号。
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun PriceText(text: String, modifier: Modifier = Modifier, fontWeight: FontWeight = FontWeight.Bold) {
-    // 狭いパネル・大きい文字でも1行に収める(収まらなければ 8sp まで縮める)。
-    Text(
-        text = text,
-        style = TextStyle(fontSize = 12.sp, lineHeight = RowLineHeight, fontWeight = fontWeight, color = Color.White, textAlign = TextAlign.End),
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 12.sp),
-        modifier = modifier,
-    )
+private fun LabelPriceRow(label: String, labelStyle: TextStyle, price: String, rowHeight: Dp) {
+    val gapPx = with(LocalDensity.current) { 4.dp.roundToPx() }
+    val rowPx = with(LocalDensity.current) { rowHeight.roundToPx() }
+    Layout(
+        content = {
+            Text(label, style = labelStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // 自然な幅を測るための価格(縮めない)。
+            Text(price, style = PriceStyle, maxLines = 1, softWrap = false)
+            // 価格だけで入らないときだけ使う、縮める価格。
+            Text(
+                price, style = PriceStyle, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 12.sp),
+            )
+        },
+    ) { measurables, constraints ->
+        val width = constraints.maxWidth
+        val label = measurables[0].measure(Constraints(maxWidth = width))
+        val natural = measurables[1].measure(Constraints())
+        val sameLine = label.width + gapPx + natural.width <= width
+        val price = if (natural.width <= width) natural else measurables[2].measure(Constraints(maxWidth = width))
+        val height = if (sameLine) rowPx else rowPx * 2
+        layout(width, height) {
+            label.placeRelative(0, (rowPx - label.height) / 2)
+            val priceRow = if (sameLine) 0 else rowPx
+            price.placeRelative(width - price.width, priceRow + (rowPx - price.height) / 2)
+        }
+    }
 }
 
 @Composable
 private fun SimplePriceRow(label: String, price: Int?) {
     if (price == null) return
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            text = label,
-            style = TextStyle(fontSize = 12.sp, lineHeight = RowLineHeight, fontWeight = FontWeight.Bold, color = Color.White),
-            maxLines = 1,
-        )
-        PriceText("¥$price", Modifier.weight(1f))
-    }
+    val rowHeight = with(LocalDensity.current) { RowLineHeight.toDp() }
+    LabelPriceRow(label, PriceStyle, "¥$price", rowHeight)
 }
 
 /** ロック中の見本(実データではない)。読み上げの対象から外し、ぼかす。案内文だけが読まれる。 */
@@ -255,29 +280,23 @@ private fun LockedTeaser() {
     }
 }
 
-/** オファーの全件。高さは最大5行分で、6件以上は中でスクロールする。行のキーは位置(同内容のオファーが2件あっても落ちない)。 */
+/** オファーの全件。高さは最大5行(折り返さない行)分で、超えたら中でスクロールする。行のキーは位置(同内容のオファーが2件あっても落ちない)。 */
 @Composable
-private fun OfferRows(sorted: List<Offer>, shippingKnown: Boolean) {
+private fun OfferRows(sorted: List<Offer>, shippingKnown: Boolean, scrollState: ScrollState) {
     val rowHeight = with(LocalDensity.current) { RowLineHeight.toDp() }
     val maxHeight = rowHeight * MAX_VISIBLE_ROWS + RowSpacing * (MAX_VISIBLE_ROWS - 1)
     Column(
-        modifier = Modifier.heightIn(max = maxHeight).verticalScroll(rememberScrollState()),
+        modifier = Modifier.heightIn(max = maxHeight).verticalScroll(scrollState),
         verticalArrangement = Arrangement.spacedBy(RowSpacing),
     ) {
         sorted.forEachIndexed { index, offer ->
-            androidx.compose.runtime.key(index) {
-                Row(
-                    modifier = Modifier.height(rowHeight),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = OfferDisplay.panelConditionLabel(offer),
-                        style = TextStyle(fontSize = 11.sp, lineHeight = RowLineHeight, color = Color.White),
-                        maxLines = 1,
-                    )
-                    PriceText(OfferDisplay.panelPriceLabel(offer, shippingKnown), Modifier.weight(1f))
-                }
+            key(index) {
+                LabelPriceRow(
+                    label = OfferDisplay.panelConditionLabel(offer),
+                    labelStyle = LabelStyle,
+                    price = OfferDisplay.panelPriceLabel(offer, shippingKnown),
+                    rowHeight = rowHeight,
+                )
             }
         }
     }

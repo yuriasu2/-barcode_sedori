@@ -97,7 +97,7 @@ class SearchViewModel(
     /** 検索結果の ASIN のグラフが端末(メモリ・保存ファイル)にあるか。あれば通信せずに描けるので、残量に関わらず出す。 */
     private val hasLocalGraph: suspend (String) -> Boolean = { false },
     /** ロック中のオファーのパネルを押したときに Amazon 連携の画面を開く。 */
-    private val navigation: AppNavigation = AppNavigation(),
+    private val navigation: AppNavigation,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SearchUiState())
@@ -423,11 +423,11 @@ class SearchViewModel(
      */
     fun onOffersTap() {
         val result = _uiState.value.latestResult ?: return
+        if (!OfferDisplay.isTappable(result.offers, result.asin, result.source)) return
         if (OfferDisplay.isLocked(result.offers, result.asin)) {
             navigation.setOpensAmazonLink(true)
             return
         }
-        if (result.asin == null || result.source != "spapi") return
         val item = synchronized(lock) { latestItem } ?: return
         _uiState.update { it.copy(detailItem = item) }
     }

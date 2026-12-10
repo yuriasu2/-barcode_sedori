@@ -72,6 +72,7 @@ class SearchViewModelTest {
     /** 端末にグラフがある ASIN(GraphRepository.hasLocal の代わり)。 */
     private val localGraphs = mutableSetOf<String>()
     private val rewarded = FakeRewardedAds()
+    private val navigation = jp.sellira.sellerlens.store.AppNavigation()
     private val rewardedUnit = MutableStateFlow(true)
     private var grantClock = 0L
     private val haptics = mutableListOf<Unit>()
@@ -130,6 +131,7 @@ class SearchViewModelTest {
         adGrantNowMs = { grantClock },
         adGrantPause = { grantClock += it },
         hasLocalGraph = { it in localGraphs },
+        navigation = navigation,
     )
 
     private val host = PurchaseHost { throw IllegalStateException("テストでは Activity を使わない") }
@@ -453,7 +455,7 @@ class SearchViewModelTest {
             HistoryChunkStorage(File(tmp.root, "slow_history"), 5000, ZoneId.of("Asia/Tokyo")),
             kotlinx.coroutines.test.StandardTestDispatcher(),
         )
-        val slowVm = SearchViewModel(api, slowHistory, quota, cooldown, entitlements, settings, Analytics(sink), review, paywall, FakeRewardedAds(), MutableStateFlow(true))
+        val slowVm = SearchViewModel(api, slowHistory, quota, cooldown, entitlements, settings, Analytics(sink), review, paywall, FakeRewardedAds(), MutableStateFlow(true), navigation = navigation)
         enqueue(okBody)
         slowVm.submitManual("4901234567894")
         val s = runBlocking {
@@ -681,7 +683,7 @@ class SearchViewModelTest {
         serverUp = true
         quota.apply(QuotaInfo(unitsRemaining = 0))
         val proVm = SearchViewModel(
-            api, history, quota, cooldown, EntitlementStore(initialServerPro = true), settings, Analytics(sink), review, paywall, FakeRewardedAds(), MutableStateFlow(true),
+            api, history, quota, cooldown, EntitlementStore(initialServerPro = true), settings, Analytics(sink), review, paywall, FakeRewardedAds(), MutableStateFlow(true), navigation = navigation,
         )
         proVm.onResume()
         // 要求が出るなら取り直しのジョブが作られる。作られていなければ要求は0件。
@@ -767,7 +769,7 @@ class SearchViewModelTest {
         enqueue(okBody)
         quota.apply(QuotaInfo(unitsRemaining = 0))
         val proVm = SearchViewModel(
-            api, history, quota, cooldown, EntitlementStore(initialServerPro = true), settings, Analytics(sink), review, paywall, FakeRewardedAds(), MutableStateFlow(true),
+            api, history, quota, cooldown, EntitlementStore(initialServerPro = true), settings, Analytics(sink), review, paywall, FakeRewardedAds(), MutableStateFlow(true), navigation = navigation,
         )
         proVm.submitManual("4901234567894")
         assertEquals("4901234567894", requestedCode())
@@ -995,6 +997,7 @@ class SearchViewModelTest {
     private fun proVm() = SearchViewModel(
         api, history, quota, cooldown, EntitlementStore(initialServerPro = true), settings, Analytics(sink), review, paywall,
         FakeRewardedAds(), MutableStateFlow(true),
+        navigation = navigation,
     )
 
     @Test
@@ -1232,19 +1235,39 @@ class SearchViewModelTest {
 
     @Test
     fun offersTapOnLockedResultOpensAmazonLink() {
-        val navigation = jp.sellira.sellerlens.store.AppNavigation()
-        val locked = SearchViewModel(
-            api, history, quota, cooldown, entitlements, settings, Analytics(sink), review, paywall,
-            rewardedAds = rewarded, rewardedUnitAvailable = rewardedUnit,
-            navigation = navigation,
-        )
         enqueue(File("src/test/resources/fixtures/search-keepa.json").readText())
-        locked.submitManual("4901234567894")
-        runBlocking { withTimeout(10_000) { locked.uiState.first { it.latestResult != null } } }
+        vm.submitManual("4901234567894")
+        awaitIdle()
         assertFalse(navigation.opensAmazonLink.value)
-        locked.onOffersTap()
+        vm.onOffersTap()
         assertTrue(navigation.opensAmazonLink.value)
-        assertNull(locked.uiState.value.detailItem)
+        assertNull(vm.uiState.value.detailItem)
+    }
+
+    @Test
+    fun offersTapOnUnresolvedResultDoesNothing() {
+        enqueue("""{"codeType":"unresolved"}""")
+        vm.submitManual("4901234567894")
+        awaitIdle()
+        vm.onOffersTap()
+        assertNull(vm.uiState.value.detailItem)
+        assertFalse(navigation.opensAmazonLink.value)
+    }
+
+    @Test
+    fun newSearchClosesDetail() {
+        link()
+        enqueue(spapiBody())
+        vm.submitManual("4901234567894")
+        awaitIdle()
+        awaitHistory(1)
+        vm.onOffersTap()
+        assertNotNull(vm.uiState.value.detailItem)
+        nowMs += 2_000
+        enqueue(spapiBody())
+        vm.submitManual("4901234567895")
+        awaitIdle()
+        assertNull(vm.uiState.value.detailItem)
     }
 
     @Test

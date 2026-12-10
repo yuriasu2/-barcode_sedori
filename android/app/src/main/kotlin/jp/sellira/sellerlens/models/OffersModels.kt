@@ -77,4 +77,11 @@ object OfferDisplay {
 
     /** 検索は成功したのにオファーが無い(Keepa 経路)状態。ASIN が無い結果はロックではない。 */
     fun isLocked(offers: OffersResult?, asin: String?): Boolean = offers == null && asin != null
+
+    /**
+     * 検索結果のオファーのパネルを押して何かが起きるか(ロック中は連携画面、SP-API の結果は商品詳細)。
+     * 押せる表示(ボタンとしての読み上げ)と実際の動作([jp.sellira.sellerlens.ui.search.SearchViewModel.onOffersTap])が同じ判定を使う。
+     */
+    fun isTappable(offers: OffersResult?, asin: String?, source: String?): Boolean =
+        isLocked(offers, asin) || (asin != null && source == "spapi")
 }

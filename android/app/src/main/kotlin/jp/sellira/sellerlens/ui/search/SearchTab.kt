@@ -314,6 +314,7 @@ fun SearchTab(
                             simpleUsed = result.prices?.used,
                             fallbackCounts = result.profitInputs?.sellerCounts,
                             onTap = viewModel::onOffersTap,
+                            isActionable = OfferDisplay.isTappable(result.offers, result.asin, result.source),
                             modifier = Modifier.padding(top = 12.dp),
                         )
                     }

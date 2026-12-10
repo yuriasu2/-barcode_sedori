@@ -71,4 +71,19 @@ class OfferDisplayTest {
         assertFalse(OfferDisplay.isLocked(null, null))
         assertFalse(OfferDisplay.isLocked(OffersResult(), "B000000001"))
     }
+
+    @Test
+    fun tappableTruthTable() {
+        val offers = OffersResult(source = "spapi")
+        // ロック(オファー無し・ASIN あり)は常に押せる(連携画面)。
+        assertTrue(OfferDisplay.isTappable(null, "B0", "keepa"))
+        assertTrue(OfferDisplay.isTappable(null, "B0", null))
+        // オファーあり: SP-API の結果だけ押せる(詳細)。
+        assertTrue(OfferDisplay.isTappable(offers, "B0", "spapi"))
+        assertFalse(OfferDisplay.isTappable(offers, "B0", "keepa"))
+        assertFalse(OfferDisplay.isTappable(offers, "B0", null))
+        // ASIN なし(未解決)は何も起きない。
+        assertFalse(OfferDisplay.isTappable(null, null, null))
+        assertFalse(OfferDisplay.isTappable(offers, null, "spapi"))
+    }
 }
