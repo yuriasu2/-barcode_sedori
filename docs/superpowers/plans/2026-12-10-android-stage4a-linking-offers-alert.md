@@ -33,7 +33,7 @@
 - 画面の状態は `ViewModel` + `StateFlow`。システムの戻る操作で、ダイアログ・下位の画面・商品詳細が1段ずつ閉じること。
 - 文言は、画面の見出し・ボタン・注記を `RES/values/strings.xml` に、判定に近い文言(結果メッセージなど)を Kotlin の `object` に置く(既存の流儀)。
 - コマンドはすべて `android/` で `source scripts/env.sh` を実行したシェルで行う。各タスクの最後に `./gradlew testDebugUnitTest assembleDebug lint -q` が通り、lint の指摘が既存の `MissingApplicationIcon` 1件だけであること。単体テストの件数は `app/build/test-results/testDebugUnitTest/*.xml` の合計で報告する(着手時 515 件)。待ち合わせに `pgrep -f` のループを書かない。
-- **同じフォルダで別のセッション(iOS・サーバー側)が同時に作業している。** コミットの前に `git status --short` を見て、自分が変更していないファイルをコミットに入れない。`README.md` と `docs/infra.drawio` は相手も編集するので、`git diff -- README.md` が自分の追記だけであることを確かめてから add する(相手の未コミットの変更が混ざっていたら、コミットせずに報告する)。push が拒否されたら `git pull --rebase origin main` してから push する(force push しない)。
+- **同じフォルダで別のセッション(iOS・サーバー側)が同時に作業している。** コミットの前に `git status --short` を見て、自分が変更していないファイルをコミットに入れない。`README.md` と `docs/infra.drawio` は相手も編集するので、`git diff -- README.md` が自分の追記だけであることを確かめてから add する(相手の未コミットの変更が混ざっていたら、コミットせずに報告する)。push が拒否されたら `git pull --rebase origin main` してから push する(force push しない)。 ステージ(index)も相手と共有なので、各タスクのコミットは `git commit -m "…" -- <add したのと同じパス…>` の形にして、相手が add しただけの変更を巻き込まない(各タスク末尾のコマンド例にも、この `-- <パス…>` を付けて実行する)。ブランチを切り替えない。
 - コミットは main ブランチへ、パスを指定して行う(`git add <パス…>`)。`git add -A` や `git add .` を使わない。作業ツリーの `design/appstore-screenshots/phone_alert.png` の削除には触らない。コミットのたびに `git push origin main`。コミットメッセージは日本語、末尾に `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`。
 - 画面に見える機能を足したタスク(Task 4〜9)は、同じコミットで `README.md` の「## 実装履歴」の先頭に日付付きの1行を足す。
 - 設計書やこの計画と矛盾する変更が必要になったら、実装せずに報告する。
