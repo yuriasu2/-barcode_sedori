@@ -25,6 +25,11 @@
     <string name="settings_news">お知らせ</string>
     <string name="settings_review">レビューを書く</string>
     <string name="settings_contact">ご意見・お問い合わせ</string>
+    <string name="settings_section_debug">開発者向け</string>
+    <string name="settings_debug_force_pro">【開発用】Proとして扱う</string>
+    <string name="settings_debug_force_pro_note">画面だけ Pro になります。サーバーは無料利用者として扱います。</string>
+    <string name="settings_debug_reset_quota">無料枠クォータをリセット</string>
+    <string name="settings_debug_reset_quota_disabled_note">android/local.properties に debug.adminToken を設定すると使えます。</string>
     <string name="settings_seed_dummy">ダミー履歴を%1$s件生成</string>
     <string name="link_settings_title">リンクボタン設定</string>
     <string name="link_settings_header">表示する4つを選択</string>

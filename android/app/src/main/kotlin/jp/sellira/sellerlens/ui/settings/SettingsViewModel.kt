@@ -6,6 +6,7 @@ import jp.sellira.sellerlens.api.ApiClient
 import jp.sellira.sellerlens.store.GraphArchive
 import jp.sellira.sellerlens.store.GraphRepository
 import jp.sellira.sellerlens.store.ScanHistoryStore
+import jp.sellira.sellerlens.store.ScanQuotaStore
 import jp.sellira.sellerlens.store.SettingsStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -24,6 +25,9 @@ class SettingsViewModel(
     private val history: ScanHistoryStore,
     private val graphArchive: GraphArchive,
     private val graphs: GraphRepository,
+    private val quota: ScanQuotaStore,
+    /** デバッグビルドだけ値が入る(local.properties の debug.adminToken)。画面・ログ・例外に出さない。 */
+    private val adminToken: String,
     val isDebug: Boolean,
 ) : ViewModel() {
 
@@ -113,7 +117,36 @@ class SettingsViewModel(
         viewModelScope.launch { history.seedDummyItems(DUMMY_COUNT) }
     }
 
+    private val _quotaResetResultText = MutableStateFlow<String?>(null)
+    val quotaResetResultText: StateFlow<String?> = _quotaResetResultText
+
+    private val _isResettingQuota = MutableStateFlow(false)
+    /** 要求の途中は true。ボタンを押せなくして二重送信を防ぐ。 */
+    val isResettingQuota: StateFlow<Boolean> = _isResettingQuota
+
+    val canResetQuota: Boolean get() = adminToken.isNotBlank()
+
+    /** デバッグビルド専用: 今のサーバーの無料枠を戻す。失敗の文言にエラーの中身(トークンを含みうる)を出さない。 */
+    fun resetQuota() {
+        if (!isDebug || !canResetQuota) return
+        if (!_isResettingQuota.compareAndSet(false, true)) return
+        viewModelScope.launch {
+            try {
+                val result = api.resetQuota(adminToken)
+                quota.apply(result)
+                _quotaResetResultText.value = "リセットしました(残り${result.unitsRemaining ?: 0}回)"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _quotaResetResultText.value = FAILURE_MESSAGE
+            } finally {
+                _isResettingQuota.value = false
+            }
+        }
+    }
+
     companion object {
+        const val FAILURE_MESSAGE = "失敗しました"
         const val DUMMY_COUNT = ScanHistoryStore.MAX_ITEMS
         const val SUCCESS_MESSAGE = "サーバーに接続できました。"
     }

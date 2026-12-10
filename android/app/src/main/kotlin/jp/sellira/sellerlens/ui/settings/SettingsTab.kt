@@ -74,7 +74,8 @@ fun SettingsTab(container: AppContainer, modifier: Modifier = Modifier) {
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
                 SettingsViewModel(
                     container.settings, container.apiClient, container.history,
-                    container.graphArchive, container.graphs, BuildConfig.DEBUG,
+                    container.graphArchive, container.graphs, container.quota,
+                    BuildConfig.DEBUG_ADMIN_TOKEN, BuildConfig.DEBUG,
                 ) as T
         },
     )
@@ -130,6 +131,8 @@ private fun SettingsContent(
                 ) {
                     Text(stringResource(R.string.settings_seed_dummy, NumberFormat.getIntegerInstance(Locale.JAPAN).format(SettingsViewModel.DUMMY_COUNT)))
                 }
+                Spacer(Modifier.height(24.dp))
+                DebugToolsSection(viewModel, container)
                 Spacer(Modifier.height(24.dp))
             }
 
@@ -297,6 +300,51 @@ private fun ServerSection(viewModel: SettingsViewModel) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(top = 12.dp),
     )
+}
+
+/** デバッグビルドだけ表示する。Pro の強制と無料枠のリセット(iOS の「開発者向け」に当たる)。 */
+@Composable
+private fun DebugToolsSection(viewModel: SettingsViewModel, container: AppContainer) {
+    val forcePro by container.entitlements.debugForcePro.collectAsStateWithLifecycle()
+    val resultText by viewModel.quotaResetResultText.collectAsStateWithLifecycle()
+    val resetting by viewModel.isResettingQuota.collectAsStateWithLifecycle()
+    val canReset = viewModel.canResetQuota
+
+    SectionTitle(stringResource(R.string.settings_section_debug))
+    SettingsSwitchRow(
+        title = stringResource(R.string.settings_debug_force_pro),
+        checked = forcePro,
+        onCheckedChange = { container.entitlements.setDebugForcePro(it) },
+    )
+    Text(
+        text = stringResource(R.string.settings_debug_force_pro_note),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 4.dp),
+    )
+    SettingsRow(
+        stringResource(R.string.settings_debug_reset_quota),
+        onClick = if (canReset && !resetting) viewModel::resetQuota else null,
+        color = MaterialTheme.colorScheme.error.copy(alpha = if (canReset && !resetting) 1f else 0.38f),
+    )
+    if (!canReset) {
+        Text(
+            text = stringResource(R.string.settings_debug_reset_quota_disabled_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+    }
+    resultText?.let { text ->
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .padding(top = 4.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+        )
+    }
 }
 
 /**

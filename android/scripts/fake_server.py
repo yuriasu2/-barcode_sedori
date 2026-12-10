@@ -256,6 +256,17 @@ class Handler(BaseHTTPRequestHandler):
         if url.path.startswith("/api/billing/"):
             self.handle_billing(url.path)
             return
+        if url.path == "/api/admin/quota-reset":
+            # 管理トークンの値は出力しない。偽サーバーは fake-admin だけを正しいものとする。
+            ok = self.headers.get("X-Admin-Token") == "fake-admin"
+            print(f"POST {url.path} admin={'ok' if ok else 'forbidden'}", flush=True)
+            if ok:
+                global remaining
+                remaining = 5
+                self.reply(200, {"ok": True, "quota": {"unitsRemaining": remaining}})
+            else:
+                self.reply(403, {"error": "forbidden"})
+            return
         if url.path == "/api/ads/event":
             try:
                 event = json.loads(raw.decode("utf-8"))

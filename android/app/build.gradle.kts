@@ -48,6 +48,8 @@ android {
             buildConfigField("String", "ADMOB_APP_ID", buildConfigString(admobAppId().ifEmpty { ADMOB_TEST_APP_ID }))
             // 計測のキーはリリースだけ。デバッグは本番へ送らない。-PposthogDebugHost=… のときだけ、そのホスト(偽サーバー)へ送る。
             buildConfigField("String", "POSTHOG_API_KEY", buildConfigString(""))
+            // 開発用の管理トークン(無料枠リセット用)。デバッグだけ。リリースは常に空文字。
+            buildConfigField("String", "DEBUG_ADMIN_TOKEN", buildConfigString(localProp("debug.adminToken")))
             buildConfigField(
                 "String", "POSTHOG_DEBUG_HOST",
                 buildConfigString((project.findProperty("posthogDebugHost") as String?)?.trim().orEmpty()),
@@ -62,6 +64,7 @@ android {
             buildConfigField("String", "ADMOB_APP_ID", buildConfigString(admobAppId()))
             buildConfigField("String", "POSTHOG_API_KEY", buildConfigString(localProp("posthog.apiKey")))
             buildConfigField("String", "POSTHOG_DEBUG_HOST", buildConfigString(""))
+            buildConfigField("String", "DEBUG_ADMIN_TOKEN", buildConfigString(""))
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

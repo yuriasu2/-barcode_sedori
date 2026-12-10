@@ -74,8 +74,10 @@ class SettingsViewModelTest {
         }
     }
 
-    private fun viewModel(isDebug: Boolean = true) = SettingsViewModel(
-        settings, api, history, graphArchive, graphs, isDebug = isDebug,
+    private val quotaStore = ScanQuotaStore(InMemoryKeyValueStore())
+
+    private fun viewModel(isDebug: Boolean = true, adminToken: String = "fake-admin") = SettingsViewModel(
+        settings, api, history, graphArchive, graphs, quotaStore, adminToken, isDebug = isDebug,
     )
 
     /** 結果(Success / Failure)が出るまで待つ。ネットワークは実スレッドで動くので実時間で待つ。 */
@@ -245,5 +247,55 @@ class SettingsViewModelTest {
     fun seedDummyHistoryDoesNothingWhenNotDebug() = runBlocking {
         viewModel(isDebug = false).seedDummyHistory()
         assertEquals(0, history.state.value.items.size)
+    }
+
+    /** 結果の文言が出るまで待つ(ネットワークは実スレッドで動く)。 */
+    private fun SettingsViewModel.awaitQuotaResult(): String = runBlocking {
+        withTimeout(10_000) { quotaResetResultText.first { it != null }!! }
+    }
+
+    @Test
+    fun resetQuotaAppliesServerQuota() {
+        server.enqueue(
+            MockResponse.Builder().code(200).addHeader("Content-Type", "application/json")
+                .body("""{"ok":true,"quota":{"unitsRemaining":5}}""").build(),
+        )
+        val vm = viewModel()
+        assertTrue(vm.canResetQuota)
+        vm.resetQuota()
+        assertEquals("リセットしました(残り5回)", vm.awaitQuotaResult())
+        assertEquals(5, quotaStore.state.value.unitsRemaining)
+        val r = server.takeRequest(5, TimeUnit.SECONDS)!!
+        assertEquals("/api/admin/quota-reset", r.target)
+        assertEquals("fake-admin", r.headers["X-Admin-Token"])
+    }
+
+    @Test
+    fun resetQuotaFailureShowsGenericText() {
+        server.enqueue(
+            MockResponse.Builder().code(403).addHeader("Content-Type", "application/json")
+                .body("""{"error":"forbidden"}""").build(),
+        )
+        val vm = viewModel(adminToken = "secret-token-value")
+        vm.resetQuota()
+        val text = vm.awaitQuotaResult()
+        assertEquals("失敗しました", text)
+        assertTrue(!text.contains("secret-token-value"))
+    }
+
+    @Test
+    fun blankTokenDisablesReset() {
+        val vm = viewModel(adminToken = "  ")
+        assertTrue(!vm.canResetQuota)
+        vm.resetQuota()
+        assertEquals(0, server.requestCount)
+        assertNull(vm.quotaResetResultText.value)
+    }
+
+    @Test
+    fun resetQuotaDoesNothingWhenNotDebug() {
+        val vm = viewModel(isDebug = false)
+        vm.resetQuota()
+        assertEquals(0, server.requestCount)
     }
 }
