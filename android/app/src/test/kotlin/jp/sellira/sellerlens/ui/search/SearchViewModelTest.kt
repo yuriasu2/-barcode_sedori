@@ -109,10 +109,15 @@ class SearchViewModelTest {
         }
     }
 
-    private fun newVm(ads: FakeRewardedAds, unit: MutableStateFlow<Boolean>) = SearchViewModel(
+    private fun newVm(
+        ads: FakeRewardedAds,
+        unit: MutableStateFlow<Boolean>,
+        adsAllowed: MutableStateFlow<Boolean> = MutableStateFlow(true),
+    ) = SearchViewModel(
         api, history, quota, cooldown, entitlements, settings, Analytics(sink), review, paywall,
         rewardedAds = ads,
         rewardedUnitAvailable = unit,
+        adsAllowed = adsAllowed,
         // 待ち時間は実時間を待たず、疑似の時計を進める。
         adGrantNowMs = { grantClock },
         adGrantPause = { grantClock += it },
@@ -938,5 +943,37 @@ class SearchViewModelTest {
         assertEquals(0, rewarded.preloadCalls)
         entitlements.setServerPro(false)
         assertEquals("Pro でなくなって残りが1以下なら読む", 1, rewarded.preloadCalls)
+    }
+
+    @Test
+    fun doesNotPreloadBeforeInitialCheck() {
+        val allowed = MutableStateFlow(false)
+        val ads = FakeRewardedAds()
+        val waiting = newVm(ads, MutableStateFlow(true), allowed)
+        quota.apply(QuotaInfo(unitsRemaining = 1))
+        assertEquals("最初の購入の確認が済むまでは先読みしない", 0, ads.preloadCalls)
+        allowed.value = true
+        assertEquals("許可されたら先読みする", 1, ads.preloadCalls)
+        assertNotNull(waiting)
+    }
+
+    @Test
+    fun doesNotRefreshQuotaWhileProcessingRewardedAd() {
+        installRoutingServer()
+        serverUp = true
+        quota.apply(QuotaInfo(unitsRemaining = 0))
+        val gate = CompletableDeferred<Unit>()
+        rewarded.gate = gate
+        rewarded.result = RewardedResult(earnedReward = false, didPresent = false)
+        vm.startRewardedAdFlow(host)
+        assertTrue(vm.uiState.value.isProcessingRewardedAd)
+        vm.onResume()
+        assertNull(vm.quotaRefreshJob)
+        assertEquals("処理中は /api/quota を要求しない", 0, quotaRequests.get())
+        gate.complete(Unit)
+        assertFalse(vm.uiState.value.isProcessingRewardedAd)
+        // 処理が終われば、今までどおり取り直す。
+        awaitQuotaRestored()
+        assertTrue(quotaRequests.get() >= 1)
     }
 }

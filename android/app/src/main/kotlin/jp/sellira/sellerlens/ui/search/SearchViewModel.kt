@@ -84,6 +84,8 @@ class SearchViewModel(
     private val rewardedUnitAvailable: StateFlow<Boolean>,
     private val adGrantNowMs: () -> Long = System::currentTimeMillis,
     private val adGrantPause: suspend (Long) -> Unit = { delay(it) },
+    /** 広告を動かしてよいか(Pro でなく、起動直後の購入の確認が済んでいる)。リワードの先読みだけに使う。 */
+    private val adsAllowed: StateFlow<Boolean> = MutableStateFlow(true),
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SearchUiState())
@@ -140,8 +142,8 @@ class SearchViewModel(
         }
         // 枠切れの表示が出てから読み込むと、ボタンを押してから数秒待たされる。残りが1以下になったら先に読んでおく(Pro は読まない)。
         viewModelScope.launch {
-            combine(quota.state, entitlements.isPro, showsRewardedAdOption) { q, isPro, option ->
-                !isPro && q.unitsRemaining <= 1 && option
+            combine(quota.state, entitlements.isPro, showsRewardedAdOption, adsAllowed) { q, isPro, option, allowed ->
+                !isPro && allowed && q.unitsRemaining <= 1 && option
             }.distinctUntilChanged().collect { if (it) rewardedAds.preload() }
         }
     }
@@ -269,6 +271,8 @@ class SearchViewModel(
      */
     private fun refreshQuotaIfExhausted() {
         if (!computeExhausted()) return
+        // リワードの処理中は、付与を待つ側が残量を取り直す。遅れて届いた古い応答で残量を戻さない。
+        if (_uiState.value.isProcessingRewardedAd) return
         // 検索の通信中に取り直すと、検索の応答より新しい値で残量を上書きしかねない。
         if (_uiState.value.isSearching) return
         if (quotaRefreshJob?.isActive == true) return

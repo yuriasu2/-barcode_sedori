@@ -40,6 +40,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -157,6 +158,14 @@ class AppContainer(context: Context) {
         scope = appScope,
         isDebug = BuildConfig.DEBUG,
     )
+
+    /**
+     * 広告を動かしてよいか(広告 SDK の初期化・広告枠・リワードの先読み)。Pro でなく、起動直後の購入の確認が済んでいる(上限 3 秒)とき。
+     * 再インストール直後の Pro の利用者に広告を出さないため、確認が済むまで待つ。
+     */
+    val adsAllowed: StateFlow<Boolean> = combine(entitlements.isPro, purchases.initialCheckDone) { pro, done -> !pro && done }
+        .distinctUntilChanged()
+        .stateIn(appScope, SharingStarted.Eagerly, !entitlements.isPro.value && purchases.initialCheckDone.value)
 
     init {
         appScope.launch { history.load() }

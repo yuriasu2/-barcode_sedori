@@ -29,6 +29,8 @@ class PurchaseCoordinator(
     private val purchaseRetryDelaysMs: List<Long> = listOf(2_000, 5_000, 10_000),
     private val refreshRetryDelaysMs: List<Long> = listOf(3_000),
     private val pause: suspend (Long) -> Unit = { delay(it) },
+    /** 単調増加の時計(ミリ秒)。直近の確認の経過時間を測る。 */
+    private val elapsedMs: () -> Long = { android.os.SystemClock.elapsedRealtime() },
 ) {
     data class UiState(
         val product: ProProduct? = null,
@@ -47,6 +49,24 @@ class PurchaseCoordinator(
     private val _uiState = MutableStateFlow(UiState())
     val uiState: StateFlow<UiState> = _uiState.asStateFlow()
 
+    private val _initialCheckDone = MutableStateFlow(false)
+
+    /**
+     * 起動時の最初の再確認が終わった(成功・失敗・Play に問い合わせられない・例外のどれでも)か、
+     * [INITIAL_CHECK_TIMEOUT_MS] が過ぎたら true。一度 true になったら戻らない。広告を動かす前の待ちに使う。
+     */
+    val initialCheckDone: StateFlow<Boolean> = _initialCheckDone.asStateFlow()
+
+    /**
+     * このプロセスで最後に確認に成功した購入(Pro の応答だったものだけ)。メモリだけに持つ(保存しない・ログに出さない)。
+     * [refresh] が同じ購入への確認を省くために使う。値は秘密なので toString に出さない。
+     */
+    private class VerifiedPurchase(val token: String, val atElapsed: Long) {
+        override fun toString(): String = "VerifiedPurchase(redacted)"
+    }
+
+    private var lastVerified: VerifiedPurchase? = null
+
     /** 購入・復元・再確認・通知の確認が同時に走らないようにする。 */
     private val gate = Mutex()
     private var started = false
@@ -60,7 +80,15 @@ class PurchaseCoordinator(
             gateway.purchaseUpdates.collect { token -> safely { gate.withLock { applyUpdate(token) } } }
         }
         scope.launch {
-            safely { refresh() }
+            delay(INITIAL_CHECK_TIMEOUT_MS)
+            _initialCheckDone.value = true
+        }
+        scope.launch {
+            try {
+                safely { refresh() }
+            } finally {
+                _initialCheckDone.value = true
+            }
             safely { loadProduct() }
         }
     }
@@ -74,12 +102,14 @@ class PurchaseCoordinator(
         try {
             when (val lookup = gateway.queryPurchase()) {
                 is PurchaseLookup.Found -> try {
-                    verify(lookup.purchaseToken, refreshRetryDelaysMs)
+                    // サーバーの Google 検証には全体の上限がある。同じ購入を直近に Pro と確認していれば省く。
+                    if (!canSkipVerify(lookup.purchaseToken)) verify(lookup.purchaseToken, refreshRetryDelaysMs)
                     _uiState.update { it.copy(isPurchaseSyncPending = false) }
                 } catch (_: BillingPending) {
                     _uiState.update { it.copy(isPurchaseSyncPending = true) }
                 }
                 PurchaseLookup.None, PurchaseLookup.PendingOnly -> {
+                    lastVerified = null
                     verifier.markNotPro()
                     _uiState.update { it.copy(isPurchaseSyncPending = false) }
                 }
@@ -189,6 +219,7 @@ class PurchaseCoordinator(
         when (val lookup = gateway.queryPurchase()) {
             PurchaseLookup.Unavailable -> return fail(BillingMessages.RESTORE_FAILED)
             PurchaseLookup.None, PurchaseLookup.PendingOnly -> {
+                lastVerified = null
                 verifier.markNotPro()
                 _uiState.update { it.copy(restoreStatusMessage = BillingMessages.RESTORE_NOT_FOUND) }
                 return false
@@ -240,12 +271,31 @@ class PurchaseCoordinator(
         var attempt = 0
         while (true) {
             try {
-                return verifier.synchronize(token)
+                val pro = verifier.synchronize(token)
+                lastVerified = if (pro) VerifiedPurchase(token, elapsedMs()) else null
+                return pro
             } catch (e: BillingPending) {
-                if (attempt >= delays.size) throw e
+                if (attempt >= delays.size) {
+                    lastVerified = null
+                    throw e
+                }
                 pause(delays[attempt])
                 attempt++
             }
         }
+    }
+
+    /** 同じ購入を [VERIFY_SKIP_WINDOW_MS] 未満の前に Pro と確認していて、今も Pro なら true。 */
+    private fun canSkipVerify(token: String): Boolean {
+        val last = lastVerified ?: return false
+        return last.token == token && verifier.isPro && elapsedMs() - last.atElapsed < VERIFY_SKIP_WINDOW_MS
+    }
+
+    private companion object {
+        /** 前面復帰の再確認を省く期間。サーバーが Google へ照会し直す間隔(15分)に合わせる。 */
+        const val VERIFY_SKIP_WINDOW_MS = 15 * 60_000L
+
+        /** 最初の確認を待つ上限。これを過ぎたら広告を動かしてよい。 */
+        const val INITIAL_CHECK_TIMEOUT_MS = 3_000L
     }
 }

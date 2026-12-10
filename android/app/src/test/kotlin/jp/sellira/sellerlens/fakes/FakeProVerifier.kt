@@ -13,6 +13,9 @@ class FakeProVerifier(vararg results: Any) : ProVerifier {
     val synchronizedTokens = mutableListOf<String>()
     var markNotProCalls = 0
 
+    /** BillingClient.pro 相当。synchronize の結果と markNotPro で動く。テストから直接変えてもよい。 */
+    override var isPro: Boolean = false
+
     fun setResults(vararg results: Any) {
         queue.clear()
         queue.addAll(results)
@@ -29,10 +32,12 @@ class FakeProVerifier(vararg results: Any) : ProVerifier {
         synchronizedTokens += purchaseToken
         val r = if (queue.isNotEmpty()) queue.removeAt(0).also { last = it } else last
         if (r is Throwable) throw r
-        return r as Boolean
+        isPro = r as Boolean
+        return r
     }
 
     override suspend fun markNotPro() {
         markNotProCalls++
+        isPro = false
     }
 }

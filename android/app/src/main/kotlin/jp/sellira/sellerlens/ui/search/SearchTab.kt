@@ -101,6 +101,7 @@ fun SearchTab(
                 paywall = container.paywall,
                 rewardedAds = container.rewardedAds,
                 rewardedUnitAvailable = container.rewardedUnitAvailable,
+                adsAllowed = container.adsAllowed,
             ) as T
         },
     )

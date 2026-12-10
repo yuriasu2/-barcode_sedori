@@ -51,6 +51,8 @@ fun RootScreen(container: AppContainer) {
     val selected by navigation.selectedTab.collectAsStateWithLifecycle()
     val notice by container.notices.pending.collectAsStateWithLifecycle()
     val paywallTrigger by container.paywall.trigger.collectAsStateWithLifecycle()
+    val adsAllowed by container.adsAllowed.collectAsStateWithLifecycle()
+    val isPro by container.entitlements.isPro.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val saveableStateHolder = rememberSaveableStateHolder()
 
@@ -61,8 +63,10 @@ fun RootScreen(container: AppContainer) {
     LaunchedEffect(Unit) { container.purchases.start() }
     // 広告の設定は起動後に1回だけ取得する(start は2回目以降を無視する)。
     LaunchedEffect(Unit) { container.adsConfig.start() }
-    // 広告 SDK の初期化は、Pro でないときだけ(Pro の利用者では広告 SDK を動かさない)。
-    LaunchedEffect(Unit) { if (!container.entitlements.isPro.value) container.adsRuntime.ensureInitialized() }
+    // 広告 SDK の初期化は、広告を動かしてよいとき(Pro でなく、起動直後の購入の確認が済んだ後)だけ。
+    LaunchedEffect(adsAllowed) { if (adsAllowed) container.adsRuntime.ensureInitialized() }
+    // Pro になったら、開いているペイウォール(承認待ちの支払いの完了、Play ストア側での契約)を閉じる。
+    LaunchedEffect(isPro) { if (isPro) container.paywall.dismiss() }
 
     Scaffold(
         bottomBar = {

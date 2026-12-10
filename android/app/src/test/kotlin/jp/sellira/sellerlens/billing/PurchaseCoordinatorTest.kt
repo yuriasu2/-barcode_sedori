@@ -9,6 +9,8 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -27,9 +29,12 @@ class PurchaseCoordinatorTest {
     private val product = ProProduct("x", "P1M", null)
     private val pending = BillingPending("d")
 
+    private var clock = 0L
+
     private fun TestScope.coordinator(scope: kotlinx.coroutines.CoroutineScope = this) = PurchaseCoordinator(
         verifier, gateway, Analytics(sink), scope, isDebug = false,
         pause = { pauses += it },
+        elapsedMs = { clock },
     )
 
     private fun purchaseEvents() = sink.events.count { it.first == "pro_purchased" }
@@ -406,5 +411,150 @@ class PurchaseCoordinatorTest {
         assertFalse(c.restore())
         assertEquals(BillingMessages.RESTORE_FAILED, c.uiState.value.lastActionErrorMessage)
         assertFalse(c.uiState.value.restoreInProgress)
+    }
+
+    // ---- 全体レビューの修正: 前面復帰の確認の間引き / 最初の確認の完了 ----
+
+    @Test
+    fun foregroundRefreshSkipsVerifyWithin15Minutes() = runTest {
+        gateway.lookupResult = PurchaseLookup.Found("t")
+        val c = coordinator()
+        c.refresh()
+        assertEquals(1, verifier.synchronizedTokens.size)
+        clock = 15 * 60_000L - 1_000L // 14分59秒後
+        c.refresh()
+        assertEquals("15分未満は省く", 1, verifier.synchronizedTokens.size)
+        assertFalse(c.uiState.value.isPurchaseSyncPending)
+        clock = 15 * 60_000L
+        c.refresh()
+        assertEquals("15分で確認する", 2, verifier.synchronizedTokens.size)
+    }
+
+    @Test
+    fun foregroundRefreshVerifiesWhenTokenChanged() = runTest {
+        gateway.lookupResult = PurchaseLookup.Found("t1")
+        val c = coordinator()
+        c.refresh()
+        gateway.lookupResult = PurchaseLookup.Found("t2")
+        clock = 1_000L
+        c.refresh()
+        assertEquals(listOf("t1", "t2"), verifier.synchronizedTokens)
+    }
+
+    @Test
+    fun foregroundRefreshVerifiesAfterNotPro() = runTest {
+        // 購入なし / 確認待ちだけ のあとは、同じ購入が見つかっても確認する。
+        for (notFound in listOf(PurchaseLookup.None, PurchaseLookup.PendingOnly)) {
+            verifier.synchronizedTokens.clear()
+            gateway.lookupResult = PurchaseLookup.Found("t")
+            val c = coordinator()
+            c.refresh()
+            gateway.lookupResult = notFound
+            c.refresh()
+            gateway.lookupResult = PurchaseLookup.Found("t")
+            c.refresh()
+            assertEquals(listOf("t", "t"), verifier.synchronizedTokens)
+        }
+    }
+
+    @Test
+    fun foregroundRefreshVerifiesAfterFailedVerify() = runTest {
+        gateway.lookupResult = PurchaseLookup.Found("t")
+        val c = coordinator()
+        c.refresh()
+        // 別の購入の確認が失敗した(15分以内)。覚えた内容は捨てられ、元の購入でも確認する。
+        gateway.lookupResult = PurchaseLookup.Found("t2")
+        verifier.setResults(pending)
+        c.refresh()
+        val afterFail = verifier.synchronizedTokens.size
+        verifier.setResults(true)
+        gateway.lookupResult = PurchaseLookup.Found("t")
+        c.refresh()
+        assertEquals(afterFail + 1, verifier.synchronizedTokens.size)
+    }
+
+    @Test
+    fun foregroundRefreshVerifiesAfterProFalseReply() = runTest {
+        gateway.lookupResult = PurchaseLookup.Found("t")
+        verifier.setResults(false)
+        val c = coordinator()
+        c.refresh()
+        c.refresh()
+        assertEquals(listOf("t", "t"), verifier.synchronizedTokens)
+    }
+
+    @Test
+    fun foregroundRefreshVerifiesWhenVerifierNoLongerPro() = runTest {
+        gateway.lookupResult = PurchaseLookup.Found("t")
+        val c = coordinator()
+        c.refresh()
+        verifier.isPro = false // 別の経路(401 の末など)で Pro でなくなった
+        c.refresh()
+        assertEquals(2, verifier.synchronizedTokens.size)
+    }
+
+    @Test
+    fun purchaseAndRestoreAlwaysVerify() = runTest(UnconfinedTestDispatcher()) {
+        val c = coordinator(backgroundScope)
+        c.withProduct()
+        gateway.lookupResult = PurchaseLookup.Found("t")
+        c.refresh()
+        assertEquals(1, verifier.synchronizedTokens.size)
+        clock = 1_000L
+        gateway.purchaseResult = PurchaseOutcome.Purchased("t")
+        assertTrue(c.purchase(host))
+        assertEquals(2, verifier.synchronizedTokens.size)
+        clock = 2_000L
+        assertTrue(c.restore())
+        assertEquals(3, verifier.synchronizedTokens.size)
+        c.start()
+        clock = 3_000L
+        gateway.updates.emit("t")
+        assertEquals("購入の通知も省かない", 4, verifier.synchronizedTokens.size)
+        // 購入・復元・通知の成功も「最後に確認した時刻」を更新する: その直後の前面復帰は省く。
+        val before = verifier.synchronizedTokens.size
+        c.refresh()
+        assertEquals(before, verifier.synchronizedTokens.size)
+    }
+
+    @Test
+    fun initialCheckDoneAfterFirstRefresh() = runTest(UnconfinedTestDispatcher()) {
+        // 成功
+        gateway.lookupResult = PurchaseLookup.Found("t")
+        val ok = coordinator(backgroundScope)
+        assertFalse(ok.initialCheckDone.value)
+        ok.start()
+        assertTrue(ok.initialCheckDone.value)
+
+        // Play に問い合わせられない
+        gateway.lookupResult = PurchaseLookup.Unavailable
+        val unavailable = coordinator(backgroundScope)
+        unavailable.start()
+        assertTrue(unavailable.initialCheckDone.value)
+
+        // 例外
+        gateway.lookupError = IllegalStateException("x")
+        val broken = coordinator(backgroundScope)
+        broken.start()
+        assertTrue(broken.initialCheckDone.value)
+    }
+
+    @Test
+    fun initialCheckDoneAfterTimeout() = runTest {
+        gateway.lookupGate = CompletableDeferred() // 確認が終わらない
+        val c = coordinator(backgroundScope)
+        c.start()
+        runCurrent()
+        assertFalse(c.initialCheckDone.value)
+        advanceTimeBy(2_999)
+        runCurrent()
+        assertFalse(c.initialCheckDone.value)
+        advanceTimeBy(1)
+        runCurrent()
+        assertTrue(c.initialCheckDone.value)
+        // 後から確認が終わっても戻らない。
+        gateway.lookupGate!!.complete(Unit)
+        runCurrent()
+        assertTrue(c.initialCheckDone.value)
     }
 }

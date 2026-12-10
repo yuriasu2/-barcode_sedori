@@ -10,7 +10,7 @@ import jp.sellira.sellerlens.ads.AdsConfigStore
 import jp.sellira.sellerlens.models.AdSlot
 
 /**
- * サーバーの設定にしたがって広告を1枠ぶん置く。出さないとき(枠なし・Pro・読めない画像)は何も置かず、高さも 0。
+ * サーバーの設定にしたがって広告を1枠ぶん置く。出さないとき(枠なし・Pro・購入の確認待ち・読めない画像)は何も置かず、高さも 0。
  * AdMob の枠は常にアダプティブバナー(`size` と `fixedHeight` は使わない)。
  */
 @Composable
@@ -21,8 +21,9 @@ fun AdSlotView(
     fixedHeight: Dp? = null,
 ) {
     val slots by container.adsConfig.slots.collectAsStateWithLifecycle()
-    val isPro by container.entitlements.isPro.collectAsStateWithLifecycle()
-    val slot = AdsConfigStore.visibleSlot(slots, slotId, isPro) ?: return
+    // Pro のとき、および起動直後の購入の確認が済むまでは、枠ごと置かない。
+    val adsAllowed by container.adsAllowed.collectAsStateWithLifecycle()
+    val slot = AdsConfigStore.visibleSlot(slots, slotId, isPro = !adsAllowed) ?: return
     when (slot) {
         is AdSlot.Custom -> if (AdsConfigStore.isRenderable(slot.slot)) {
             CustomAdBanner(

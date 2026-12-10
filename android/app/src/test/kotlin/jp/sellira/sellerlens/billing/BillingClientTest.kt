@@ -4,6 +4,7 @@ import jp.sellira.sellerlens.fakes.InMemorySecureStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -11,6 +12,7 @@ import mockwebserver3.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -207,18 +209,96 @@ class BillingClientTest {
 
     @Test
     fun verifyUnauthorizedClearsStoreAndPro() {
+        // やり直しも 401 のとき: 保存が消え、Pro でなくなる(要求は新しいセッションの作成と verify が1回ずつ増える)。
         val c = grantedClient()
+        error(401, "billing_unauthorized")
+        session("s2")
         error(401, "billing_unauthorized")
         pending { c.synchronize("tok") }
         assertFalse(c.pro.value)
         assertNull(secure.get("billing.credentials.v1.$serverUrl"))
-        session("s2")
+        session("s3")
         grant()
         assertTrue(runBlocking { c.synchronize("tok") })
+        assertEquals(
+            listOf(
+                "/api/billing/google/verify", "/api/billing/session", "/api/billing/google/verify",
+                "/api/billing/session", "/api/billing/google/verify",
+            ),
+            requests().map { it.url.encodedPath },
+        )
+    }
+
+    /** pro の値の列を、操作の間じゅう記録する(StateFlow なので、同じ値の連続は1つ)。 */
+    private fun <T> recordingPro(c: BillingClient, block: () -> T): Pair<T, List<Boolean>> {
+        val seen = java.util.concurrent.CopyOnWriteArrayList<Boolean>()
+        return runBlocking {
+            val job = launch(Dispatchers.Unconfined) { c.pro.collect { seen += it } }
+            val result = block()
+            job.cancel()
+            result to seen.toList()
+        }
+    }
+
+    @Test
+    fun verify401RetriesWithNewSessionAndStaysPro() {
+        val c = grantedClient()
+        error(401, "billing_unauthorized")
+        session("s2")
+        grant(access = "acc2", refresh = "ref2")
+        val (pro, seen) = recordingPro(c) { runBlocking { c.synchronize("tok") } }
+        assertTrue(pro)
+        assertFalse("pro の流れに false が出ない: $seen", seen.contains(false))
+        assertTrue(c.pro.value)
+        val stored = checkNotNull(secure.get("billing.credentials.v1.$serverUrl"))
+        assertTrue(stored.contains("\"session\":\"s2\""))
         assertEquals(
             listOf("/api/billing/google/verify", "/api/billing/session", "/api/billing/google/verify"),
             requests().map { it.url.encodedPath },
         )
+    }
+
+    @Test
+    fun verify401TwiceEndsNotPro() {
+        val c = grantedClient()
+        error(401, "billing_unauthorized")
+        session("s2")
+        error(401, "billing_unauthorized")
+        val e = pending { c.synchronize("tok") }
+        assertFalse(c.pro.value)
+        assertNull(secure.get("billing.credentials.v1.$serverUrl"))
+        assertNotNull(e)
+        // やり直しは1回だけ: verify は2回で止まる(3回目の要求は無い)。
+        assertEquals(
+            listOf("/api/billing/google/verify", "/api/billing/session", "/api/billing/google/verify"),
+            requests().map { it.url.encodedPath },
+        )
+        assertEquals(0, server.requestCount - taken)
+        assertEquals(emptyMap<String, String>(), runBlocking { c.authorization(false) })
+    }
+
+    @Test
+    fun verify401ThenSessionFailureEndsNotPro() {
+        val c = grantedClient()
+        error(401, "billing_unauthorized")
+        error(503, "billing_unavailable")
+        pending { c.synchronize("tok") }
+        assertFalse(c.pro.value)
+        assertNull(secure.get("billing.credentials.v1.$serverUrl"))
+        assertEquals(
+            listOf("/api/billing/google/verify", "/api/billing/session"),
+            requests().map { it.url.encodedPath },
+        )
+    }
+
+    @Test
+    fun verify401ThenInvalidPurchaseDropsGrant() {
+        val c = grantedClient()
+        error(401, "billing_unauthorized")
+        session("s2")
+        error(400, "invalid_purchase")
+        assertFalse(runBlocking { c.synchronize("tok") })
+        assertFalse(c.pro.value)
     }
 
     @Test
@@ -249,6 +329,45 @@ class BillingClientTest {
             requests().map { it.url.encodedPath },
         )
         assertEquals(1, lookupCalls)
+    }
+
+    @Test
+    fun refresh401RecoversThroughPlayAndStaysPro() {
+        val c = grantedClient()
+        lookup = PurchaseLookup.Found("tok")
+        error(401, "billing_unauthorized")
+        session("s2")
+        grant(access = "acc2", refresh = "ref2")
+        val (h, seen) = recordingPro(c) { runBlocking { c.authorization(true) } }
+        assertFalse("pro の流れに false が出ない: $seen", seen.contains(false))
+        assertTrue(c.pro.value)
+        assertEquals("Bearer acc2", h["Authorization"])
+        assertEquals("s2", h["X-Billing-Session"])
+    }
+
+    @Test
+    fun refresh401WithoutPurchaseEndsNotPro() {
+        for (result in listOf(PurchaseLookup.None, PurchaseLookup.Unavailable, PurchaseLookup.PendingOnly)) {
+            val c = grantedClient()
+            lookup = result
+            error(401, "billing_unauthorized")
+            assertEquals(emptyMap<String, String>(), runBlocking { c.authorization(true) })
+            assertFalse("$result", c.pro.value)
+            assertNull(secure.get("billing.credentials.v1.$serverUrl"))
+            requests()
+            secure.delete("billing.credentials.v1.$serverUrl")
+        }
+    }
+
+    @Test
+    fun refresh401ThenVerifyFailureEndsNotPro() {
+        val c = grantedClient()
+        lookup = PurchaseLookup.Found("tok")
+        error(401, "billing_unauthorized")
+        session("s2")
+        error(503, "billing_unavailable")
+        assertEquals(emptyMap<String, String>(), runBlocking { c.authorization(true) })
+        assertFalse(c.pro.value)
     }
 
     @Test

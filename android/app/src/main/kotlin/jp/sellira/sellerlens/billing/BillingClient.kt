@@ -38,6 +38,9 @@ class BillingPending(val diagnostic: String?) : Exception() {
 }
 
 interface ProVerifier {
+    /** サーバーが最後に返した pro(今の Pro の状態)。 */
+    val isPro: Boolean
+
     /** 失敗は [BillingPending]。 */
     suspend fun appAccountToken(): String
 
@@ -87,6 +90,8 @@ class BillingClient(
 
     // ---- ProVerifier ----
 
+    override val isPro: Boolean get() = _pro.value
+
     override suspend fun appAccountToken(): String = mutex.withLock { ensureSession().appAccountToken }
 
     override suspend fun synchronize(purchaseToken: String): Boolean =
@@ -104,43 +109,53 @@ class BillingClient(
 
         if (!force && cred.accessToken != null && isUsable(cred)) return@withLock headers(cred)
 
-        val refreshToken = cred.refreshToken
-        if (refreshToken != null) {
-            try {
-                val reply = api.refresh(cred.session, refreshToken)
-                val saved = withGrant(cred, reply)
-                storeGrant(saved)
-                return@withLock headers(saved)
-            } catch (e: BillingApiError) {
-                when {
-                    e is BillingApiError.Http && e.status == 400 && e.code == "purchase_not_found" -> dropGrant()
-                    e is BillingApiError.Http && e.status == 401 -> {
-                        clearAll()
-                        _pro.value = false
+        // 更新が 401 だったとき true。取り直して Pro になれなかった道のすべてで、抜ける前に非 Pro にする。
+        var invalidated = false
+        var recovered = false
+        try {
+            val refreshToken = cred.refreshToken
+            if (refreshToken != null) {
+                try {
+                    val reply = api.refresh(cred.session, refreshToken)
+                    val saved = withGrant(cred, reply)
+                    storeGrant(saved)
+                    return@withLock headers(saved)
+                } catch (e: BillingApiError) {
+                    when {
+                        e is BillingApiError.Http && e.status == 400 && e.code == "purchase_not_found" -> dropGrant()
+                        e is BillingApiError.Http && e.status == 401 -> {
+                            // pro はまだ変えない: 取り直しが成功すれば一瞬も無料扱いにしない。
+                            clearAll()
+                            invalidated = true
+                        }
+                        else -> throw BillingPending(diagnostic(e))
                     }
-                    else -> throw BillingPending(diagnostic(e))
                 }
             }
-        }
 
-        // 資格を取り直す: Play に購入を問い合わせ、見つかれば1回だけ検証する。
-        val lookup = try {
-            purchases()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            PurchaseLookup.Unavailable
-        }
-        if (lookup is PurchaseLookup.Found) {
-            try {
-                synchronizeLocked(lookup.purchaseToken)
-            } catch (_: BillingPending) {
-                return@withLock emptyMap()
+            // 資格を取り直す: Play に購入を問い合わせ、見つかれば1回だけ検証する。
+            val lookup = try {
+                purchases()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                PurchaseLookup.Unavailable
             }
-            val after = load()
-            return@withLock if (after != null) headers(after) else emptyMap()
+            if (lookup is PurchaseLookup.Found) {
+                try {
+                    synchronizeLocked(lookup.purchaseToken)
+                } catch (_: BillingPending) {
+                    return@withLock emptyMap()
+                }
+                val after = load()
+                val result = if (after != null) headers(after) else emptyMap()
+                recovered = result.isNotEmpty()
+                return@withLock result
+            }
+            emptyMap()
+        } finally {
+            if (invalidated && !recovered) markLostPro()
         }
-        emptyMap()
     }
 
     // ---- 内部(Mutex を取った状態で呼ぶ) ----
@@ -151,21 +166,57 @@ class BillingClient(
             api.verifyGoogle(cred.session, purchaseToken)
         } catch (e: BillingApiError) {
             when {
-                e is BillingApiError.Http && e.status == 400 &&
-                    (e.code == "invalid_purchase" || e.code == "purchase_not_found") -> {
+                isRejectedPurchase(e) -> {
                     dropGrant()
                     return false
                 }
-                e is BillingApiError.Http && e.status == 401 -> {
-                    clearAll()
-                    _pro.value = false
-                    throw BillingPending(diagnostic(e))
-                }
+                e is BillingApiError.Http && e.status == 401 -> return retryAfterUnauthorized(purchaseToken, e)
                 else -> throw BillingPending(diagnostic(e))
             }
         }
         storeGrant(withGrant(cred, reply))
         return reply.pro
+    }
+
+    /**
+     * verify が 401 のとき: 保存を消し、新しいセッションで1回だけやり直す。pro はやり直しが失敗するまで変えない
+     * (成功する場合に、一瞬だけ無料扱いになって広告 SDK が動くのを避ける)。やり直しの失敗は 401 を含めどれも非 Pro にして [BillingPending]。
+     */
+    private suspend fun retryAfterUnauthorized(purchaseToken: String, first: BillingApiError): Boolean {
+        clearAll()
+        try {
+            val cred = ensureSession()
+            val reply = try {
+                api.verifyGoogle(cred.session, purchaseToken)
+            } catch (e: BillingApiError) {
+                if (isRejectedPurchase(e)) {
+                    dropGrant()
+                    return false
+                }
+                throw BillingPending(diagnostic(e))
+            }
+            storeGrant(withGrant(cred, reply))
+            return reply.pro
+        } catch (e: BillingPending) {
+            clearAll()
+            markLostPro()
+            throw e
+        } catch (e: CancellationException) {
+            // 中断は状態を変えない(保存は消してあるので、次の確認で取り直す)。
+            throw e
+        } catch (_: Exception) {
+            clearAll()
+            markLostPro()
+            throw BillingPending(diagnostic(first))
+        }
+    }
+
+    private fun isRejectedPurchase(e: BillingApiError): Boolean =
+        e is BillingApiError.Http && e.status == 400 && (e.code == "invalid_purchase" || e.code == "purchase_not_found")
+
+    private fun markLostPro() {
+        receivedAtElapsed = null
+        _pro.value = false
     }
 
     /**
