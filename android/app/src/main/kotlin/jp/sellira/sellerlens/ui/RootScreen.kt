@@ -17,13 +17,17 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import jp.sellira.sellerlens.AppContainer
 import jp.sellira.sellerlens.R
+import jp.sellira.sellerlens.ui.common.openInBrowser
+import jp.sellira.sellerlens.ui.notice.NoticePopup
 import jp.sellira.sellerlens.ui.products.ProductsTab
 import jp.sellira.sellerlens.ui.purchase.PurchaseTab
 import jp.sellira.sellerlens.ui.search.SearchTab
@@ -43,6 +47,11 @@ private val Tabs = listOf(
 fun RootScreen(container: AppContainer) {
     val navigation = container.navigation
     val selected by navigation.selectedTab.collectAsStateWithLifecycle()
+    val notice by container.notices.pending.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+
+    // 起動後に1回だけ告知を取得する(2回目以降は NoticeStore が無視するので、画面の作り直しで増えない)。
+    LaunchedEffect(Unit) { container.notices.start() }
 
     Scaffold(
         bottomBar = {
@@ -72,5 +81,14 @@ fun RootScreen(container: AppContainer) {
             2 -> PurchaseTab(contentModifier)
             else -> SettingsTab(container, contentModifier)
         }
+    }
+
+    // 下部タブより前面(別ウィンドウのダイアログ)に重ねる。出ている間、下の画面は操作できない。
+    notice?.let { n ->
+        NoticePopup(
+            notice = n,
+            onOpenUrl = { openInBrowser(context, it) },
+            onClose = { container.notices.markShown() },
+        )
     }
 }

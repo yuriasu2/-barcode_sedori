@@ -23,6 +23,8 @@ graph_fail = False
 graph_rich = False
 # GET /debug/rank?value=1234567 で、以後の検索応答の順位(salesRank)を差し替える(桁数の多い行の見た目確認用)。value を付けなければ戻す。
 rank_override = None
+# GET /debug/notice?level=warning&id=x&url=https://example.com&long=1 で、以後の /api/notice の応答を差し替える(none=1 で告知なし)。引数なしで戻す。
+notice_override = None
 
 
 def fixture(name):
@@ -73,7 +75,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
     def do_GET(self):
-        global remaining, rank_override
+        global remaining, rank_override, notice_override
         url = urlparse(self.path)
         query = parse_qs(url.query)
         print(f"GET {self.path}", flush=True)
@@ -82,7 +84,7 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/img/test.png":
             self.reply(200, TEST_PNG, "image/png")
         elif url.path == "/api/notice":
-            self.reply(200, fixture("notice.json"))
+            self.reply(200, notice_override if notice_override is not None else fixture("notice.json"))
         elif url.path == "/api/search":
             code = query.get("code", [""])[0]
             if code == "0000000000000":
@@ -110,6 +112,19 @@ class Handler(BaseHTTPRequestHandler):
             value = query.get("value", [""])[0]
             rank_override = int(value) if value.isdigit() else None
             self.reply(200, {"rank": rank_override})
+        elif url.path == "/debug/notice":
+            if not query:
+                notice_override = None
+            elif query.get("none", ["0"])[0] == "1":
+                notice_override = {"notice": None}
+            else:
+                body = "長い本文の行です。\n" * 20 if query.get("long", ["0"])[0] == "1" else "テスト用の本文です。"
+                notice = {"id": query.get("id", ["notice-debug"])[0], "title": "テスト用のお知らせ", "body": body,
+                          "level": query.get("level", ["info"])[0]}
+                if "url" in query:
+                    notice["url"] = query["url"][0]
+                notice_override = {"notice": notice}
+            self.reply(200, {"override": notice_override})
         elif url.path == "/api/graph-data":
             if graph_fail:
                 self.reply(500, {"error": "internal"})

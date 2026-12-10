@@ -17,3 +17,14 @@ data class ServerNotice(
 data class NoticeResponse(
     val notice: ServerNotice? = null,
 )
+
+/** 告知の種類。未知の値・未指定は穏やかな INFO に倒す(単なるお知らせを警告表示にして不安にさせないため)。 */
+enum class NoticeLevel {
+    INFO,
+    WARNING,
+    ;
+
+    companion object {
+        fun from(level: String?): NoticeLevel = if (level == "warning") WARNING else INFO
+    }
+}

@@ -11,6 +11,7 @@ import jp.sellira.sellerlens.store.GraphArchive
 import jp.sellira.sellerlens.store.GraphRepository
 import jp.sellira.sellerlens.store.HistoryChunkStorage
 import jp.sellira.sellerlens.store.KeystoreSecureStore
+import jp.sellira.sellerlens.store.NoticeStore
 import jp.sellira.sellerlens.store.ScanHistoryStore
 import jp.sellira.sellerlens.store.ScanQuotaStore
 import jp.sellira.sellerlens.store.SearchCooldownStore
@@ -71,6 +72,8 @@ class AppContainer(context: Context) {
     val graphArchive: GraphArchive = GraphArchive(File(appContext.filesDir, "graphs-v2"))
 
     val graphs: GraphRepository = GraphRepository(apiClient, graphArchive, quota)
+
+    val notices: NoticeStore = NoticeStore(apiClient, prefs, appScope)
 
     init {
         appScope.launch { history.load() }
