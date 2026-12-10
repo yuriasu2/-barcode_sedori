@@ -4,6 +4,7 @@
 本番の検索は Keepa のトークンと無料枠を使うので、画面の確認には使えない。エミュレータからは
 http://10.0.2.2:8787 で届く。受け取った要求は標準出力へ1行ずつ出す(確認用の受信記録)。
 """
+import base64
 import json
 import sys
 import time
@@ -12,6 +13,10 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 FIXTURES = Path(__file__).resolve().parent.parent / "app/src/test/resources/fixtures"
+# 8x8 の単色(青)PNG。商品画像の読み込み成功の表示を確かめるため。
+TEST_PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOwbvqGFTEMLQkAT35swc7BrU0AAAAASUVORK5CYII="
+)
 remaining = 4  # 通常の検索のたびに1減る(0 で止まる)
 
 
@@ -47,6 +52,8 @@ class Handler(BaseHTTPRequestHandler):
         print(f"GET {self.path}", flush=True)
         if url.path == "/health":
             self.reply(200, b"ok", "text/plain")
+        elif url.path == "/img/test.png":
+            self.reply(200, TEST_PNG, "image/png")
         elif url.path == "/api/notice":
             self.reply(200, fixture("notice.json"))
         elif url.path == "/api/search":
@@ -61,6 +68,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(502, b"<html><body>Bad Gateway</body></html>", "text/html")
             else:
                 data = fixture("search-keepa.json")
+                data["imageUrl"] = "http://10.0.2.2:8787/img/test.png"
                 data["quota"] = {"unitsRemaining": remaining}
                 remaining = max(0, remaining - 1)
                 self.reply(200, data)

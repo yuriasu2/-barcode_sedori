@@ -47,9 +47,8 @@ fun ScanModeToggle(
                     .weight(1f)
                     .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onSelect(mode) })
                     .padding(horizontal = 6.dp, vertical = 4.dp)
-                    .border(
-                        border = BorderStroke(if (isSelected) 1.5.dp else 0.dp, Color.White),
-                        shape = RoundedCornerShape(8.dp),
+                    .then(
+                        if (isSelected) Modifier.border(BorderStroke(1.5.dp, Color.White), RoundedCornerShape(8.dp)) else Modifier,
                     )
                     .padding(vertical = 4.dp),
                 contentAlignment = Alignment.Center,
