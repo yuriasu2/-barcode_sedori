@@ -1,0 +1,315 @@
+package jp.sellira.sellerlens.billing
+
+import jp.sellira.sellerlens.fakes.InMemorySecureStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.runBlocking
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.util.concurrent.TimeUnit
+
+class BillingClientTest {
+    private lateinit var server: MockWebServer
+    private lateinit var secure: InMemorySecureStore
+    private var now = 1_000_000_000_000L
+    private var elapsed = 0L
+    private var serverUrl = ""
+    private var lookup: PurchaseLookup = PurchaseLookup.None
+    private var lookupCalls = 0
+
+    @Before
+    fun setUp() {
+        server = MockWebServer()
+        server.start()
+        serverUrl = server.url("/").toString()
+        secure = InMemorySecureStore()
+    }
+
+    @After
+    fun tearDown() {
+        try {
+            server.close()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun newClient() = BillingClient(
+        api = BillingApi({ serverUrl }),
+        secure = secure,
+        serverUrl = { serverUrl },
+        purchases = { lookupCalls++; lookup },
+        nowMs = { now },
+        elapsedMs = { elapsed },
+        io = Dispatchers.Unconfined,
+    )
+
+    private fun reply(body: String, code: Int = 200) = server.enqueue(MockResponse.Builder().code(code).body(body).build())
+
+    private fun session(s: String = "s1") = reply("""{"session":"$s","appAccountToken":"u1"}""")
+
+    private fun grant(
+        pro: Boolean = true,
+        access: String? = "acc1",
+        refresh: String = "ref1",
+        expiresAt: Long = now + 60_000,
+    ) = reply(
+        """{"pro":$pro,"pending":false,"provisional":false,"expiresAt":${if (pro) expiresAt else 0},""" +
+            """"accessToken":${if (access != null) "\"$access\"" else "null"},"refreshToken":"$refresh"}""",
+    )
+
+    private fun error(code: Int, error: String, message: String = "m") =
+        reply("""{"error":"$error","message":"$message"}""", code)
+
+    private var taken = 0
+
+    /** まだ取り出していない要求を、来た順に取り出す。 */
+    private fun requests(): List<RecordedRequest> {
+        val n = server.requestCount - taken
+        taken += n
+        return (0 until n).map { checkNotNull(server.takeRequest(5, TimeUnit.SECONDS)) }
+    }
+
+    private fun pending(block: suspend () -> Unit): BillingPending = try {
+        runBlocking { block() }
+        throw AssertionError("BillingPending が投げられるはず")
+    } catch (e: BillingPending) {
+        e
+    }
+
+    private val bearer = mapOf("Authorization" to "Bearer acc1", "X-Billing-Session" to "s1")
+
+    /** 資格(acc1/ref1、pro)を持つクライアントを作る。要求は session と verify の2回。 */
+    private fun grantedClient(expiresAt: Long = now + 60_000): BillingClient {
+        session()
+        grant(expiresAt = expiresAt)
+        val c = newClient()
+        assertTrue(runBlocking { c.synchronize("tok") })
+        requests()
+        return c
+    }
+
+    @Test
+    fun sessionCreationIsCoalesced() {
+        session()
+        val c = newClient()
+        val tokens = runBlocking { listOf(async { c.appAccountToken() }, async { c.appAccountToken() }).awaitAll() }
+        assertEquals(listOf("u1", "u1"), tokens)
+        assertEquals(1, server.requestCount)
+        assertEquals("/api/billing/session", requests().single().url.encodedPath)
+    }
+
+    @Test
+    fun synchronizeStoresGrantAndTurnsPro() {
+        session()
+        grant()
+        val c = newClient()
+        assertFalse(c.pro.value)
+        assertTrue(runBlocking { c.synchronize("tok") })
+        assertTrue(c.pro.value)
+        val r = requests()
+        assertEquals(listOf("/api/billing/session", "/api/billing/google/verify"), r.map { it.url.encodedPath })
+    }
+
+    @Test
+    fun initialProComesFromStore() {
+        grantedClient()
+        val again = newClient()
+        assertTrue(again.pro.value)
+        assertEquals(0, server.requestCount - 2)
+    }
+
+    @Test
+    fun freshAccessDoesNotFetch() {
+        val c = grantedClient()
+        val before = server.requestCount
+        assertEquals(bearer, runBlocking { c.authorization(false) })
+        assertEquals(before, server.requestCount)
+    }
+
+    @Test
+    fun accessExpiringWithin30sIsRefreshed() {
+        val c = grantedClient(expiresAt = now + 29_999)
+        elapsed += 61_000
+        grant(access = "acc2", refresh = "ref2")
+        val h = runBlocking { c.authorization(false) }
+        assertEquals("Bearer acc2", h["Authorization"])
+        grant(access = "acc3", refresh = "ref3")
+        elapsed += 61_000
+        now += 40_000
+        runBlocking { c.authorization(true) }
+        val r = requests()
+        assertEquals(2, r.size)
+        assertEquals("""{"refreshToken":"ref1"}""", r[0].body?.utf8())
+        assertEquals("""{"refreshToken":"ref2"}""", r[1].body?.utf8())
+        assertEquals("/api/billing/refresh", r[0].url.encodedPath)
+    }
+
+    @Test
+    fun clockAheadDoesNotRefreshEveryCall() {
+        val c = grantedClient()
+        now += 3_600_000
+        elapsed = 10_000
+        assertEquals(bearer, runBlocking { c.authorization(false) })
+        assertEquals(0, server.requestCount - 2)
+        elapsed = 61_000
+        grant(access = "acc2", refresh = "ref2")
+        runBlocking { c.authorization(false) }
+        assertEquals(3, server.requestCount)
+    }
+
+    @Test
+    fun outageKeepsCredentialsAndPro() {
+        val c = grantedClient()
+        error(503, "billing_unavailable")
+        pending { c.authorization(true) }
+        error(429, "billing_rate_limited")
+        pending { c.authorization(true) }
+        assertTrue(c.pro.value)
+        assertEquals(0, lookupCalls)
+        grant(access = "acc2", refresh = "ref2")
+        assertEquals("Bearer acc2", runBlocking { c.authorization(true) }["Authorization"])
+    }
+
+    @Test
+    fun revocationRemovesApiAccess() {
+        val c = grantedClient()
+        grant(pro = false, access = null)
+        assertEquals(emptyMap<String, String>(), runBlocking { c.authorization(true) })
+        assertFalse(c.pro.value)
+        assertEquals(1, server.requestCount - 2)
+    }
+
+    @Test
+    fun unauthorizedRefreshStartsOver() {
+        val c = grantedClient()
+        lookup = PurchaseLookup.Found("tok")
+        error(401, "billing_unauthorized")
+        session("s2")
+        grant()
+        val h = runBlocking { c.authorization(true) }
+        assertEquals("Bearer acc1", h["Authorization"])
+        assertEquals("s2", h["X-Billing-Session"])
+        assertEquals(
+            listOf("/api/billing/refresh", "/api/billing/session", "/api/billing/google/verify"),
+            requests().map { it.url.encodedPath },
+        )
+        assertEquals(1, lookupCalls)
+    }
+
+    @Test
+    fun purchaseNotFoundRequeriesPlayOnce() {
+        val c = grantedClient()
+        lookup = PurchaseLookup.Found("tok")
+        error(400, "purchase_not_found")
+        error(400, "purchase_not_found")
+        assertEquals(emptyMap<String, String>(), runBlocking { c.authorization(true) })
+        assertFalse(c.pro.value)
+        assertEquals(1, lookupCalls)
+        assertEquals(
+            listOf("/api/billing/refresh", "/api/billing/google/verify"),
+            requests().map { it.url.encodedPath },
+        )
+    }
+
+    @Test
+    fun purchaseNotFoundWithoutPlayPurchase() {
+        val c = grantedClient()
+        lookup = PurchaseLookup.None
+        error(400, "purchase_not_found")
+        assertEquals(emptyMap<String, String>(), runBlocking { c.authorization(true) })
+        assertEquals(1, lookupCalls)
+        assertEquals(listOf("/api/billing/refresh"), requests().map { it.url.encodedPath })
+    }
+
+    @Test
+    fun noCredentialsMeansNoNetworkAndNoPlayQuery() {
+        val c = newClient()
+        assertEquals(emptyMap<String, String>(), runBlocking { c.authorization(false) })
+        assertEquals(emptyMap<String, String>(), runBlocking { c.authorization(true) })
+        assertEquals(0, server.requestCount)
+        assertEquals(0, lookupCalls)
+    }
+
+    @Test
+    fun invalidPurchaseIsNotRetried() {
+        session()
+        error(400, "invalid_purchase")
+        val c = newClient()
+        assertFalse(runBlocking { c.synchronize("tok") })
+        assertFalse(c.pro.value)
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun saveFailureIsPending() {
+        session()
+        val c = newClient()
+        runBlocking { c.appAccountToken() }
+        secure.failWrites = true
+        grant()
+        val e = pending { c.synchronize("tok") }
+        assertEquals("保存エラー", e.diagnostic)
+        assertFalse(c.pro.value)
+    }
+
+    @Test
+    fun errorsDoNotLeakSecrets() {
+        session()
+        error(503, "billing_unavailable", "SECRET-PURCHASE-DATA")
+        val c = newClient()
+        val e = pending { c.synchronize("private-proof") }
+        val debug = e.userMessage(true)
+        assertTrue(debug.contains("HTTP 503"))
+        assertTrue(debug.contains("billing_unavailable"))
+        assertFalse(debug.contains("SECRET-PURCHASE-DATA"))
+        assertFalse(debug.contains("private-proof"))
+        assertFalse(e.userMessage(false).contains("HTTP"))
+        assertEquals(BillingMessages.PENDING_SYNC, e.userMessage(false))
+        assertNull(e.message)
+    }
+
+    @Test
+    fun markNotProKeepsSession() {
+        val c = grantedClient()
+        runBlocking { c.markNotPro() }
+        assertFalse(c.pro.value)
+        assertEquals("u1", runBlocking { c.appAccountToken() })
+        assertEquals(emptyMap<String, String>(), runBlocking { c.authorization(false) })
+        assertEquals(0, server.requestCount - 2)
+        assertEquals(0, lookupCalls)
+    }
+
+    @Test
+    fun credentialsAreKeyedByServerUrl() {
+        val c = grantedClient()
+        serverUrl = "http://other.invalid/"
+        assertEquals(emptyMap<String, String>(), runBlocking { c.authorization(false) })
+        assertEquals(2, server.requestCount)
+        assertEquals(0, lookupCalls)
+    }
+
+    @Test
+    fun corruptStoreIsTreatedAsEmpty() {
+        secure.set("billing.credentials.v1.$serverUrl", "{")
+        val c = newClient()
+        assertFalse(c.pro.value)
+        assertEquals(emptyMap<String, String>(), runBlocking { c.authorization(false) })
+    }
+
+    @Test
+    fun grantAndCredentialObjectsDoNotPrintSecrets() {
+        val g = GrantReply(pro = true, expiresAt = 1, accessToken = "SECRET-A", refreshToken = "SECRET-R")
+        assertFalse(g.toString().contains("SECRET"))
+        assertFalse(SessionReply("SECRET-S", "SECRET-U").toString().contains("SECRET"))
+        assertFalse(PurchaseLookup.Found("SECRET-P").toString().contains("SECRET"))
+    }
+}
