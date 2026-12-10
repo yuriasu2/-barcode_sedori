@@ -19,6 +19,7 @@ import jp.sellira.sellerlens.store.PaywallController
 import jp.sellira.sellerlens.store.ReviewPromptController
 import jp.sellira.sellerlens.store.ScanHistoryStore
 import jp.sellira.sellerlens.store.ScanQuotaStore
+import jp.sellira.sellerlens.store.BusyGuidance
 import jp.sellira.sellerlens.store.SearchCooldownStore
 import jp.sellira.sellerlens.store.SearchPolicy
 import jp.sellira.sellerlens.store.SettingsStore
@@ -34,6 +35,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -67,7 +69,7 @@ data class SearchUiState(
 /**
  * 検索タブの進行(iOS の SearchTabView の検索まわりと同じ順序)。
  * [onDetected] と [submitManual] などの入口はメインスレッドから呼ぶ。
- * 段階1の利用者は非Pro・Amazon 未連携なので、Amazon 連携の判定は常に false として扱う。
+ * Amazon 連携・Keepa キーの有無は [SettingsStore] の値で判定する(連携済みなら無料枠なし・待ち時間 1 秒)。
  */
 class SearchViewModel(
     private val api: ApiClient,
@@ -92,8 +94,8 @@ class SearchViewModel(
     val uiState: StateFlow<SearchUiState> = _uiState
 
     val isQuotaExhausted: StateFlow<Boolean> = combine(
-        quota.state, entitlements.isPro, _uiState,
-    ) { q, isPro, ui -> !SearchPolicy.isSearchUnlimited(isPro, false) && !q.canScanToday && !ui.isSearching }
+        quota.state, entitlements.isPro, settings.spApiLinkUsable, _uiState,
+    ) { q, isPro, linked, ui -> !SearchPolicy.isSearchUnlimited(isPro, linked) && !q.canScanToday && !ui.isSearching }
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, computeExhausted())
 
@@ -101,6 +103,24 @@ class SearchViewModel(
     val showsRewardedAdOption: StateFlow<Boolean> = combine(quota.state, rewardedUnitAvailable, ::rewardedOption)
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, rewardedOption(quota.state.value, rewardedUnitAvailable.value))
+
+    /** 無料枠切れの表示の3つ目のボタン(Amazon 連携)を出すか。連携していないときだけ。 */
+    val showsAmazonLinkOption: StateFlow<Boolean> = settings.spApiLinkUsable.map { !it }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, !settings.isSpApiLinkUsable)
+
+    /** 待ち時間の注記を出すか。共有の Keepa の枠を使う検索のときだけ。 */
+    val showsCooldownHint: StateFlow<Boolean> = combine(
+        entitlements.isPro, settings.spApiLinkUsable, settings.keepaKeyUsable, SearchPolicy::consumesSharedKeepaToken,
+    ).distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, consumesSharedNow())
+
+    /** 混雑カードに添える案内。 */
+    val busyGuidance: StateFlow<BusyGuidance> = combine(
+        entitlements.isPro, settings.spApiLinkUsable, settings.keepaKeyUsable, SearchPolicy::busyGuidance,
+    ).distinctUntilChanged().stateIn(
+        viewModelScope, SharingStarted.Eagerly,
+        SearchPolicy.busyGuidance(entitlements.isPro.value, settings.isSpApiLinkUsable, settings.isKeepaKeyUsable),
+    )
 
     val showsGraph: StateFlow<Boolean> = combine(entitlements.isPro, _uiState) { isPro, ui ->
         isPro || (!ui.lastSearchQuotaExceeded && !ui.lastGraphQuotaExceeded)
@@ -152,12 +172,15 @@ class SearchViewModel(
         rewardedAds.isEnabled && q.adAvailable && !q.capReached && unitAvailable
 
     private fun computeExhausted(): Boolean =
-        !SearchPolicy.isSearchUnlimited(entitlements.isPro.value, false) && !quota.state.value.canScanToday
+        !SearchPolicy.isSearchUnlimited(entitlements.isPro.value, settings.isSpApiLinkUsable) &&
+            !quota.state.value.canScanToday
 
-    private fun cooldownRemaining(): Int {
-        val consumesShared = SearchPolicy.consumesSharedKeepaToken(entitlements.isPro.value, false, false)
-        return cooldown.remainingSeconds(SearchPolicy.cooldownSeconds(consumesShared))
-    }
+    private fun consumesSharedNow(): Boolean = SearchPolicy.consumesSharedKeepaToken(
+        entitlements.isPro.value, settings.isSpApiLinkUsable, settings.isKeepaKeyUsable,
+    )
+
+    private fun cooldownRemaining(): Int =
+        cooldown.remainingSeconds(SearchPolicy.cooldownSeconds(consumesSharedNow()))
 
     private fun showCooldown(remaining: Int) {
         _uiState.update { it.copy(cooldownNotice = CooldownNotice(++noticeId, remaining)) }
@@ -191,7 +214,7 @@ class SearchViewModel(
     private fun attemptSearch(code: String, source: SearchSource) {
         // アプリを開いたまま日付が変わった場合に備える。
         quota.resetForNewDayIfNeeded()
-        val unlimited = SearchPolicy.isSearchUnlimited(entitlements.isPro.value, false)
+        val unlimited = SearchPolicy.isSearchUnlimited(entitlements.isPro.value, settings.isSpApiLinkUsable)
         if (!unlimited && !quota.state.value.canScanToday) {
             refreshQuotaIfExhausted()
             // 枠切れの表示だけでなく、入力した操作に対してペイウォールで案内する。

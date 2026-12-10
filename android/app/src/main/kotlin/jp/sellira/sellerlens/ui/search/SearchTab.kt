@@ -31,6 +31,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
@@ -65,6 +66,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import jp.sellira.sellerlens.AppContainer
 import jp.sellira.sellerlens.BuildConfig
 import jp.sellira.sellerlens.R
+import jp.sellira.sellerlens.store.BusyGuidance
 import jp.sellira.sellerlens.billing.PurchaseHost
 import androidx.compose.runtime.DisposableEffect
 import jp.sellira.sellerlens.ui.ads.AdSlotView
@@ -109,6 +111,9 @@ fun SearchTab(
     val isQuotaExhausted by viewModel.isQuotaExhausted.collectAsStateWithLifecycle()
     val quotaState by container.quota.state.collectAsStateWithLifecycle()
     val showsRewardedAdOption by viewModel.showsRewardedAdOption.collectAsStateWithLifecycle()
+    val showsAmazonLinkOption by viewModel.showsAmazonLinkOption.collectAsStateWithLifecycle()
+    val showsCooldownHint by viewModel.showsCooldownHint.collectAsStateWithLifecycle()
+    val busyGuidance by viewModel.busyGuidance.collectAsStateWithLifecycle()
     val showsGraph by viewModel.showsGraph.collectAsStateWithLifecycle()
     val isPro by container.entitlements.isPro.collectAsStateWithLifecycle()
     val paywallTrigger by container.paywall.trigger.collectAsStateWithLifecycle()
@@ -212,7 +217,7 @@ fun SearchTab(
                 )
                 CooldownPill(
                     notice = state.cooldownNotice,
-                    hint = null,
+                    hint = if (showsCooldownHint) stringResource(R.string.cooldown_hint_link) else null,
                     onExpire = viewModel::clearCooldownNotice,
                     modifier = Modifier.align(Alignment.Center),
                 )
@@ -248,6 +253,18 @@ fun SearchTab(
                                     ),
                                 )
                             }
+                            if (showsAmazonLinkOption) {
+                                add(
+                                    QuotaAction(
+                                        title = stringResource(R.string.quota_link_title),
+                                        subtitle = stringResource(R.string.quota_link_subtitle),
+                                        icon = Icons.Filled.Link,
+                                        emphasized = false,
+                                        enabled = true,
+                                        onClick = { container.navigation.setOpensAmazonLink(true) },
+                                    ),
+                                )
+                            }
                         },
                     )
                 } else if (!hasCameraPermission && cameraRequestResolved) {
@@ -262,6 +279,9 @@ fun SearchTab(
                     linkKinds = linkKinds,
                     searchByModelNumber = searchByModelNumber,
                     onRetry = viewModel::retryAfterBusy,
+                    busyGuidance = busyGuidance,
+                    onOpenAmazonLink = { container.navigation.setOpensAmazonLink(true) },
+                    onOpenSettingsTab = { container.navigation.selectTab(3) },
                     onOpenLink = { openInBrowser(context, it) },
                 )
             }
@@ -338,6 +358,9 @@ private fun ResultArea(
     linkKinds: List<jp.sellira.sellerlens.models.LinkButtonKind>,
     searchByModelNumber: Boolean,
     onRetry: () -> Unit,
+    busyGuidance: BusyGuidance,
+    onOpenAmazonLink: () -> Unit,
+    onOpenSettingsTab: () -> Unit,
     onOpenLink: (String) -> Unit,
 ) {
     val result = state.latestResult
@@ -362,7 +385,19 @@ private fun ResultArea(
             searchByModelNumber = searchByModelNumber,
             onOpenLink = onOpenLink,
         )
-        busy != null -> KeepaBusyCard(message = busy, onRetry = onRetry)
+        busy != null -> KeepaBusyCard(
+            message = busy,
+            onRetry = onRetry,
+            guidance = when (busyGuidance) {
+                BusyGuidance.AMAZON_LINK -> stringResource(R.string.busy_guidance_link)
+                BusyGuidance.KEEPA_KEY -> stringResource(R.string.busy_guidance_keepa_key)
+                BusyGuidance.NONE -> null
+            },
+            onGuidance = when (busyGuidance) {
+                BusyGuidance.AMAZON_LINK -> onOpenAmazonLink
+                else -> onOpenSettingsTab
+            },
+        )
         error != null -> Text(
             text = error,
             style = MaterialTheme.typography.bodySmall,

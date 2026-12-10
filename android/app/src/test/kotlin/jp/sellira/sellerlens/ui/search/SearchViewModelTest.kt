@@ -10,6 +10,7 @@ import jp.sellira.sellerlens.fakes.InMemorySecureStore
 import jp.sellira.sellerlens.fakes.RecordingSink
 import jp.sellira.sellerlens.models.CodeType
 import jp.sellira.sellerlens.models.QuotaInfo
+import jp.sellira.sellerlens.store.BusyGuidance
 import jp.sellira.sellerlens.store.EntitlementStore
 import jp.sellira.sellerlens.store.PaywallController
 import jp.sellira.sellerlens.store.HistoryChunkStorage
@@ -82,7 +83,7 @@ class SearchViewModelTest {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         server = MockWebServer()
         server.start()
-        settings = SettingsStore(InMemoryKeyValueStore(), InMemorySecureStore(), isDebug = true)
+        settings = SettingsStore(InMemoryKeyValueStore(), InMemorySecureStore(), isDebug = true, io = UnconfinedTestDispatcher())
         settings.setServerURLString(server.url("/").toString())
         http = ApiClient.defaultHttpClient()
         api = ApiClient(settings, deviceId = "test-device", http = http)
@@ -980,5 +981,122 @@ class SearchViewModelTest {
         // 処理が終われば、今までどおり取り直す。
         awaitQuotaRestored()
         assertTrue(quotaRequests.get() >= 1)
+    }
+
+    // ---- Amazon 連携・Keepa キーの反映 ----
+
+    private fun link() = runBlocking { settings.saveSpapiLink("test-refresh-token", "TESTSELLER") }
+    private fun unlink() = runBlocking { settings.clearSpapiLink() }
+    private fun keepaKey() = runBlocking { settings.saveKeepaApiKey("test-keepa-key") }
+
+    private fun proVm() = SearchViewModel(
+        api, history, quota, cooldown, EntitlementStore(initialServerPro = true), settings, Analytics(sink), review, paywall,
+        FakeRewardedAds(), MutableStateFlow(true),
+    )
+
+    @Test
+    fun linkedFreeUserIsNeverQuotaExhausted() {
+        quota.apply(QuotaInfo(unitsRemaining = 0))
+        link()
+        assertFalse(vm.isQuotaExhausted.value)
+        enqueue(okBody)
+        vm.submitManual("4901234567894")
+        val s = awaitIdle()
+        assertNotNull(s.latestResult)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun linkedSearchDoesNotSpendLocalQuota() {
+        link()
+        val before = quota.state.value.unitsRemaining
+        enqueue("""{"codeType":"jan","asin":"B000000001","title":"x"}""")
+        vm.submitManual("4901234567894")
+        awaitIdle()
+        assertEquals(before, quota.state.value.unitsRemaining)
+    }
+
+    @Test
+    fun unlinkingBringsQuotaGateBack() {
+        quota.apply(QuotaInfo(unitsRemaining = 0))
+        link()
+        assertFalse(vm.isQuotaExhausted.value)
+        unlink()
+        runBlocking { withTimeout(10_000) { vm.isQuotaExhausted.first { it } } }
+        assertTrue(vm.isQuotaExhausted.value)
+    }
+
+    private fun secondSearchCooldown(target: SearchViewModel): Int? {
+        enqueue(okBody)
+        target.submitManual("4901234567894")
+        runBlocking { withTimeout(10_000) { target.uiState.first { !it.isSearching } } }
+        target.submitManual("4901234567895")
+        return target.uiState.value.cooldownNotice?.remaining
+    }
+
+    @Test
+    fun cooldownIsOneSecondWhenLinked() {
+        link()
+        assertEquals(1, secondSearchCooldown(vm))
+    }
+
+    @Test
+    fun cooldownIsOneSecondForProWithKeepaKey() {
+        keepaKey()
+        assertEquals(1, secondSearchCooldown(proVm()))
+    }
+
+    @Test
+    fun cooldownStaysSevenForFreeWithKeepaKey() {
+        keepaKey()
+        assertEquals(7, secondSearchCooldown(vm))
+    }
+
+    @Test
+    fun cooldownHintOnlyWhenSharedTokenIsUsed() {
+        // 連携済み(無料)
+        link()
+        assertFalse(vm.showsCooldownHint.value)
+        unlink()
+        // Pro + キーあり(未連携)
+        keepaKey()
+        val pro = proVm()
+        assertFalse(pro.showsCooldownHint.value)
+        // 無料 + キーあり(未連携)
+        assertTrue(vm.showsCooldownHint.value)
+    }
+
+    @Test
+    fun amazonLinkOptionHiddenWhenLinked() {
+        assertTrue(vm.showsAmazonLinkOption.value)
+        link()
+        assertFalse(vm.showsAmazonLinkOption.value)
+        unlink()
+        assertTrue(vm.showsAmazonLinkOption.value)
+    }
+
+    @Test
+    fun busyGuidanceFollowsLinkAndKey() {
+        val pro = proVm()
+        assertEquals(BusyGuidance.AMAZON_LINK, vm.busyGuidance.value)
+        link()
+        assertEquals(BusyGuidance.NONE, vm.busyGuidance.value)
+        assertEquals(BusyGuidance.KEEPA_KEY, pro.busyGuidance.value)
+        keepaKey()
+        assertEquals(BusyGuidance.NONE, pro.busyGuidance.value)
+    }
+
+    @Test
+    fun linkedSearchRateLimitedShowsServerMessage() {
+        link()
+        quota.apply(QuotaInfo(unitsRemaining = 0))
+        enqueue("""{"error":"rate_limited","message":"m"}""", code = 429)
+        vm.submitManual("4901234567894")
+        val s = awaitIdle()
+        assertEquals("m", s.searchErrorMessage)
+        assertNull(s.keepaBusyMessage)
+        assertFalse(s.lastSearchQuotaExceeded)
+        assertEquals(0, quota.state.value.unitsRemaining)
+        assertFalse(vm.isQuotaExhausted.value)
     }
 }

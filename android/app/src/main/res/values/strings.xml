@@ -86,6 +86,11 @@
     <string name="rewarded_delayed_title">反映に時間がかかっています</string>
     <string name="rewarded_delayed_body">しばらくしてからお試しください。付与はサーバーに届き次第、自動的に反映されます。</string>
     <string name="quota_exhausted_title">本日の無料スキャンを使い切りました</string>
+    <string name="quota_link_title">Amazon連携でスキャン無制限</string>
+    <string name="quota_link_subtitle">検索がご自身のAmazon枠になり、待ち時間も1秒になります。</string>
+    <string name="cooldown_hint_link">Amazon連携で待ち時間が1秒になります</string>
+    <string name="busy_guidance_link">Amazon連携なら自分の枠で待たずに検索できます →</string>
+    <string name="busy_guidance_keepa_key">Keepa APIキーを設定するとグラフも自分の枠で取得できます →</string>
     <string name="cooldown_remaining">あと%1$d秒</string>
     <string name="graph_failed">グラフを一時的に取得できません</string>
     <string name="graph_tap_to_reload">タップして再読み込み</string>

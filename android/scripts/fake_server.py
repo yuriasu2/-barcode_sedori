@@ -317,7 +317,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(500, {"error": "internal"})
             else:
                 data = rich_graph() if graph_rich else shifted_graph()
-                if pro:
+                # 連携済みの検索と同じく、自分の Amazon の枠で行うので quota は付けない(付けると端末の残量が書き換わる)。
+                if pro or self.headers.get("X-Spapi-Refresh-Token") == FAKE_REFRESH_TOKEN:
                     data.pop("quota", None)
                 self.reply(200, data)
         else:

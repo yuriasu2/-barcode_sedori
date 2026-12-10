@@ -27,4 +27,14 @@ class SearchPolicyTest {
         assertEquals(7.0, SearchPolicy.cooldownSeconds(true), 0.0)
         assertEquals(1.0, SearchPolicy.cooldownSeconds(false), 0.0)
     }
+
+    @Test
+    fun 混雑カードの案内() {
+        assertEquals(BusyGuidance.AMAZON_LINK, SearchPolicy.busyGuidance(false, false, false))
+        assertEquals(BusyGuidance.AMAZON_LINK, SearchPolicy.busyGuidance(true, false, true))
+        assertEquals(BusyGuidance.KEEPA_KEY, SearchPolicy.busyGuidance(true, true, false))
+        assertEquals(BusyGuidance.NONE, SearchPolicy.busyGuidance(true, true, true))
+        assertEquals(BusyGuidance.NONE, SearchPolicy.busyGuidance(false, true, false))
+        assertEquals(BusyGuidance.NONE, SearchPolicy.busyGuidance(false, true, true))
+    }
 }

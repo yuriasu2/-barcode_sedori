@@ -1,6 +1,7 @@
 package jp.sellira.sellerlens.ui.search
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,15 +20,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import jp.sellira.sellerlens.R
 
 private val BusyOrange = Color(0xFFF97316)
 
-/** Keepa が混み合っているときのカード。メッセージと「再試行」だけを出す(連携・キー設定への誘導は出さない)。 */
+/** Keepa が混み合っているときのカード。メッセージと「再試行」、[guidance] があれば連携・キー設定への案内を出す。 */
 @Composable
-fun KeepaBusyCard(message: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+fun KeepaBusyCard(
+    message: String,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+    guidance: String? = null,
+    onGuidance: () -> Unit = {},
+) {
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -42,6 +50,14 @@ fun KeepaBusyCard(message: String, onRetry: () -> Unit, modifier: Modifier = Mod
         Button(onClick = onRetry) {
             Icon(Icons.Filled.Refresh, contentDescription = null)
             Text(stringResource(R.string.search_retry), modifier = Modifier.padding(start = 8.dp))
+        }
+        if (guidance != null) {
+            Text(
+                text = guidance,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.clickable(role = Role.Button, onClick = onGuidance),
+            )
         }
     }
 }
