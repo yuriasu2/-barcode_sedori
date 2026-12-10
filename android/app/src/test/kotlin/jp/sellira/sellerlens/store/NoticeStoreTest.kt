@@ -57,8 +57,9 @@ class NoticeStoreTest {
 
     private fun store(
         delayMillis: Long = 0,
+        onNoticeFetched: () -> Unit = {},
         presentationDelay: suspend (Long) -> Unit = {},
-    ) = NoticeStore(api, prefs, scope, delayMillis, presentationDelay)
+    ) = NoticeStore(api, prefs, scope, delayMillis, presentationDelay, onNoticeFetched)
 
     /** 取得と判定が終わるまで待つ(pending が null のままであることの確認用。時間の経過に頼らない)。 */
     private fun awaitFetch(store: NoticeStore) {
@@ -154,5 +155,43 @@ class NoticeStoreTest {
         assertEquals(NoticeLevel.INFO, NoticeLevel.from("info"))
         assertEquals(NoticeLevel.INFO, NoticeLevel.from(null))
         assertEquals(NoticeLevel.INFO, NoticeLevel.from("x"))
+    }
+
+    @Test
+    fun noticeFetchCallsBack() {
+        var calls = 0
+        enqueue(noticeBody)
+        val fresh = store(onNoticeFetched = { calls++ })
+        fresh.start()
+        awaitPending(fresh)
+        assertEquals(1, calls)
+        fresh.markShown()
+
+        // 既読の id・告知なし・取得失敗では呼ばない
+        enqueue(noticeBody)
+        val seen = store(onNoticeFetched = { calls++ })
+        seen.start()
+        awaitFetch(seen)
+        enqueue("""{"notice":null}""")
+        val none = store(onNoticeFetched = { calls++ })
+        none.start()
+        awaitFetch(none)
+        enqueue("{}", code = 500)
+        val failed = store(onNoticeFetched = { calls++ })
+        failed.start()
+        awaitFetch(failed)
+        assertEquals(1, calls)
+    }
+
+    @Test
+    fun noticeFetchCallsBackBeforePresentationDelay() {
+        var calls = 0
+        enqueue(noticeBody)
+        val gate = CompletableDeferred<Unit>()
+        val store = store(presentationDelay = { gate.await() }, onNoticeFetched = { calls++ })
+        store.start()
+        runBlocking { withTimeout(5_000) { while (calls == 0) kotlinx.coroutines.delay(5) } }
+        assertNull(store.pending.value)
+        gate.complete(Unit)
     }
 }

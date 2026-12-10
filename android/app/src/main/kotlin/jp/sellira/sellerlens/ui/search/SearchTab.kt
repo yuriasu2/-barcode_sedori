@@ -61,6 +61,8 @@ import jp.sellira.sellerlens.R
 import androidx.compose.runtime.DisposableEffect
 import jp.sellira.sellerlens.ui.chart.GraphRangeSegment
 import jp.sellira.sellerlens.ui.chart.PriceHistoryChart
+import jp.sellira.sellerlens.ui.common.findActivity
+import jp.sellira.sellerlens.ui.common.launchInAppReview
 import jp.sellira.sellerlens.ui.common.openInBrowser
 
 /**
@@ -85,6 +87,7 @@ fun SearchTab(
                 entitlements = container.entitlements,
                 settings = container.settings,
                 analytics = container.analytics,
+                review = container.review,
             ) as T
         },
     )
@@ -112,6 +115,12 @@ fun SearchTab(
             viewModel.markCameraPermissionRequested()
             permissionLauncher.launch(Manifest.permission.CAMERA)
         }
+    }
+
+    // 起動時のレビュー依頼(1プロセスにつき1回だけ判定する。条件は ReviewPromptPolicy)。
+    LaunchedEffect(viewModel) {
+        val activity = context.findActivity() ?: return@LaunchedEffect
+        if (viewModel.shouldRequestLaunchReview()) launchInAppReview(activity)
     }
 
     // 画面が前面に戻るたび(日付またぎ)に、無料枠と OCR の回数を翌日の分へ戻す。

@@ -9,6 +9,7 @@ import java.net.URLEncoder
  */
 object SupportLinks {
     const val NEWS_URL = "https://sellira.jp/sellerlens/news/"
+    const val STORE_PAGE_URL = "https://play.google.com/store/apps/details?id=jp.sellira.sellerlens"
     private const val CONTACT_URL = "https://sellira.jp/contact/"
 
     fun contactUrl(

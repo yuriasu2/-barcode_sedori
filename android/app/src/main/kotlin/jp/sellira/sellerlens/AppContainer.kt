@@ -14,6 +14,7 @@ import jp.sellira.sellerlens.store.GraphRepository
 import jp.sellira.sellerlens.store.HistoryChunkStorage
 import jp.sellira.sellerlens.store.KeystoreSecureStore
 import jp.sellira.sellerlens.store.NoticeStore
+import jp.sellira.sellerlens.store.ReviewPromptController
 import jp.sellira.sellerlens.store.ScanHistoryStore
 import jp.sellira.sellerlens.store.ScanQuotaStore
 import jp.sellira.sellerlens.store.SearchCooldownStore
@@ -83,7 +84,9 @@ class AppContainer(context: Context) {
 
     val graphs: GraphRepository = GraphRepository(apiClient, graphArchive, quota)
 
-    val notices: NoticeStore = NoticeStore(apiClient, prefs, appScope)
+    val review: ReviewPromptController = ReviewPromptController(prefs, BuildConfig.VERSION_NAME)
+
+    val notices: NoticeStore = NoticeStore(apiClient, prefs, appScope, onNoticeFetched = review::recordNegativeEvent)
 
     init {
         appScope.launch { history.load() }

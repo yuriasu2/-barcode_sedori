@@ -1,5 +1,9 @@
 package jp.sellira.sellerlens.ui.settings
 
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
@@ -144,6 +148,7 @@ private fun SettingsContent(
 
         SectionTitle(stringResource(R.string.settings_section_support))
         SettingsRow(stringResource(R.string.settings_news), onClick = { openInBrowser(context, SupportLinks.NEWS_URL) })
+        SettingsRow(stringResource(R.string.settings_review), onClick = { openStorePage(context) })
         SettingsRow(
             stringResource(R.string.settings_contact),
             onClick = {
@@ -282,4 +287,24 @@ private fun ServerSection(viewModel: SettingsViewModel) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(top = 12.dp),
     )
+}
+
+/**
+ * Play ストアの掲載ページを開く(アプリ内レビューのダイアログではない)。Play ストアのアプリで開けなければ
+ * 既定のブラウザなどで開き直し、それも開けなければ何もしない。
+ */
+private fun openStorePage(context: Context) {
+    val base = Intent(Intent.ACTION_VIEW, Uri.parse(SupportLinks.STORE_PAGE_URL))
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    try {
+        context.startActivity(Intent(base).setPackage("com.android.vending"))
+    } catch (_: ActivityNotFoundException) {
+        try {
+            context.startActivity(Intent(base).setPackage(null))
+        } catch (_: Exception) {
+            // 開けるアプリが無い端末では何もしない。
+        }
+    } catch (_: Exception) {
+        // 開けない場合は何もしない。
+    }
 }

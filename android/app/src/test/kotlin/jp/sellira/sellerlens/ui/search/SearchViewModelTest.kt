@@ -10,6 +10,7 @@ import jp.sellira.sellerlens.models.QuotaInfo
 import jp.sellira.sellerlens.store.EntitlementStore
 import jp.sellira.sellerlens.store.HistoryChunkStorage
 import jp.sellira.sellerlens.store.ScanHistoryStore
+import jp.sellira.sellerlens.store.ReviewPromptController
 import jp.sellira.sellerlens.store.ScanQuotaStore
 import jp.sellira.sellerlens.store.SearchCooldownStore
 import jp.sellira.sellerlens.store.SettingsStore
@@ -56,6 +57,8 @@ class SearchViewModelTest {
     private var nowMs = 1_000_000L
     private var today = "2026-12-10"
     private val sink = RecordingSink()
+    private val reviewPrefs = InMemoryKeyValueStore()
+    private lateinit var review: ReviewPromptController
     private lateinit var vm: SearchViewModel
     private val haptics = mutableListOf<Unit>()
     private lateinit var hapticScope: CoroutineScope
@@ -76,7 +79,10 @@ class SearchViewModelTest {
         )
         quota = ScanQuotaStore(InMemoryKeyValueStore(), today = { today })
         cooldown = SearchCooldownStore(nowMillis = { nowMs })
-        vm = SearchViewModel(api, history, quota, cooldown, entitlements, settings, Analytics(sink))
+        reviewPrefs.put("review.searchCount", 10)
+        reviewPrefs.put("review.activeDayCount", 2)
+        review = newReview()
+        vm = SearchViewModel(api, history, quota, cooldown, entitlements, settings, Analytics(sink), review)
         hapticScope = CoroutineScope(Job() + Dispatchers.Main)
         hapticScope.launch { vm.hapticEvents.collect { haptics += it } }
     }
@@ -91,6 +97,8 @@ class SearchViewModelTest {
             // 停止済み
         }
     }
+
+    private fun newReview() = ReviewPromptController(reviewPrefs, "1.0.0", nowMs = { 1_800_000_000_000L }, today = { today })
 
     private fun enqueue(body: String, code: Int = 200, delayMs: Long = 0) {
         val b = MockResponse.Builder().code(code).body(body)
@@ -409,7 +417,7 @@ class SearchViewModelTest {
             HistoryChunkStorage(File(tmp.root, "slow_history"), 5000, ZoneId.of("Asia/Tokyo")),
             kotlinx.coroutines.test.StandardTestDispatcher(),
         )
-        val slowVm = SearchViewModel(api, slowHistory, quota, cooldown, entitlements, settings, Analytics(sink))
+        val slowVm = SearchViewModel(api, slowHistory, quota, cooldown, entitlements, settings, Analytics(sink), review)
         enqueue(okBody)
         slowVm.submitManual("4901234567894")
         val s = runBlocking {
@@ -657,5 +665,48 @@ class SearchViewModelTest {
         assertNull(vm.quotaRefreshJob)
         assertEquals(0, quotaRequests.get())
         awaitIdle()
+    }
+
+    @Test
+    fun launchReviewIsRequestedWhenEligible() {
+        assertTrue(runBlocking { vm.shouldRequestLaunchReview(delayMs = 0) })
+    }
+
+    @Test
+    fun launchReviewIsRequestedOnlyOncePerProcess() {
+        assertTrue(runBlocking { vm.shouldRequestLaunchReview(delayMs = 0) })
+        assertFalse(runBlocking { vm.shouldRequestLaunchReview(delayMs = 0) })
+    }
+
+    @Test
+    fun launchReviewIsSkippedWhileResultIsShown() {
+        enqueue(okBody)
+        vm.submitManual("4901234567894")
+        awaitIdle()
+        assertFalse(runBlocking { vm.shouldRequestLaunchReview(delayMs = 0) })
+    }
+
+    @Test
+    fun launchReviewDoesNotConsumeWhenQuotaExhausted() {
+        quota.apply(QuotaInfo(unitsRemaining = 0))
+        assertFalse(runBlocking { vm.shouldRequestLaunchReview(delayMs = 0) })
+        assertTrue(newReview().consumeEligibility())
+    }
+
+    @Test
+    fun searchSuccessIsCounted() {
+        reviewPrefs.put("review.searchCount", 0)
+        enqueue(okBody)
+        vm.submitManual("4901234567894")
+        awaitIdle()
+        assertEquals(1, reviewPrefs.getInt("review.searchCount"))
+    }
+
+    @Test
+    fun searchFailureRecordsNegativeEvent() {
+        enqueue("{}", code = 500)
+        vm.submitManual("4901234567894")
+        awaitIdle()
+        assertFalse(review.consumeEligibility())
     }
 }

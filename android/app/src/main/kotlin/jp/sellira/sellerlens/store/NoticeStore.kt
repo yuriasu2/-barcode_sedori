@@ -24,6 +24,7 @@ class NoticeStore(
     private val scope: CoroutineScope,
     private val displayDelayMillis: Long = 2000,
     private val presentationDelay: suspend (Long) -> Unit = { delay(it) },
+    private val onNoticeFetched: () -> Unit = {},
 ) {
     private val _pending = MutableStateFlow<ServerNotice?>(null)
 
@@ -52,6 +53,8 @@ class NoticeStore(
             null // 取得失敗は黙って何もしない
         } ?: return
         if (notice.id == prefs.getString(LAST_SHOWN_ID_KEY)) return
+        // 障害を知らせた直後にレビュー依頼を出さないよう、表示を待たず取得できた時点で知らせる。
+        onNoticeFetched()
         // 表示だけ遅らせる。起動直後は他のダイアログと重ならないよう間を空ける。
         presentationDelay(displayDelayMillis)
         _pending.value = notice

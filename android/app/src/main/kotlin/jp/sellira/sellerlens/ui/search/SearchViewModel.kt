@@ -11,6 +11,7 @@ import jp.sellira.sellerlens.models.ScanHistoryItem
 import jp.sellira.sellerlens.models.SearchResult
 import jp.sellira.sellerlens.scanner.ScanEmitter
 import jp.sellira.sellerlens.store.EntitlementStore
+import jp.sellira.sellerlens.store.ReviewPromptController
 import jp.sellira.sellerlens.store.ScanHistoryStore
 import jp.sellira.sellerlens.store.ScanQuotaStore
 import jp.sellira.sellerlens.store.SearchCooldownStore
@@ -19,6 +20,7 @@ import jp.sellira.sellerlens.store.SettingsStore
 import jp.sellira.sellerlens.ui.chart.GraphRange
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -65,6 +67,7 @@ class SearchViewModel(
     private val entitlements: EntitlementStore,
     private val settings: SettingsStore,
     private val analytics: Analytics,
+    private val review: ReviewPromptController,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SearchUiState())
@@ -200,6 +203,7 @@ class SearchViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                review.recordNegativeEvent()
                 analytics.capture(AnalyticsEvent.SearchFailed(e.toFailureReason()))
                 handleFailure(e, myGeneration)
                 // 枠切れはサーバーの応答の残量で合わせ済み。それ以外の失敗で端末側だけ尽きたなら取り直す。
@@ -209,6 +213,7 @@ class SearchViewModel(
             }
             quota.apply(result.quota)
             analytics.capture(AnalyticsEvent.SearchSucceeded(source.toOrigin()))
+            review.recordSearchSucceeded()
             // 結果の表示を履歴の書き込み(全チャンクの読み直しを伴う)で待たせない。
             synchronized(lock) {
                 if (generation == myGeneration) {
@@ -309,6 +314,19 @@ class SearchViewModel(
 
     fun clearCooldownNotice() {
         _uiState.update { it.copy(cooldownNotice = null) }
+    }
+
+    /**
+     * 起動時のレビュー依頼を出してよいか。1プロセスで最初の1回だけ判定し、少し待って、
+     * 検索中・結果の表示中・無料枠切れの表示中なら出さない(枠切れのときは依頼の権利を消費しない)。
+     */
+    suspend fun shouldRequestLaunchReview(delayMs: Long = 2_500): Boolean {
+        if (!review.shouldCheckLaunchTrigger()) return false
+        delay(delayMs)
+        val ui = _uiState.value
+        if (ui.isSearching || ui.latestResult != null) return false
+        if (isQuotaExhausted.value) return false
+        return review.consumeEligibility()
     }
 
     fun onResume() {

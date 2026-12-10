@@ -54,6 +54,7 @@ fun RootScreen(container: AppContainer) {
 
     // 起動後に1回だけ告知を取得する(2回目以降は NoticeStore が無視するので、画面の作り直しで増えない)。
     LaunchedEffect(Unit) { container.notices.start() }
+    LaunchedEffect(Unit) { container.review.recordLaunch() }
 
     Scaffold(
         bottomBar = {

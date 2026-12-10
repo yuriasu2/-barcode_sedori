@@ -23,6 +23,7 @@
     <string name="settings_cancel">キャンセル</string>
     <string name="settings_section_support">サポート</string>
     <string name="settings_news">お知らせ</string>
+    <string name="settings_review">レビューを書く</string>
     <string name="settings_contact">ご意見・お問い合わせ</string>
     <string name="settings_seed_dummy">ダミー履歴を%1$s件生成</string>
     <string name="link_settings_title">リンクボタン設定</string>
