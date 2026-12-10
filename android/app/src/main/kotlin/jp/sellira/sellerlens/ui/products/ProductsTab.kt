@@ -53,6 +53,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import jp.sellira.sellerlens.AppContainer
 import jp.sellira.sellerlens.R
 import jp.sellira.sellerlens.models.ScanHistoryItem
+import jp.sellira.sellerlens.ui.ads.AdSlotView
 
 /** 履歴タブ。一覧と商品詳細を同じタブの中で切り替える(Navigation Compose は使わない)。 */
 @Composable
@@ -71,12 +72,15 @@ fun ProductsTab(container: AppContainer, modifier: Modifier = Modifier) {
     }
 
     val detail = state.detailItem
+    // 一覧・商品詳細・複数選択のどれでも、いちばん下に広告枠を置く(中身はその上に収める)。
+    Column(modifier = modifier.fillMaxSize()) {
+    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
     if (detail != null) {
-        ProductDetailScreen(detail, container, onBack = viewModel::closeDetail, modifier = modifier)
+        ProductDetailScreen(detail, container, onBack = viewModel::closeDetail, modifier = Modifier.fillMaxSize())
     } else {
         val query = state.query.trim()
         val displayed: List<ScanHistoryItem>? = if (query.isEmpty()) history.items else state.searchResults
-        Column(modifier = modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
             if (history.items.isEmpty() && query.isEmpty()) {
                 EmptyState(Icons.Filled.Inventory2, stringResource(R.string.products_empty), Modifier.weight(1f))
             } else {
@@ -111,6 +115,9 @@ fun ProductsTab(container: AppContainer, modifier: Modifier = Modifier) {
                 }
             }
         }
+    }
+    }
+    AdSlotView(slotId = "products_bottom", container = container, fixedHeight = 50.dp)
     }
 
     if (state.showsDeleteConfirm) {

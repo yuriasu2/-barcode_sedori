@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -63,6 +65,7 @@ import jp.sellira.sellerlens.AppContainer
 import jp.sellira.sellerlens.BuildConfig
 import jp.sellira.sellerlens.R
 import androidx.compose.runtime.DisposableEffect
+import jp.sellira.sellerlens.ui.ads.AdSlotView
 import jp.sellira.sellerlens.ui.chart.GraphRangeSegment
 import jp.sellira.sellerlens.ui.chart.PriceHistoryChart
 import jp.sellira.sellerlens.ui.common.findActivity
@@ -168,7 +171,12 @@ fun SearchTab(
     var toggleHeightPx by remember { mutableIntStateOf(0) }
     val cameraHeight = with(LocalDensity.current) { (windowHeightPx * 0.35f).toDp() }
 
-    Column(modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding()) {
+    // キーボードが出ている間は広告を出さない(狭い画面で入力欄が潰れないように)。
+    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+
+    // 広告(search_ad)は縦スクロールの外、いちばん下に置く。
+    Column(modifier = modifier.fillMaxSize().imePadding()) {
+    Column(modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
         SearchBar(
             text = searchText,
             onTextChange = { searchText = it },
@@ -239,6 +247,8 @@ fun SearchTab(
                 GraphRangeSegment(selected = state.graphRange, onSelect = viewModel::setGraphRange)
             }
         }
+    }
+    if (!imeVisible) AdSlotView(slotId = "search_ad", container = container)
     }
 
     if (state.showsInvalidCodeAlert) {

@@ -59,6 +59,8 @@ fun RootScreen(container: AppContainer) {
     LaunchedEffect(Unit) { container.review.recordLaunch() }
     // 購入の通知の購読・購入状態の確認・商品情報の取得は1回だけ(start は2回目以降を無視する)。
     LaunchedEffect(Unit) { container.purchases.start() }
+    // 広告の設定は起動後に1回だけ取得する(start は2回目以降を無視する)。
+    LaunchedEffect(Unit) { container.adsConfig.start() }
 
     Scaffold(
         bottomBar = {
@@ -88,7 +90,7 @@ fun RootScreen(container: AppContainer) {
             when (selected) {
                 0 -> SearchTab(container = container, modifier = contentModifier)
                 1 -> ProductsTab(container, contentModifier)
-                2 -> PurchaseTab(contentModifier)
+                2 -> PurchaseTab(container, contentModifier)
                 else -> SettingsTab(container, contentModifier)
             }
         }

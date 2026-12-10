@@ -21,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import jp.sellira.sellerlens.store.ScanHistoryStore
+import jp.sellira.sellerlens.ui.ads.AdSlotView
 import jp.sellira.sellerlens.ui.common.openInBrowser
 import java.text.NumberFormat
 import java.util.Locale
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -98,8 +100,12 @@ private fun SettingsContent(
     val isPro by container.entitlements.isPro.collectAsStateWithLifecycle()
     var showsClearConfirm by rememberSaveable { mutableStateOf(false) }
 
+    // 広告枠(settings_bottom)はいちばん上、スクロールの外に置く。
+    Column(modifier = modifier.fillMaxSize()) {
+    AdSlotView(slotId = "settings_bottom", container = container, fixedHeight = 50.dp)
     Column(
-        modifier = modifier
+        modifier = Modifier
+            .weight(1f)
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
             .imePadding()
@@ -169,6 +175,7 @@ private fun SettingsContent(
             },
         )
         Spacer(Modifier.height(24.dp))
+    }
     }
 
     if (showsClearConfirm) {

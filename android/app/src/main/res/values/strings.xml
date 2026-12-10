@@ -40,6 +40,7 @@
     <string name="search_ocr_limit">OCR機能を無制限に使うにはProにアップグレードしてください。</string>
     <string name="common_ok">OK</string>
     <string name="common_close">閉じる</string>
+    <string name="ad_description">広告</string>
     <string name="scan_mode_barcode">バーコード</string>
     <string name="scan_mode_ocr">OCR</string>
     <string name="scan_mode_locked">利用上限に達しています</string>

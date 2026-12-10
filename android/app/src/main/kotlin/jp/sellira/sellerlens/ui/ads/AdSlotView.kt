@@ -1,0 +1,38 @@
+package jp.sellira.sellerlens.ui.ads
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import jp.sellira.sellerlens.AppContainer
+import jp.sellira.sellerlens.ads.AdsConfigStore
+import jp.sellira.sellerlens.models.AdSlot
+
+/**
+ * サーバーの設定にしたがって広告を1枠ぶん置く。出さないとき(枠なし・Pro・読めない画像)は何も置かず、高さも 0。
+ * AdMob の枠はこのタスクでは何も置かない(次のタスクで足す)。
+ */
+@Composable
+fun AdSlotView(
+    slotId: String,
+    container: AppContainer,
+    modifier: Modifier = Modifier,
+    fixedHeight: Dp? = null,
+) {
+    val slots by container.adsConfig.slots.collectAsStateWithLifecycle()
+    val isPro by container.entitlements.isPro.collectAsStateWithLifecycle()
+    val slot = AdsConfigStore.visibleSlot(slots, slotId, isPro) ?: return
+    when (slot) {
+        is AdSlot.Custom -> if (AdsConfigStore.isRenderable(slot.slot)) {
+            CustomAdBanner(
+                slotId = slotId,
+                custom = slot.slot,
+                adsConfig = container.adsConfig,
+                modifier = modifier,
+                fixedHeight = fixedHeight,
+            )
+        }
+        is AdSlot.AdMob -> Unit
+    }
+}

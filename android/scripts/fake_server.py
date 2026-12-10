@@ -32,6 +32,10 @@ billing_mode = "ok"
 billing_fail_next = 0
 billing_seq = 0
 billing_last_access = None
+# 広告の偽物。GET /debug/ads?mode=custom|empty|unknown|badimage で GET /api/ads の応答を切り替える(既定 custom)。
+# POST /api/ads/event は受け取った slot・adId・kind を出力して {} を返す。
+ads_mode = "custom"
+AD_SLOT_IDS = ("search_ad", "products_bottom", "purchase_bottom", "settings_bottom")
 BILLING_SESSION = "fake-session"
 BILLING_ERRORS = {
     "429": (429, "billing_rate_limited", "購入状態の確認が集中しています。少し待って再度お試しください。"),
@@ -39,6 +43,26 @@ BILLING_ERRORS = {
     "401": (401, "billing_unauthorized", "購入状態を確認できませんでした。再購入せず、しばらくしてから再度お試しください。"),
     "notfound": (400, "purchase_not_found", "購入が見つかりませんでした。"),
 }
+
+
+def ads_response(mode, platform):
+    """GET /api/ads の応答。platform=android のときだけ中身を返し、それ以外は空の設定。"""
+    if platform != "android" or mode == "empty":
+        return {"version": 1, "slots": {}, "affiliates": {}}
+
+    def custom(slot_id):
+        return {"type": "custom", "id": f"fake-{slot_id}", "imageUrl": "http://10.0.2.2:8787/img/test.png",
+                "linkUrl": "https://sellira.jp/", "width": 320, "height": 50, "fit": "fill", "audience": "all"}
+
+    slots = {slot_id: custom(slot_id) for slot_id in AD_SLOT_IDS}
+    slots["rewarded_scan"] = None
+    if mode == "unknown":
+        slots["products_bottom"] = {"type": "video", "id": "fake-video"}
+    elif mode == "badimage":
+        for slot in slots.values():
+            if slot:
+                slot["imageUrl"] = "not a url"
+    return {"version": 1, "slots": slots, "affiliates": {}}
 
 
 def fixture(name):
@@ -108,7 +132,7 @@ class Handler(BaseHTTPRequestHandler):
         return True
 
     def do_GET(self):
-        global remaining, rank_override, notice_override, billing_mode, billing_fail_next
+        global remaining, rank_override, notice_override, billing_mode, billing_fail_next, ads_mode
         url = urlparse(self.path)
         query = parse_qs(url.query)
         print(f"GET {self.path} auth={'yes' if self.has_auth() else 'no'}", flush=True)
@@ -119,6 +143,12 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200, b"ok", "text/plain")
         elif url.path == "/img/test.png":
             self.reply(200, TEST_PNG, "image/png")
+        elif url.path == "/api/ads":
+            self.reply(200, ads_response(ads_mode, query.get("platform", [""])[0]))
+        elif url.path == "/debug/ads":
+            if query.get("mode", [""])[0] in ("custom", "empty", "unknown", "badimage"):
+                ads_mode = query["mode"][0]
+            self.reply(200, {"mode": ads_mode})
         elif url.path == "/api/notice":
             self.reply(200, notice_override if notice_override is not None else fixture("notice.json"))
         elif url.path == "/debug/billing":
@@ -194,6 +224,14 @@ class Handler(BaseHTTPRequestHandler):
         raw = self.rfile.read(length) if length else b""
         if url.path.startswith("/api/billing/"):
             self.handle_billing(url.path)
+            return
+        if url.path == "/api/ads/event":
+            try:
+                event = json.loads(raw.decode("utf-8"))
+                print(f"POST /api/ads/event slot={event.get('slot')} adId={event.get('adId')} kind={event.get('kind')}", flush=True)
+            except (ValueError, AttributeError):
+                print("POST /api/ads/event (unreadable body)", flush=True)
+            self.reply(200, {})
             return
         # PostHog Android 4.3.3 は /i/v1/analytics/events へ送る(旧来の /batch も同じ形で受ける)。
         if url.path.rstrip("/") not in ("/batch", "/i/v1/analytics/events"):

@@ -3,6 +3,7 @@ package jp.sellira.sellerlens
 import android.app.Application
 import android.content.Context
 import android.provider.Settings
+import jp.sellira.sellerlens.ads.AdsConfigStore
 import jp.sellira.sellerlens.analytics.Analytics
 import jp.sellira.sellerlens.api.ApiClient
 import jp.sellira.sellerlens.billing.BillingApi
@@ -102,6 +103,9 @@ class AppContainer(context: Context) {
         authorizer = billing,
         isProCached = { entitlements.isPro.value },
     )
+
+    /** 広告の配信設定と自社広告の計測。`start()` は RootScreen から。 */
+    val adsConfig: AdsConfigStore = AdsConfigStore(apiClient::fetchAds, apiClient::sendAdEvent, prefs, appScope)
 
     val navigation: AppNavigation = AppNavigation()
 
