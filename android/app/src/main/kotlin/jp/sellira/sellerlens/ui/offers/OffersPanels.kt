@@ -199,8 +199,9 @@ private val LabelStyle = TextStyle(fontSize = 11.sp, lineHeight = RowLineHeight,
 private val PriceStyle = TextStyle(fontSize = 12.sp, lineHeight = RowLineHeight, fontWeight = FontWeight.Bold, color = Color.White)
 
 /**
- * 左にラベル、右寄せで価格の1行。1行に収まるなら横に並べ、収まらなければ価格を次の行へ折り返して右寄せにする。
- * 価格だけで1行に収まらないとき(桁数の多い価格)の最後の手段として、価格を 11sp まで縮め、それでも入らなければ省略記号。
+ * 左にラベル、右寄せで価格の1行。この順に試す: (1) 価格を自然な大きさ(12sp)でラベルと同じ行に置く、
+ * (2) 収まらなければ価格を 9sp まで縮めて同じ行に収める、(3) それでも入らない行だけ価格を次の行へ折り返して右寄せ
+ * (折り返した価格は 12sp。価格だけで入らないときは 11sp まで縮め、最後は省略記号)。
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -210,9 +211,15 @@ private fun LabelPriceRow(label: String, labelStyle: TextStyle, price: String, r
     Layout(
         content = {
             Text(label, style = labelStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            // 自然な幅を測るための価格(縮めない)。
+            // 測定用(自然な幅)。12sp と、縮めた下限の 9sp。
             Text(price, style = PriceStyle, maxLines = 1, softWrap = false)
-            // 価格だけで入らないときだけ使う、縮める価格。
+            Text(price, style = PriceStyle.copy(fontSize = 9.sp), maxLines = 1, softWrap = false)
+            // 同じ行で縮める価格(9〜12sp)。
+            Text(
+                price, style = PriceStyle, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 12.sp),
+            )
+            // 折り返した行で、価格だけで入らないときの価格(11〜12sp)。
             Text(
                 price, style = PriceStyle, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 12.sp),
@@ -222,8 +229,15 @@ private fun LabelPriceRow(label: String, labelStyle: TextStyle, price: String, r
         val width = constraints.maxWidth
         val label = measurables[0].measure(Constraints(maxWidth = width))
         val natural = measurables[1].measure(Constraints())
-        val sameLine = label.width + gapPx + natural.width <= width
-        val price = if (natural.width <= width) natural else measurables[2].measure(Constraints(maxWidth = width))
+        val smallest = measurables[2].measure(Constraints())
+        val room = width - label.width - gapPx
+        val sameLine = smallest.width <= room
+        val price = when {
+            natural.width <= room -> natural
+            sameLine -> measurables[3].measure(Constraints(maxWidth = room))
+            natural.width <= width -> natural
+            else -> measurables[4].measure(Constraints(maxWidth = width))
+        }
         val height = if (sameLine) rowPx else rowPx * 2
         layout(width, height) {
             label.placeRelative(0, (rowPx - label.height) / 2)
