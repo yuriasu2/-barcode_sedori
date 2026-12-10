@@ -38,7 +38,11 @@ class PurchaseCoordinator(
         val restoreInProgress: Boolean = false,
         val restoreStatusMessage: String? = null,
         val lastActionErrorMessage: String? = null,
-    )
+    ) {
+        /** 購入ボタンを押せるか。商品があり、購入・復元の処理中でなく、購入の確認待ちでもないとき。 */
+        val canStartPurchase: Boolean
+            get() = product != null && !purchaseInProgress && !restoreInProgress && !isPurchaseSyncPending
+    }
 
     private val _uiState = MutableStateFlow(UiState())
     val uiState: StateFlow<UiState> = _uiState.asStateFlow()
@@ -137,6 +141,11 @@ class PurchaseCoordinator(
         } finally {
             _uiState.update { it.copy(restoreInProgress = false) }
         }
+    }
+
+    /** エラーと復元の結果の行を消す(ペイウォールを開くとき)。 */
+    fun clearMessages() {
+        _uiState.update { it.copy(lastActionErrorMessage = null, restoreStatusMessage = null) }
     }
 
     fun clearActionError() {

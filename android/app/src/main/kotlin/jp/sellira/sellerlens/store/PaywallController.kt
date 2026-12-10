@@ -13,11 +13,16 @@ import kotlinx.coroutines.flow.asStateFlow
 class PaywallController(
     private val analytics: Analytics,
     private val review: ReviewPromptController,
+    /** 開くたびに呼ぶ(前回の購入・復元のメッセージを消す)。 */
+    private val onShow: () -> Unit = {},
 ) {
     private val _trigger = MutableStateFlow<AnalyticsEvent.PaywallTrigger?>(null)
     val trigger: StateFlow<AnalyticsEvent.PaywallTrigger?> = _trigger.asStateFlow()
 
     fun show(trigger: AnalyticsEvent.PaywallTrigger) {
+        // 開いている間の2回目以降は無視する(1回の開きにつき1回だけ記録する)。
+        if (_trigger.value != null) return
+        onShow()
         review.recordNegativeEvent()
         analytics.capture(AnalyticsEvent.PaywallShown(trigger))
         _trigger.value = trigger

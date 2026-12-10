@@ -114,7 +114,7 @@ class AppContainer(context: Context) {
     val review: ReviewPromptController = ReviewPromptController(prefs, BuildConfig.VERSION_NAME)
 
     /** ペイウォールを出すかどうか。RootScreen が見て、検索・設定などが show する。 */
-    val paywall: PaywallController = PaywallController(analytics, review)
+    val paywall: PaywallController = PaywallController(analytics, review, onShow = { purchases.clearMessages() })
 
     val notices: NoticeStore = NoticeStore(apiClient, prefs, appScope, onNoticeFetched = review::recordNegativeEvent)
 

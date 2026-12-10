@@ -38,12 +38,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -163,6 +165,7 @@ fun SearchTab(
 
     val ocrExhausted = !isPro && !quotaState.canUseOcrToday
     val windowHeightPx = LocalWindowInfo.current.containerSize.height
+    var toggleHeightPx by remember { mutableIntStateOf(0) }
     val cameraHeight = with(LocalDensity.current) { (windowHeightPx * 0.35f).toDp() }
 
     Column(modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding()) {
@@ -183,7 +186,7 @@ fun SearchTab(
                 selected = state.scanMode,
                 ocrExhausted = ocrExhausted,
                 onSelect = viewModel::setScanMode,
-                modifier = Modifier.align(Alignment.BottomCenter),
+                modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged { toggleHeightPx = it.height },
             )
             CooldownPill(
                 notice = state.cooldownNotice,
@@ -193,6 +196,7 @@ fun SearchTab(
             )
             if (isQuotaExhausted) {
                 QuotaExhaustedOverlay(
+                    bottomReserved = with(LocalDensity.current) { toggleHeightPx.toDp() },
                     actions = listOf(
                         QuotaAction(
                             title = stringResource(R.string.quota_upgrade_title),

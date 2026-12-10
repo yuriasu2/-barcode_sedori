@@ -1,6 +1,12 @@
 package jp.sellira.sellerlens.ui.paywall
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,12 +32,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -79,10 +89,22 @@ fun PaywallScreen(container: AppContainer) {
             dismissOnBackPress = true,
             dismissOnClickOutside = false,
             usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
         ),
     ) {
+        // 端末の端(ステータスバー・操作バーの裏)まで背景を描き、下の画面の暗幕は消す。中身はバーの分だけ内側に置く。
+        val view = LocalView.current
+        val dark = isSystemInDarkTheme()
+        SideEffect {
+            val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+            window.setDimAmount(0f)
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = !dark
+                isAppearanceLightNavigationBars = !dark
+            }
+        }
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(modifier = Modifier.fillMaxSize()) {
+            Column(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))) {
                 TopBar(onClose = close)
                 Column(
                     modifier = Modifier
@@ -96,35 +118,42 @@ fun PaywallScreen(container: AppContainer) {
                     Heading()
                     Benefits(PaywallCopy.benefits(quota.baseDailyUnitsToday))
 
-                    val canPurchase = !ui.purchaseInProgress && product != null && !ui.isPurchaseSyncPending
                     PurchaseButton(
                         title = PaywallCopy.purchaseButtonTitle(product),
                         trialLine = PaywallCopy.trialLine(product),
                         inProgress = ui.purchaseInProgress,
-                        enabled = canPurchase,
+                        enabled = ui.canStartPurchase,
                         onClick = {
                             // Activity は購入の直前にだけ取り出す(ViewModel やシングルトンに持たない)。
                             val host = PurchaseHost { requireNotNull(context.findActivity()) }
                             container.appScope.launch { if (purchases.purchase(host)) currentClose() }
                         },
                     )
+                    // 無効なボタンの近くに理由と直し方を出す。
+                    if (product == null) {
+                        ProductUnavailable(
+                            isLoading = ui.isLoadingProduct,
+                            onReload = { container.appScope.launch { purchases.loadProduct() } },
+                        )
+                    }
                     PaywallCopy.trialNote(product)?.let { Note(it) }
                     if (ui.isPurchaseSyncPending) Note(BillingMessages.PENDING_NOTE, color = WarningColor)
 
                     TextButton(
                         onClick = { container.appScope.launch { if (purchases.restore()) currentClose() } },
                         enabled = !ui.restoreInProgress && !ui.purchaseInProgress,
-                    ) { Text(stringResource(R.string.paywall_restore)) }
+                    ) {
+                        // 復元中は文字の代わりに小さい進行表示を出す(ボタンの高さは変えない)。
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(stringResource(R.string.paywall_restore), modifier = Modifier.alpha(if (ui.restoreInProgress) 0f else 1f))
+                            if (ui.restoreInProgress) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        }
+                    }
+                    ui.restoreStatusMessage?.let { Note(it) }
 
                     Note(PaywallCopy.renewalNote(product))
                     TextButton(onClick = { openInBrowser(context, SupportLinks.PRIVACY_POLICY_URL) }) {
                         Text(stringResource(R.string.paywall_privacy))
-                    }
-                    if (product == null) {
-                        ProductUnavailable(
-                            isLoading = ui.isLoadingProduct,
-                            onReload = { container.appScope.launch { purchases.loadProduct() } },
-                        )
                     }
                 }
             }
