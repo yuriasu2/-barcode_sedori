@@ -3,7 +3,7 @@ package jp.sellira.sellerlens.fakes
 import jp.sellira.sellerlens.billing.BillingPending
 import jp.sellira.sellerlens.billing.ProVerifier
 
-/** テスト用。synchronize の結果を順番に返す(尽きたら最後の値を繰り返す)。値は true / false / BillingPending。 */
+/** テスト用。synchronize の結果を順番に返す(尽きたら最後の値を繰り返す)。値は true / false / 例外。 */
 class FakeProVerifier(vararg results: Any) : ProVerifier {
     private val queue = results.toMutableList()
     private var last: Any = true
@@ -28,7 +28,7 @@ class FakeProVerifier(vararg results: Any) : ProVerifier {
     override suspend fun synchronize(purchaseToken: String): Boolean {
         synchronizedTokens += purchaseToken
         val r = if (queue.isNotEmpty()) queue.removeAt(0).also { last = it } else last
-        if (r is BillingPending) throw r
+        if (r is Throwable) throw r
         return r as Boolean
     }
 

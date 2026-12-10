@@ -334,4 +334,77 @@ class PurchaseCoordinatorTest {
         c.clearActionError()
         assertNull(c.uiState.value.lastActionErrorMessage)
     }
+
+    // ---- 追加(レビュー指摘) ----
+
+    @Test
+    fun purchaseIsNotReentrant() = runTest(UnconfinedTestDispatcher()) {
+        val c = coordinator()
+        c.withProduct()
+        gateway.purchaseResult = PurchaseOutcome.Canceled
+        gateway.purchaseGate = CompletableDeferred()
+        val first = launch { c.purchase(host) }
+        assertTrue(c.uiState.value.purchaseInProgress)
+        assertFalse(c.purchase(host))
+        gateway.purchaseGate!!.complete(Unit)
+        first.join()
+        assertEquals(1, gateway.purchaseAccountIds.size)
+        assertEquals(1, verifier.accountTokenCalls)
+    }
+
+    @Test
+    fun purchaseWaitsForRunningRefresh() = runTest(UnconfinedTestDispatcher()) {
+        val c = coordinator()
+        c.withProduct()
+        gateway.lookupResult = PurchaseLookup.None
+        gateway.lookupGate = CompletableDeferred()
+        gateway.purchaseResult = PurchaseOutcome.Canceled
+        val refreshJob = launch { c.refresh() }
+        val purchaseJob = launch { c.purchase(host) }
+        assertTrue(gateway.purchaseAccountIds.isEmpty()) // refresh の完了待ち
+        gateway.lookupGate!!.complete(Unit)
+        refreshJob.join()
+        purchaseJob.join()
+        assertEquals(1, gateway.purchaseAccountIds.size)
+    }
+
+    @Test
+    fun unexpectedErrorInUpdateDoesNotStopLaterUpdates() = runTest(UnconfinedTestDispatcher()) {
+        val c = coordinator(backgroundScope)
+        gateway.lookupResult = PurchaseLookup.None
+        c.start()
+        verifier.setResults(IllegalStateException("x"), true)
+        gateway.updates.emit("t1")
+        gateway.updates.emit("t2")
+        assertEquals(listOf("t1", "t2"), verifier.synchronizedTokens)
+        assertFalse(c.uiState.value.isPurchaseSyncPending)
+    }
+
+    @Test
+    fun unexpectedErrorInStartRefreshStillLoadsProduct() = runTest(UnconfinedTestDispatcher()) {
+        val c = coordinator(backgroundScope)
+        gateway.lookupError = IllegalStateException("x")
+        gateway.productResult = ProductLoad.Loaded(product)
+        c.start()
+        assertEquals(product, c.uiState.value.product)
+    }
+
+    @Test
+    fun unexpectedErrorInPurchaseShowsFailure() = runTest {
+        val c = coordinator()
+        c.withProduct()
+        gateway.purchaseError = IllegalStateException("x")
+        assertFalse(c.purchase(host))
+        assertEquals(BillingMessages.PURCHASE_FAILED, c.uiState.value.lastActionErrorMessage)
+        assertFalse(c.uiState.value.purchaseInProgress)
+    }
+
+    @Test
+    fun unexpectedErrorInRestoreShowsFailure() = runTest {
+        val c = coordinator()
+        gateway.lookupError = IllegalStateException("x")
+        assertFalse(c.restore())
+        assertEquals(BillingMessages.RESTORE_FAILED, c.uiState.value.lastActionErrorMessage)
+        assertFalse(c.uiState.value.restoreInProgress)
+    }
 }

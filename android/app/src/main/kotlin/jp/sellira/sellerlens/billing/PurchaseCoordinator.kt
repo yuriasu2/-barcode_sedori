@@ -2,6 +2,7 @@ package jp.sellira.sellerlens.billing
 
 import jp.sellira.sellerlens.analytics.Analytics
 import jp.sellira.sellerlens.analytics.AnalyticsEvent
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,16 +53,16 @@ class PurchaseCoordinator(
             started = true
         }
         scope.launch {
-            gateway.purchaseUpdates.collect { token -> gate.withLock { applyUpdate(token) } }
+            gateway.purchaseUpdates.collect { token -> safely { gate.withLock { applyUpdate(token) } } }
         }
         scope.launch {
-            refresh()
-            loadProduct()
+            safely { refresh() }
+            safely { loadProduct() }
         }
     }
 
     fun onForeground() {
-        scope.launch { refresh() }
+        scope.launch { safely { refresh() } }
     }
 
     suspend fun refresh() {
@@ -106,7 +107,13 @@ class PurchaseCoordinator(
         }
         if (before.purchaseInProgress) return false
         try {
-            return gate.withLock { purchaseLocked(host, product) }
+            return try {
+                gate.withLock { purchaseLocked(host, product) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                fail(BillingMessages.PURCHASE_FAILED) // 例外の中身は出さない
+            }
         } finally {
             _uiState.update { it.copy(purchaseInProgress = false) }
         }
@@ -120,7 +127,13 @@ class PurchaseCoordinator(
         }
         if (before.restoreInProgress) return false
         try {
-            return gate.withLock { restoreLocked() }
+            return try {
+                gate.withLock { restoreLocked() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                fail(BillingMessages.RESTORE_FAILED)
+            }
         } finally {
             _uiState.update { it.copy(restoreInProgress = false) }
         }
@@ -195,6 +208,16 @@ class PurchaseCoordinator(
             _uiState.update { it.copy(isPurchaseSyncPending = false) }
         } catch (_: BillingPending) {
             _uiState.update { it.copy(isPurchaseSyncPending = true) }
+        }
+    }
+
+    /** 予期しない例外は状態を変えずに捨てて次へ進む(中身はログに出さない)。 */
+    private suspend fun safely(block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
         }
     }
 

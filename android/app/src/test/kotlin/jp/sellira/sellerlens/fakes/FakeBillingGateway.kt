@@ -17,6 +17,12 @@ class FakeBillingGateway : PlayBillingGateway {
     /** 設定すると queryPurchase がこれの完了まで止まる。 */
     var lookupGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
+    var lookupError: Throwable? = null
+    var purchaseError: Throwable? = null
+
+    /** 設定すると purchase がこれの完了まで止まる。 */
+    var purchaseGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
     var loadProductCalls = 0
     var queryPurchaseCalls = 0
     val purchaseAccountIds = mutableListOf<String>()
@@ -30,11 +36,14 @@ class FakeBillingGateway : PlayBillingGateway {
     override suspend fun queryPurchase(): PurchaseLookup {
         queryPurchaseCalls++
         lookupGate?.await()
+        lookupError?.let { throw it }
         return lookupResult
     }
 
     override suspend fun purchase(host: PurchaseHost, product: ProProduct, obfuscatedAccountId: String): PurchaseOutcome {
         purchaseAccountIds += obfuscatedAccountId
+        purchaseGate?.await()
+        purchaseError?.let { throw it }
         return purchaseResult
     }
 
