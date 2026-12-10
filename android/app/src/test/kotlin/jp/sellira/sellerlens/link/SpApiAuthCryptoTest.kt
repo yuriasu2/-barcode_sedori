@@ -1,6 +1,7 @@
 package jp.sellira.sellerlens.link
 
 import java.io.File
+import java.math.BigInteger
 import java.security.KeyFactory
 import java.security.spec.PKCS8EncodedKeySpec
 import java.util.Base64
@@ -97,9 +98,29 @@ class SpApiAuthCryptoTest {
         val badY = epk.clone().also { it[64] = (it[64].toInt() xor 1).toByte() }
         assertFalse(SpApiAuthCrypto.isOnCurve(badY))
         assertTrue(SpApiAuthCrypto.isOnCurve(epk))
-        // X が素数 p 以上の値でも曲線上とは認めない
-        val bigX = epk.clone().also { for (i in 1..32) it[i] = 0xFF.toByte() }
-        assertFalse(SpApiAuthCrypto.isOnCurve(bigX))
+        // 範囲チェックだけが拒否の理由になる入力: 座標に p を足しても曲線の式(mod p)は満たす。
+        val p = BigInteger("ffffffff00000001000000000000000000000000ffffffffffffffffffffffff", 16)
+        val bConst = BigInteger("5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b", 16)
+        var x = BigInteger.ONE
+        var y: BigInteger
+        while (true) {
+            val rhs = x.pow(3).subtract(x.multiply(BigInteger.valueOf(3))).add(bConst).mod(p)
+            y = rhs.modPow(p.add(BigInteger.ONE).shiftRight(2), p) // p ≡ 3 (mod 4)
+            if (y.multiply(y).mod(p) == rhs) break
+            x = x.add(BigInteger.ONE)
+        }
+        fun point(px: BigInteger, py: BigInteger): ByteArray? {
+            if (px.bitLength() > 256 || py.bitLength() > 256) return null
+            fun fixed(v: BigInteger): ByteArray {
+                val raw = v.toByteArray().let { if (it.size > 1 && it[0].toInt() == 0) it.copyOfRange(1, it.size) else it }
+                return ByteArray(32 - raw.size) + raw
+            }
+            return byteArrayOf(0x04) + fixed(px) + fixed(py)
+        }
+        assertTrue(SpApiAuthCrypto.isOnCurve(point(x, y)!!))
+        assertFalse(SpApiAuthCrypto.isOnCurve(point(x.add(p), y)!!))
+        // y + p は多くの場合 32 バイトに収まらない(収まるときだけ確かめる)
+        point(x, y.add(p))?.let { assertFalse(SpApiAuthCrypto.isOnCurve(it)) }
         assertNull(SpApiAuthCrypto.decrypt(app, epk.copyOf(64), iv, ct))
         assertNull(SpApiAuthCrypto.decrypt(app, epk.clone().also { it[0] = 0x02 }, iv, ct))
     }
