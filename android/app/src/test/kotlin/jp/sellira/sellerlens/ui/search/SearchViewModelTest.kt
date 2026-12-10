@@ -20,6 +20,7 @@ import jp.sellira.sellerlens.store.ReviewPromptController
 import jp.sellira.sellerlens.store.ScanQuotaStore
 import jp.sellira.sellerlens.store.SearchCooldownStore
 import jp.sellira.sellerlens.store.SettingsStore
+import jp.sellira.sellerlens.testutil.GatedDispatcher
 import jp.sellira.sellerlens.testutil.shutdownForTest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -1314,6 +1315,43 @@ class SearchViewModelTest {
         val s = await { it.profitAlertTriggered }
         assertTrue(s.profitAlertTriggered)
         assertEquals(0, alertHaptics.value)
+    }
+
+    @Test
+    fun staleSearchResultDoesNotVibrate() {
+        entitlements.setServerPro(true)
+        enableMarginAlert()
+        // 1回目(発火する結果)は止めておき、2回目(発火しない結果)が先に表示されたあとで解放する。
+        val gate = GatedDispatcher()
+        server.dispatcher = gate
+        gate.enqueue(MockResponse.Builder().code(200).body(keepaFixture()).build(), gated = true)
+        gate.enqueue(MockResponse.Builder().code(200).body(okBody).build())
+        vm.submitManual("4901234567894")
+        gate.awaitArrival()
+        nowMs += 8_000
+        vm.submitManual("4901234567895")
+        val second = await { it.latestResult != null }
+        assertFalse(second.profitAlertTriggered)
+        gate.release()
+        // 古い検索の処理が履歴の追加まで終わるのを待つ(固定時間の待ちではなく完了で待つ)。
+        awaitHistory(2)
+        val s = vm.uiState.value
+        assertFalse(s.profitAlertTriggered)
+        assertEquals("4901234567895", s.latestScannedCode)
+        assertEquals(0, alertHaptics.value)
+    }
+
+    @Test
+    fun alertHapticsIndependentOfScanHaptics() {
+        entitlements.setServerPro(true)
+        settings.setScanSuccessHapticsEnabled(false)
+        enableMarginAlert(haptics = true)
+        enqueue(keepaFixture())
+        vm.submitManual("4901234567894")
+        val s = await { it.profitAlertTriggered }
+        assertTrue(s.profitAlertTriggered)
+        runBlocking { withTimeout(10_000) { alertHaptics.first { it >= 1 } } }
+        assertEquals(1, alertHaptics.value)
     }
 
     @Test

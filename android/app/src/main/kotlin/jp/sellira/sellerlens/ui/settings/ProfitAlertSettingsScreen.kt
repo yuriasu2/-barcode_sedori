@@ -33,9 +33,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -210,12 +212,17 @@ private fun NumberRow(label: Int, suffix: Int?, value: Int, enabled: Boolean, on
                     }
                 },
         )
-        if (suffix != null) {
-            Text(
-                stringResource(suffix),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.38f),
-            )
-        }
+        // 単位の無い行も単位と同じ幅の空きを取り、入力欄の左端・右端をほかの行とそろえる(3文字の全角の単位はどれも同じ幅)。
+        // 空きは見えず、読み上げにも出さない。
+        Text(
+            stringResource(suffix ?: R.string.profit_alert_margin_suffix),
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (suffix != null) {
+                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.38f)
+            } else {
+                Color.Transparent
+            },
+            modifier = if (suffix != null) Modifier else Modifier.clearAndSetSemantics { },
+        )
     }
 }

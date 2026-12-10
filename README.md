@@ -78,7 +78,7 @@ Android 版は段階3まで実装済みです(検索・バーコードと OCR �
 - レビュー依頼(`Store/ReviewPromptController.swift`、詳細は `REVIEW-PROMPT.md`): 累計検索10回かつ起動2日以上、直近5分に失敗・枠切れ・ペイウォール表示・ATT表示が無い、前回依頼から120日以上、直近365日で2回未満、同一バージョンで未依頼、のすべてを満たしたときだけ。起動時トリガーでは無料枠切れの間は依頼しない。
 - 行動計測は PostHog(`Store/Analytics.swift`)。型で許可した列挙値しか送れず、ASIN・価格・出品者 ID などの Amazon 由来データは構造的に送れない。セッションリプレイ無効、匿名 ID のみ。
 
-### Android 版の機能(段階3まで。`android/`)
+### Android 版の機能(段階4a まで。`android/`)
 
 iOS 版の仕様に合わせて作っています。違う点は `docs/superpowers/specs/2026-12-09-android-version-design.md` の 8.3 と 8.4 にあります(計画から変えた点は 8.4 が正)。
 
@@ -87,6 +87,12 @@ iOS 版の仕様に合わせて作っています。違う点は `docs/superpowe
 - **広告(AdMob)**: 検索・履歴・仕入れ・設定の各タブのアダプティブバナーと、無料枠を使い切ったときの「動画を見てスキャンを続ける」(リワード)。配信設定は `GET /api/ads?platform=android`(KV の `config-android`)で、サーバーが `admob` と指定した枠だけ AdMob、`custom` の枠は自社広告の画像バナーです。リワードの付与は AdMob の SSV(`GET /api/admob/ssv`)をサーバーが検証して行い、アプリは付与がサーバーに届くまで残量を取り直して待ちます。Pro は広告なし。起動直後は最初の購入の確認が終わるまで(上限 3 秒)広告の SDK・枠・リワードの先読みを待たせます(再インストール直後の Pro の利用者に広告を出さないため)。Google Play が一時的に「購入なし」と答えたときは無料として扱われ、広告が動くことがあります。キーボード表示中は検索タブの広告を出しません。広告 SDK は次世代版(`ads-mobile-sdk` 1.7.0)です。
 - **行動計測(PostHog)**: 送るのは閉じた型 `AnalyticsEvent` の値だけ(`app_launched`、`search_succeeded`、`paywall_shown`、`pro_purchased`、`quota_exhausted`、`rewarded_ad_watched` など)。検索コード・ASIN・価格・出品者 ID・purchaseToken・エラー文言は型の上で入れられません。デバッグ版は送信せず logcat にイベント名だけ出します。iOS との見分けは PostHog が自動で付ける `$lib` / `$os_name` で行います(独自の `platform` は付けない)。PostHog の SDK が自動で付ける端末系のプロパティと、起動時の設定取得(キーだけを含む GET)は止められません(段階5の Data safety 申告で扱う)。
 - **レビュー依頼**: Play のアプリ内レビュー(`review-ktx`)。条件は iOS と同じ値(累計検索10回・起動2日以上・直近5分に失敗や枠切れなどが無い・前回から120日以上・直近365日で2回未満・同一バージョンで未依頼)で、ATT が無いので「ATT 表示から5分」の条件だけ無い。設定の「レビューを書く」は Play ストアのページを開きます。
+- **Amazon 連携(SP-API)**: 設定 →「連携」→「Amazon連携」。「Login with Amazon」で Chrome Custom Tabs を開き、サーバーの `/oauth/login`(端末で作った一時の公開鍵 `pk` だけを渡す)→ Amazon の認可画面 → サーバーの `/oauth/callback` と進む。サーバーは結果(refresh token・出品者 ID)を、公開鍵だけで暗号化(P-256 ECDH + HKDF-SHA256 + AES-256-GCM)して `barcodesedori://spapi-auth?v=2&epk=…&iv=…&ct=…` で返す。戻りは画面の無い専用の入口(`LinkCallbackActivity`)だけが受け、暗号化されていない戻りや、連携を始めていない状態の戻り、10分を過ぎた戻りは「認可結果を確認できませんでした」として捨てる。秘密鍵は保存せず連携の間だけメモリに持ち、復号できた値は `SecureStore`(Android Keystore で暗号化、バックアップ対象外)にだけ保存する。「連携を解除」で消え、「接続テスト」(`GET /api/spapi/test`)で確かめられる。機種変更・再インストールで保存が失われたときは、連携画面に再連携の案内を出す。refresh token・出品者 ID・戻り URL はログ・画面・計測に出さない。
+- **Keepa 連携(Pro のみ)**: 設定 →「連携」→「Keepa連携」。自分の Keepa API キーを保存し、「接続テスト」で残トークン数を確認できる(`GET /api/keepa-test`)。キーは常に伏せ字で、「保存」を押すまで確定せず、`SecureStore` にだけ保存する。無料のときは鍵つきの行からペイウォールが開く。
+- **連携を反映した検索**: Amazon 連携済みなら検索は自分の Amazon の枠で行われるため、1日の無料枠は無く、スキャンの待ち時間は 7 秒でなく 1 秒(Pro で自分の Keepa キーを保存しているときも 1 秒)。無料枠切れの表示には「Amazon連携でスキャン無制限」、待ち時間の表示には連携の案内を出す。連携済みの無料利用者のグラフ取得は、取得の前に5秒待つ(待つ間に別の商品へ移ると通信しない)。端末にグラフが無く、1日のグラフの枠も尽きたときは通信せず、ペイウォールへの案内を出す。
+- **オファー一覧**: 検索結果と商品詳細に、新品・中古の2枚のパネル。連携済みなら出品者ごとの価格を送料込みの安い順に全件(5行を超える分はパネル内でスクロール、押すと商品詳細へ)。未連携なら簡易価格とぼかした見本と「価格一覧はAmazon連携で表示」(押すと連携画面)。履歴にもオファーを保存する(古い履歴はロック表示)。
+- **利益アラート(Pro)**: 設定 →「アラート設定」。ランキング・粗利益(仕入れ額と粗利額)・出品者数(新品・中古)・定価超えの条件を決め、すべて満たしたとき、検索結果のカードと履歴の行を緑の枠で囲み、振動(0.5秒を2回)で知らせる。判定は iOS と同じ(`ProfitAlertEvaluator`)で検索1回につき1回。無料は判定しない。振動はスキャン成功の「バイブレーション」とは別の設定(権限は `VIBRATE` が増えた)。
+- 段階4a で**まだ無いもの**(段階4b): 出品制限の表示・手数料見積り・出品、仕入れリスト・仕入れフォーム・CSV。段階4a の画面は、偽サーバー・エミュレータでの確認までで、実機・本番サーバー・本物の Amazon 認可画面での確認(Custom Tabs からの自動復帰、振動の体感、TalkBack、Android 8 での Keystore の保存など)は段階5で行う。
 
 ## 料金体系
 
@@ -155,6 +161,7 @@ iOS 版の仕様に合わせて作っています。違う点は `docs/superpowe
  計測: analytics/Analytics.kt ... com.posthog を import してよい唯一のファイル。AnalyticsEvent の値だけを送る
 ```
 
+- Amazon 連携(`link/`): `AmazonLinkCoordinator`(連携の開始・戻りの処理・鍵の保持。鍵は連携の間だけメモリ)、`SpApiAuthCrypto`(戻りの復号。JCA の標準部品だけ)、`SpApiAuthCallback`(戻り URL の解析)、`LinkCallbackActivity`(戻り専用の入口。画面を持たない)。連携済みかどうかは `SettingsStore.spApiLinkUsable` だけで決め、画面が別の値から推測しない。
 - Pro の資格(セッション・アクセス用トークン・更新用トークン・`pro`)は `SecureStore`(Android Keystore で暗号化、バックアップ対象外)に、サーバー URL ごとのキーで保存します。購入の承認はサーバーだけが行います(`docs/BILLING-OPERATIONS.md` の「Android アプリ側の動き」)。
 - 計画から変えた点は設計書 8.4 を参照してください(更新用トークンの保存条件、リワードの付与の基準、広告の初期化の再試行など)。
 
@@ -255,7 +262,7 @@ adb shell am start -n jp.sellira.sellerlens/.MainActivity --ei debugTab 3   # �
 
 - アプリ ID は `jp.sellira.sellerlens`(iOS と同じ)、minSdk 26、縦向きのみ。依存のバージョンは `android/gradle/libs.versions.toml` の1か所で管理します。
 - 接続先は Release では `https://api.sellira.jp` に固定です。デバッグ版だけ、設定タブの「サーバー設定」で別 URL へ切り替えて「接続テスト」(`GET /health`)を試せます。
-- 開発用の偽サーバー: `python3 android/scripts/fake_server.py`(127.0.0.1:8787。エミュレータからは `http://10.0.2.2:8787`。依存なし)。本番の検索は Keepa のトークンと無料枠を使うので、画面の確認には必ずこちらを使います。受け取った要求は標準出力に1行ずつ出ます(計測はイベント名とプロパティのキーだけ。値は出さない)。
+- 開発用の偽サーバー: `python3 android/scripts/fake_server.py`(127.0.0.1:8787。エミュレータからは `http://10.0.2.2:8787`。依存なし。ただし Amazon 連携の戻り(`/debug/oauth`)の暗号化に Node が要る)。本番の検索は Keepa のトークンと無料枠を使うので、画面の確認には必ずこちらを使います。受け取った要求は標準出力に1行ずつ出ます(計測はイベント名とプロパティのキーだけ。値は出さない)。
 - デバッグ版の起動 extra(`adb shell am start -n jp.sellira.sellerlens/.MainActivity …`。デバッグ版のみ有効):
   - `--es debugServerUrl http://10.0.2.2:8787` 接続先。**すべての起動に付ける**(`pm clear` やアンインストールの後は接続先が本番に戻る)。
   - `--es debugSearchCode <コード>` 検索タブでそのコードを検索(接続先が開発機のときだけ有効)。`--ei debugTab 0〜3` タブ。
@@ -334,7 +341,7 @@ cd android && source scripts/env.sh
 ./gradlew connectedDebugAndroidTest  # Keystore の暗号化テスト。エミュレータ(または実機)が起動している必要がある
 ```
 
-単体テストは 495 件(2026-12-10 時点でそのコミットではすべて成功)。コミット前は `./gradlew testDebugUnitTest assembleDebug assembleRelease lint -q` で、リリースビルドも通します(lint の指摘は、アプリアイコン未設定の `MissingApplicationIcon` 1件だけが既知。アイコンは段階5)。
+単体テストは 681 件(2026-12-11 時点でそのコミットではすべて成功)。コミット前は `./gradlew testDebugUnitTest assembleDebug assembleRelease lint -q` で、リリースビルドも通します(lint の指摘は、アプリアイコン未設定の `MissingApplicationIcon` 1件だけが既知。アイコンは段階5)。
 
 `connectedDebugAndroidTest` は、エミュレータに入っているアプリの保存済みの秘密値(Amazon 連携のトークンなど)を消します(テストが本物の Keystore の鍵を作り直すため)。
 
@@ -501,6 +508,7 @@ LP(sellira.jp、プライバシーポリシー、お知らせページ、お問�
 
 新しいものを上に追記します(日付、1〜2行)。
 
+- 2026-12-11 Android 版の段階4a 完了(Amazon 連携・Keepa 連携・連携を反映した検索・オファー一覧・利益アラート)。縮小(R8)したデバッグ版で、連携(偽サーバー)→ 検索のオファー → 商品詳細 → Keepa キーの保存と接続テスト → 緑の枠まで通して確認し、リリース版は権限が段階3の9件 + `VIBRATE` だけであること・機内モードで4タブと「連携」が開くことを確認。README と構成図(SP-API 認可の図に Android の経路を追記)を更新。実機・本番サーバー・本物の Amazon 認可画面での確認は段階5。
 - 2026-12-11 Android 版に利益アラート(Pro)を追加: 設定タブの「アラート設定」で、粗利益・ランキング・出品者数・定価超えの条件を決めると、検索結果のカードと履歴の行を緑の枠で囲み、振動(0.5秒を2回)で知らせる。判定は検索1回につき1回で、iOS と同じ判定(すべて満たしたとき発火。無料では判定しない)。
 - 2026-12-11 Android 版にオファー一覧(出品者ごとの価格)を追加: 検索結果と商品詳細に新品・中古の2枚のパネルを置き、連携済みなら送料込みの安い順に全件(5行を超える分はパネル内でスクロール)、未連携なら簡易価格・ぼかした見本・「価格一覧はAmazon連携で表示」(鍵のアイコンは置かない。押すと連携画面)。SP-API の結果のパネルを押すと商品詳細へ。履歴にオファーを保存する(古い履歴はロック表示)。偽サーバーに `/debug/offers?many=1`(新品オファーを8件にする)を追加。
 - 2026-12-11 Android 版で、Amazon 連携済みの無料利用者のグラフ取得に対応: 取得の前に5秒待ち(待っている間に別の商品へ移ると通信しない)、端末に無く1日の枠も尽きたときは通信せずに「グラフの表示は1日◯回まで。Proなら無制限」のボタンでペイウォールへ案内。取得で最後の1回を使っても、いま取れたグラフは表示し続ける。
