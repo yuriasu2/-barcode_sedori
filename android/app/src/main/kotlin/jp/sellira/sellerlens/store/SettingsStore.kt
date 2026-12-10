@@ -146,6 +146,8 @@ class SettingsStore(
     /**
      * トークン → 出品者 ID → 有効フラグの順に保存し、全部書けたときだけメモリの値を更新する。
      * 出品者 ID が書けなかったらトークンを消す(トークンだけ残る半端な連携を作らない)。
+     * 利用者の保存操作なので、鍵が使えないと確定したときは保存の作り直しを許す(背景の保存は許さない)。
+     * 作り直しで保存先から消えた Keepa キーは、保存のあとでメモリにも反映する。
      */
     suspend fun saveSpapiLink(refreshToken: String, sellerId: String): SecretSaveResult = writeMutex.withLock {
         saveSpapiLinkLocked(refreshToken, sellerId)
@@ -156,8 +158,9 @@ class SettingsStore(
         val seller = SecretValue.normalize(sellerId) ?: return SecretSaveResult.INVALID_CHARACTERS
         var tokenRolledBack = false
         val saved = withContext(io) {
-            if (!secure.set(REFRESH_TOKEN_KEY, token)) return@withContext false
-            if (!secure.set(SELLER_ID_KEY, seller)) {
+            // 利用者が今まさに保存している操作なので、鍵が使えないと確定したときは作り直してよい。
+            if (!secure.set(REFRESH_TOKEN_KEY, token, recreateOnDeadKey = true)) return@withContext false
+            if (!secure.set(SELLER_ID_KEY, seller, recreateOnDeadKey = true)) {
                 secure.delete(REFRESH_TOKEN_KEY)
                 tokenRolledBack = true
                 return@withContext false
@@ -171,13 +174,32 @@ class SettingsStore(
                 _spapiRefreshToken.value = ""
                 refreshDerived()
             }
-            return SecretSaveResult.STORAGE_FAILED
+        } else {
+            _spapiRefreshToken.value = token
+            _spapiSellerId.value = seller
+            _spapiLinkEnabled.value = true
+            refreshDerived()
         }
-        _spapiRefreshToken.value = token
-        _spapiSellerId.value = seller
-        _spapiLinkEnabled.value = true
-        refreshDerived()
-        return SecretSaveResult.SAVED
+        // 鍵の作り直しが起きると、保存していない側(Keepa キー)も保存先から消える。メモリを保存先に合わせる。
+        syncKeepaKeyFromStorage()
+        return if (saved) SecretSaveResult.SAVED else SecretSaveResult.STORAGE_FAILED
+    }
+
+    private suspend fun syncKeepaKeyFromStorage() {
+        val stored = withContext(io) { secure.get(KEEPA_KEY) } ?: ""
+        if (stored != _keepaApiKey.value) {
+            _keepaApiKey.value = stored
+            refreshDerived()
+        }
+    }
+
+    private suspend fun syncSpApiLinkFromStorage() {
+        val (token, seller) = withContext(io) { (secure.get(REFRESH_TOKEN_KEY) ?: "") to (secure.get(SELLER_ID_KEY) ?: "") }
+        if (token != _spapiRefreshToken.value || seller != _spapiSellerId.value) {
+            _spapiRefreshToken.value = token
+            _spapiSellerId.value = seller
+            refreshDerived()
+        }
     }
 
     /** トークンを消して連携を無効にする。出品者 ID は残す(再連携の手間を減らすため)。 */
@@ -193,10 +215,14 @@ class SettingsStore(
 
     suspend fun saveKeepaApiKey(value: String): SecretSaveResult = writeMutex.withLock {
         val key = SecretValue.normalize(value) ?: return@withLock SecretSaveResult.INVALID_CHARACTERS
-        if (!withContext(io) { secure.set(KEEPA_KEY, key) }) return@withLock SecretSaveResult.STORAGE_FAILED
-        _keepaApiKey.value = key
-        refreshDerived()
-        SecretSaveResult.SAVED
+        val saved = withContext(io) { secure.set(KEEPA_KEY, key, recreateOnDeadKey = true) }
+        if (saved) {
+            _keepaApiKey.value = key
+            refreshDerived()
+        }
+        // 鍵の作り直しが起きると、保存していない側(連携トークン・出品者 ID)も保存先から消える。メモリを保存先に合わせる。
+        syncSpApiLinkFromStorage()
+        if (saved) SecretSaveResult.SAVED else SecretSaveResult.STORAGE_FAILED
     }
 
     suspend fun clearKeepaApiKey() = writeMutex.withLock {

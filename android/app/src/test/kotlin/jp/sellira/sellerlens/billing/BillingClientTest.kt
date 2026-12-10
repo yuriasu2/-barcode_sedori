@@ -256,6 +256,9 @@ class BillingClientTest {
             listOf("/api/billing/google/verify", "/api/billing/session", "/api/billing/google/verify"),
             requests().map { it.url.encodedPath },
         )
+        // 背景の保存なので、鍵の作り直し(保存の全消去)を求めない。
+        assertTrue(secure.setCalls.isNotEmpty())
+        assertTrue(secure.setCalls.all { (_, recreate) -> !recreate })
     }
 
     @Test

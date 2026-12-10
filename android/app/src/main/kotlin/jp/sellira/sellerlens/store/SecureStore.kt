@@ -5,6 +5,9 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.os.Build
+import androidx.annotation.RequiresApi
+import android.security.KeyStoreException
 import java.security.InvalidKeyException
 import java.security.KeyStore
 import java.security.UnrecoverableKeyException
@@ -19,8 +22,12 @@ import javax.crypto.spec.GCMParameterSpec
 interface SecureStore {
     fun get(key: String): String?
 
-    /** 保存できたら true。鍵の用意や暗号化に失敗したら false。 */
-    fun set(key: String, value: String): Boolean
+    /**
+     * 保存できたら true。鍵の用意や暗号化に失敗したら false。
+     * [recreateOnDeadKey] が true のときだけ、鍵が使えないと確定した場合に、保存を空にして鍵を作り直してよい
+     * (利用者が今まさに秘密値を保存している操作用。課金の資格など背景の保存では false のままにする)。
+     */
+    fun set(key: String, value: String, recreateOnDeadKey: Boolean = false): Boolean
 
     fun delete(key: String)
 }
@@ -119,13 +126,21 @@ internal class SharedPrefsBacking(private val prefs: SharedPreferences) : Secure
  * Android Keystore の鍵(別名は [keyAlias])で暗号化し、SharedPreferences に保存する。
  * Keystore が使えない端末状態(復元後・画面ロック変更後など)でもアプリを落とさない:
  * set は false、get は null を返す。get が保存項目を消すのは、データ自体が壊れていると確定したときだけ。
- * set は、鍵が恒久的に使えない([InvalidKeyException]・[UnrecoverableKeyException])ときだけ、
- * 保存を空にして鍵を作り直し、1回だけやり直す。一時的な不調・書き込み失敗では作り直さない(連携を消さないため)。
+ *
+ * 鍵の作り直し(保存を全部消す)は破壊的なので、次の条件がそろったときだけ行う。
+ * Android は一時的な不調を含むほぼすべての鍵のエラーを [InvalidKeyException] / [UnrecoverableKeyException] に包むため、
+ * 例外の種類だけでは「鍵が恒久的に壊れた」と言えない。そこで set は、
+ * (1) その2種類の例外で失敗したら、鍵を読み直して1回だけやり直す(一時的な不調はこれで通ることが多い)。
+ * (2) やり直しも失敗したら、`recreateOnDeadKey` が false(約15分ごとの課金の資格の保存などの背景の保存)なら何も消さず false。
+ * (3) `recreateOnDeadKey` が true(利用者が秘密値を保存している操作)で、かつ [isTransient] が「一時的」と判定しないときだけ、
+ *     保存を空にして鍵を作り直し、1回だけ書く。
+ * 書き込み失敗・それ以外の例外では作り直さない。
  */
 class KeystoreSecureStore internal constructor(
     private val backing: SecureBacking,
     private val loadKey: () -> SecretKey,
     private val recreateKey: () -> SecretKey, // 鍵を消して作り直し、新しい鍵を返す
+    private val isTransient: (Throwable) -> Boolean = { false },
 ) : SecureStore {
     constructor(
         context: Context,
@@ -135,6 +150,7 @@ class KeystoreSecureStore internal constructor(
         SharedPrefsBacking(context.applicationContext.getSharedPreferences(prefsName, Context.MODE_PRIVATE)),
         { loadOrCreateKey(keyAlias) },
         { recreateKeystoreKey(keyAlias) },
+        { isTransientKeystoreFailure(it) },
     )
 
     private val codec = SecureCodec { loadKey() }
@@ -156,17 +172,28 @@ class KeystoreSecureStore internal constructor(
     /** 暗号化 → 作り直し → 書き込みを1本に直列化する(作り直しの clear が、並行する set の書き込みを消さないように)。 */
     private val setLock = Any()
 
-    override fun set(key: String, value: String): Boolean = synchronized(setLock) { setLocked(key, value) }
+    override fun set(key: String, value: String, recreateOnDeadKey: Boolean): Boolean =
+        synchronized(setLock) { setLocked(key, value, recreateOnDeadKey) }
 
-    private fun setLocked(key: String, value: String): Boolean {
-        val encoded = try {
-            codec.encrypt(value)
-        } catch (_: InvalidKeyException) {
+    private fun isKeyFailure(e: Exception) = e is InvalidKeyException || e is UnrecoverableKeyException
+
+    private fun setLocked(key: String, value: String, recreateOnDeadKey: Boolean): Boolean {
+        var failure: Exception? = null
+        var encoded: String? = null
+        // 1回目。鍵のエラーなら、鍵を読み直して1回だけやり直す(待ち時間は入れない)。
+        for (attempt in 0..1) {
+            try {
+                encoded = codec.encrypt(value)
+                break
+            } catch (e: Exception) {
+                if (!isKeyFailure(e)) return false
+                failure = e
+            }
+        }
+        if (encoded == null) {
+            val last = failure ?: return false
+            if (!recreateOnDeadKey || isTransient(last)) return false
             return recreateAndSet(key, value)
-        } catch (_: UnrecoverableKeyException) {
-            return recreateAndSet(key, value)
-        } catch (_: Exception) {
-            return false
         }
         return try {
             backing.write(key, encoded)
@@ -190,6 +217,13 @@ class KeystoreSecureStore internal constructor(
     }
 
     companion object {
+        /** API 33 以上で、原因が一時的と分かる Keystore の失敗か。33 未満では判定できないので常に false。 */
+        private fun isTransientKeystoreFailure(e: Throwable): Boolean =
+            Build.VERSION.SDK_INT >= 33 && transientOnApi33(e)
+
+        @RequiresApi(33)
+        private fun transientOnApi33(e: Throwable): Boolean = (e.cause as? KeyStoreException)?.isTransientFailure == true
+
         const val DEFAULT_KEY_ALIAS = "sellerlens.secure.v1"
         const val DEFAULT_PREFS_NAME = "secure_store"
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"

@@ -111,8 +111,7 @@ class KeystoreSecureStoreTest {
         assertEquals("after", newStore().get("test.b"))
     }
 
-    /** 復号専用の鍵では暗号化の init が失敗する。作り直しの経路(recreateKeystoreKey)を本物の Keystore で通す。 */
-    @Test fun setRecreatesKeyWhenStoredKeyCannotEncrypt() {
+    private fun storeWithDecryptOnlyKey(): KeystoreSecureStore {
         val generator = javax.crypto.KeyGenerator.getInstance(
             android.security.keystore.KeyProperties.KEY_ALGORITHM_AES,
             "AndroidKeyStore",
@@ -128,8 +127,22 @@ class KeystoreSecureStoreTest {
                 .build(),
         )
         generator.generateKey()
-        val store = newStore()
-        assertTrue(store.set("k", "v"))
+        return newStore()
+    }
+
+    /** 復号専用の鍵では暗号化の init が失敗する。利用者の保存(recreateOnDeadKey = true)なら作り直して保存できる。 */
+    @Test fun setRecreatesKeyWhenStoredKeyCannotEncrypt() {
+        val store = storeWithDecryptOnlyKey()
+        assertTrue(store.set("k", "v", recreateOnDeadKey = true))
         assertEquals("v", store.get("k"))
+    }
+
+    /** 既定(背景の保存)では作り直さず false。既存の項目も消えない。 */
+    @Test fun setDoesNotRecreateKeyByDefault() {
+        rawPrefs.edit().putString("keep", "existing").commit()
+        val store = storeWithDecryptOnlyKey()
+        assertFalse(store.set("k", "v"))
+        assertEquals("existing", rawPrefs.getString("keep", null))
+        assertFalse(rawPrefs.contains("k"))
     }
 }

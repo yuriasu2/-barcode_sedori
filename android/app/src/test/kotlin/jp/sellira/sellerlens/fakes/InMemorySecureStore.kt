@@ -10,7 +10,11 @@ class InMemorySecureStore : SecureStore {
 
     override fun get(key: String): String? = map[key]
 
-    override fun set(key: String, value: String): Boolean {
+    /** set の呼び出しの記録(key to recreateOnDeadKey)。 */
+    val setCalls = mutableListOf<Pair<String, Boolean>>()
+
+    override fun set(key: String, value: String, recreateOnDeadKey: Boolean): Boolean {
+        setCalls += key to recreateOnDeadKey
         if (failWrites) return false
         map[key] = value
         return true

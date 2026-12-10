@@ -112,7 +112,8 @@ class SettingsStoreTest {
         val backing = InMemorySecureStore()
         val flaky = object : SecureStore {
             override fun get(key: String) = backing.get(key)
-            override fun set(key: String, value: String) = if (key == "spapi.sellerId") false else backing.set(key, value)
+            override fun set(key: String, value: String, recreateOnDeadKey: Boolean) =
+                if (key == "spapi.sellerId") false else backing.set(key, value, recreateOnDeadKey)
             override fun delete(key: String) = backing.delete(key)
         }
         val s = SettingsStore(prefs, flaky, isDebug = true, io = io)
@@ -127,8 +128,8 @@ class SettingsStoreTest {
         var failSeller = false
         val flaky = object : SecureStore {
             override fun get(key: String) = backing.get(key)
-            override fun set(key: String, value: String) =
-                if (failSeller && key == "spapi.sellerId") false else backing.set(key, value)
+            override fun set(key: String, value: String, recreateOnDeadKey: Boolean) =
+                if (failSeller && key == "spapi.sellerId") false else backing.set(key, value, recreateOnDeadKey)
             override fun delete(key: String) = backing.delete(key)
         }
         val s = SettingsStore(prefs, flaky, isDebug = true, io = io)
@@ -139,6 +140,59 @@ class SettingsStoreTest {
         assertEquals("", s.spapiRefreshToken.value)
         assertFalse(s.spApiLinkUsable.value)
         assertTrue(s.needsSpApiRelink.value)
+    }
+
+    /** 保存の途中で、保存先から指定した項目が消える(鍵の作り直しの再現)。 */
+    private class WipingStore(private val backing: InMemorySecureStore) : SecureStore {
+        var wipeOnSetOf: String? = null
+        var wipeKeys: List<String> = emptyList()
+        override fun get(key: String) = backing.get(key)
+        override fun set(key: String, value: String, recreateOnDeadKey: Boolean): Boolean {
+            val ok = backing.set(key, value, recreateOnDeadKey)
+            if (key == wipeOnSetOf) wipeKeys.forEach { backing.delete(it) }
+            return ok
+        }
+        override fun delete(key: String) = backing.delete(key)
+    }
+
+    @Test fun saveKeepaKeySyncsMemoryWhenLinkWipedFromStorage() = runTest {
+        val backing = InMemorySecureStore()
+        val wiping = WipingStore(backing)
+        val s = SettingsStore(prefs, wiping, isDebug = true, io = io)
+        assertEquals(SecretSaveResult.SAVED, s.saveSpapiLink("tok", "SELLER"))
+        assertTrue(s.spApiLinkUsable.value)
+        wiping.wipeOnSetOf = "keepa.apiKey"
+        wiping.wipeKeys = listOf("spapi.refreshToken", "spapi.sellerId")
+        assertEquals(SecretSaveResult.SAVED, s.saveKeepaApiKey("abc"))
+        assertEquals("abc", s.keepaApiKey.value)
+        assertFalse(s.spApiLinkUsable.value)
+        assertTrue(s.needsSpApiRelink.value)
+        assertEquals("", s.spapiRefreshToken.value)
+        assertEquals("", s.spapiSellerId.value)
+    }
+
+    @Test fun saveSpapiLinkSyncsMemoryWhenKeepaKeyWipedFromStorage() = runTest {
+        val backing = InMemorySecureStore()
+        val wiping = WipingStore(backing)
+        val s = SettingsStore(prefs, wiping, isDebug = true, io = io)
+        assertEquals(SecretSaveResult.SAVED, s.saveKeepaApiKey("abc"))
+        assertTrue(s.keepaKeyUsable.value)
+        wiping.wipeOnSetOf = "spapi.sellerId"
+        wiping.wipeKeys = listOf("keepa.apiKey")
+        assertEquals(SecretSaveResult.SAVED, s.saveSpapiLink("tok", "SELLER"))
+        assertFalse(s.keepaKeyUsable.value)
+        assertEquals("", s.keepaApiKey.value)
+        assertTrue(s.spApiLinkUsable.value)
+    }
+
+    @Test fun userSavesRequestRecreationButOtherCallersDoNot() = runTest {
+        val s = store()
+        s.saveSpapiLink("tok", "SELLER")
+        s.saveKeepaApiKey("abc")
+        assertEquals(
+            listOf("spapi.refreshToken" to true, "spapi.sellerId" to true, "keepa.apiKey" to true),
+            secure.setCalls,
+        )
     }
 
     @Test fun clearSpapiLinkKeepsSellerId() = runTest {
@@ -198,7 +252,7 @@ class SettingsStoreTest {
     @Test fun undecryptableSecretReadsAsEmpty() {
         val unreadable = object : SecureStore {
             override fun get(key: String): String? = null
-            override fun set(key: String, value: String) = true
+            override fun set(key: String, value: String, recreateOnDeadKey: Boolean) = true
             override fun delete(key: String) {}
         }
         val s = SettingsStore(prefs, unreadable, isDebug = true, io = io)
