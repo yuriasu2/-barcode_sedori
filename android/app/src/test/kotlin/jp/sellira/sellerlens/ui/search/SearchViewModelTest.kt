@@ -1,0 +1,365 @@
+package jp.sellira.sellerlens.ui.search
+
+import jp.sellira.sellerlens.api.ApiClient
+import jp.sellira.sellerlens.fakes.InMemoryKeyValueStore
+import jp.sellira.sellerlens.fakes.InMemorySecureStore
+import jp.sellira.sellerlens.models.CodeType
+import jp.sellira.sellerlens.models.QuotaInfo
+import jp.sellira.sellerlens.store.EntitlementStore
+import jp.sellira.sellerlens.store.HistoryChunkStorage
+import jp.sellira.sellerlens.store.ScanHistoryStore
+import jp.sellira.sellerlens.store.ScanQuotaStore
+import jp.sellira.sellerlens.store.SearchCooldownStore
+import jp.sellira.sellerlens.store.SettingsStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.time.ZoneId
+import java.util.concurrent.TimeUnit
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class SearchViewModelTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    private lateinit var server: MockWebServer
+    private lateinit var settings: SettingsStore
+    private lateinit var api: ApiClient
+    private lateinit var history: ScanHistoryStore
+    private lateinit var quota: ScanQuotaStore
+    private lateinit var cooldown: SearchCooldownStore
+    private val entitlements = EntitlementStore()
+    private var nowMs = 1_000_000L
+    private var today = "2026-12-10"
+    private lateinit var vm: SearchViewModel
+    private val haptics = mutableListOf<Unit>()
+    private lateinit var hapticScope: CoroutineScope
+
+    private val okBody = """{"codeType":"jan","asin":"B000000001","title":"x","quota":{"unitsRemaining":99}}"""
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        server = MockWebServer()
+        server.start()
+        settings = SettingsStore(InMemoryKeyValueStore(), InMemorySecureStore(), isDebug = true)
+        settings.setServerURLString(server.url("/").toString())
+        api = ApiClient(settings, deviceId = "test-device")
+        history = ScanHistoryStore(
+            HistoryChunkStorage(File(tmp.root, "scan_history"), 5000, ZoneId.of("Asia/Tokyo")),
+            UnconfinedTestDispatcher(),
+        )
+        quota = ScanQuotaStore(InMemoryKeyValueStore(), today = { today })
+        cooldown = SearchCooldownStore(nowMillis = { nowMs })
+        vm = SearchViewModel(api, history, quota, cooldown, entitlements, settings)
+        hapticScope = CoroutineScope(Job() + Dispatchers.Main)
+        hapticScope.launch { vm.hapticEvents.collect { haptics += it } }
+    }
+
+    @After
+    fun tearDown() {
+        hapticScope.coroutineContext[Job]?.cancel()
+        Dispatchers.resetMain()
+        try {
+            server.close()
+        } catch (_: Exception) {
+            // 停止済み
+        }
+    }
+
+    private fun enqueue(body: String, code: Int = 200, delayMs: Long = 0) {
+        val b = MockResponse.Builder().code(code).body(body)
+        if (delayMs > 0) b.headersDelay(delayMs, TimeUnit.MILLISECONDS)
+        server.enqueue(b.build())
+    }
+
+    private fun await(condition: (SearchUiState) -> Boolean): SearchUiState = runBlocking {
+        withTimeout(10_000) { vm.uiState.first(condition) }
+    }
+
+    /** 通信が終わって isSearching が false になるまで待つ。 */
+    private fun awaitIdle(): SearchUiState = await { !it.isSearching }
+
+    private fun requestedCode(): String? =
+        server.takeRequest(5, TimeUnit.SECONDS)?.url?.queryParameter("code")
+
+    private fun historyItems() = history.state.value.items
+
+    @Test
+    fun successUpdatesStateQuotaAndHistory() {
+        val fixture = File("src/test/resources/fixtures/search-keepa.json").readText()
+            .replace(Regex("\"quota\":\\s*\\{[^}]*\\}"), "\"quota\":{\"unitsRemaining\":3}")
+        enqueue(fixture)
+        vm.submitManual("4901234567894")
+        val s = awaitIdle()
+        assertNotNull(s.latestResult)
+        assertFalse(s.isSearching)
+        assertEquals("4901234567894", s.latestScannedCode)
+        assertEquals(3, quota.state.value.unitsRemaining)
+        assertEquals(1, historyItems().size)
+        assertEquals("4901234567894", historyItems()[0].scannedCode)
+        assertEquals("4901234567894", requestedCode())
+    }
+
+    @Test
+    fun manualIsbn10IsConverted() {
+        enqueue(okBody)
+        vm.submitManual("4101092052")
+        awaitIdle()
+        assertEquals("9784101092058", requestedCode())
+    }
+
+    @Test
+    fun manualInvalidShowsAlert() {
+        vm.submitManual("abc")
+        assertTrue(vm.uiState.value.showsInvalidCodeAlert)
+        assertEquals(0, server.requestCount)
+        vm.dismissInvalidCodeAlert()
+        val before = vm.uiState.value
+        vm.submitManual("  ")
+        assertEquals(before, vm.uiState.value)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun unresolvedIsNotSavedToHistory() {
+        enqueue("""{"codeType":"unresolved"}""")
+        vm.submitManual("4901234567894")
+        val s = awaitIdle()
+        assertEquals(CodeType.UNRESOLVED, s.latestResult?.codeType)
+        assertEquals(0, historyItems().size)
+    }
+
+    @Test
+    fun resultWithoutAsinIsSaved() {
+        enqueue("""{"codeType":"jan","title":"x"}""")
+        vm.submitManual("4901234567894")
+        awaitIdle()
+        assertEquals(1, historyItems().size)
+    }
+
+    @Test
+    fun keepaBusy() {
+        enqueue("""{"error":"keepa_busy"}""", code = 429)
+        vm.submitManual("4901234567894")
+        val s = awaitIdle()
+        assertNotNull(s.keepaBusyMessage)
+        assertEquals("混み合っているので時間を空けてお試しください。", s.keepaBusyMessage)
+        assertNull(s.searchErrorMessage)
+        val remainingBeforeRetry = quota.state.value.unitsRemaining
+
+        enqueue("""{"codeType":"jan"}""")
+        vm.retryAfterBusy()
+        val s2 = awaitIdle()
+        assertNotNull(s2.latestResult)
+        assertNull(s2.keepaBusyMessage)
+        assertEquals(2, server.requestCount)
+        // retryAfterBusy はローカルで消費しない(2回目の応答に quota は無い)
+        assertEquals(remainingBeforeRetry, quota.state.value.unitsRemaining)
+    }
+
+    @Test
+    fun quotaExceeded() {
+        enqueue("""{"error":"quota_exceeded","quota":{"unitsRemaining":0}}""", code = 429)
+        vm.submitManual("4901234567894")
+        val s = awaitIdle()
+        assertTrue(s.lastSearchQuotaExceeded)
+        assertNull(s.searchErrorMessage)
+        // 派生した StateFlow は別のコルーチンで更新されるので、反映を待つ。
+        runBlocking { withTimeout(10_000) { vm.isQuotaExhausted.first { it } } }
+        runBlocking { withTimeout(10_000) { vm.showsGraph.first { !it } } }
+    }
+
+    @Test
+    fun http429Other() {
+        enqueue("""{"error":"other"}""", code = 429)
+        vm.submitManual("4901234567894")
+        val s = awaitIdle()
+        assertEquals("本日の無料スキャン上限に達しました。Proにアップグレードすると無制限に使えます。", s.searchErrorMessage)
+        assertTrue(s.lastSearchQuotaExceeded)
+    }
+
+    @Test
+    fun offline() {
+        server.close()
+        vm.submitManual("4901234567894")
+        val s = awaitIdle()
+        assertEquals("サーバーに接続できませんでした。", s.searchErrorMessage)
+        assertFalse(s.isSearching)
+    }
+
+    @Test
+    fun htmlErrorBodyIsNotShown() {
+        enqueue("<html>Bad Gateway</html>", code = 502)
+        vm.submitManual("4901234567894")
+        val s = awaitIdle()
+        assertEquals("サーバーエラーが発生しました(502)。時間を空けてお試しください。", s.searchErrorMessage)
+    }
+
+    @Test
+    fun cooldownBlocksSecondSearch() {
+        enqueue(okBody)
+        vm.submitManual("4901234567894")
+        awaitIdle()
+        assertEquals(1, server.requestCount)
+        val remainingBefore = quota.state.value.unitsRemaining
+
+        nowMs += 2_300
+        vm.submitManual("4901234567895")
+        assertEquals(1, server.requestCount)
+        assertEquals(5, vm.uiState.value.cooldownNotice?.remaining)
+        assertEquals(remainingBefore, quota.state.value.unitsRemaining)
+        assertFalse(vm.uiState.value.isSearching)
+
+        nowMs += 4_700
+        enqueue(okBody)
+        vm.submitManual("4901234567895")
+        awaitIdle()
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun sameCodeEveryFrameSearchesOnce() {
+        enqueue("""{"codeType":"jan","asin":"B000000001","quota":{"unitsRemaining":4}}""")
+        val start = quota.state.value.unitsRemaining
+        repeat(30) { vm.onDetected("4901234567894") }
+        val s = awaitIdle()
+        assertEquals(1, server.requestCount)
+        assertEquals(1, historyItems().size)
+        assertEquals(1, haptics.size)
+        assertEquals(start - 1, quota.state.value.unitsRemaining)
+        assertEquals("4901234567894", s.latestScannedCode)
+    }
+
+    @Test
+    fun differentCodeDuringCooldown() {
+        enqueue(okBody)
+        vm.onDetected("4901234567894")
+        awaitIdle()
+        vm.onDetected("4901234567895")
+        assertEquals(1, server.requestCount)
+        assertNotNull(vm.uiState.value.cooldownNotice)
+
+        nowMs += 7_000
+        enqueue(okBody)
+        vm.onDetected("4901234567895")
+        awaitIdle()
+        assertEquals(2, server.requestCount)
+        assertNull(vm.uiState.value.cooldownNotice)
+    }
+
+    @Test
+    fun staleResponseDoesNotOverwrite() {
+        enqueue("""{"codeType":"jan","title":"first","quota":{"unitsRemaining":99}}""", delayMs = 1_000)
+        vm.submitManual("4901234567894")
+        assertTrue(vm.uiState.value.isSearching)
+
+        nowMs += 8_000
+        enqueue("""{"codeType":"jan","title":"second","quota":{"unitsRemaining":99}}""")
+        vm.submitManual("4901234567895")
+        // 2回目の応答が先に届いて反映される(1回目はまだ遅延中)
+        await { it.latestResult?.title == "second" }
+        // 1回目の応答も届き、履歴が2件になるまで待つ。
+        runBlocking { withTimeout(10_000) { history.state.first { it.totalCount == 2 } } }
+        val s = vm.uiState.value
+        assertEquals("4901234567895", s.latestScannedCode)
+        assertEquals("second", s.latestResult?.title)
+        assertFalse(s.isSearching)
+        assertEquals(2, historyItems().size)
+    }
+
+    @Test
+    fun quotaZeroDoesNotSearch() {
+        quota.apply(QuotaInfo(unitsRemaining = 0))
+        vm.submitManual("4901234567894")
+        assertEquals(0, server.requestCount)
+        assertNull(vm.uiState.value.searchErrorMessage)
+        assertFalse(vm.uiState.value.isSearching)
+    }
+
+    @Test
+    fun dayRolloverUnblocksSearch() {
+        quota.apply(QuotaInfo(unitsRemaining = 0))
+        today = "2026-12-11"
+        enqueue(okBody)
+        vm.submitManual("4901234567894")
+        awaitIdle()
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun ocrLimit() {
+        vm.setScanMode(ScanMode.OCR)
+        assertEquals(ScanMode.OCR, vm.uiState.value.scanMode)
+        repeat(5) { i ->
+            enqueue(okBody)
+            vm.onDetected("490123456789$i")
+            awaitIdle()
+            nowMs += 7_000
+        }
+        assertEquals(5, server.requestCount)
+        vm.onDetected("4901234567899")
+        assertTrue(vm.uiState.value.showsOcrLimitAlert)
+        assertEquals(5, server.requestCount)
+
+        vm.dismissOcrLimitAlert()
+        vm.setScanMode(ScanMode.BARCODE)
+        vm.setScanMode(ScanMode.OCR)
+        assertEquals(ScanMode.BARCODE, vm.uiState.value.scanMode)
+        assertTrue(vm.uiState.value.showsOcrLimitAlert)
+    }
+
+    @Test
+    fun hapticsFollowSetting() {
+        settings.setScanSuccessHapticsEnabled(false)
+        enqueue(okBody)
+        vm.onDetected("4901234567894")
+        awaitIdle()
+        assertTrue(haptics.isEmpty())
+    }
+
+    @Test
+    fun quotaExhaustionForcesBarcodeMode() {
+        vm.setScanMode(ScanMode.OCR)
+        enqueue("""{"codeType":"jan","quota":{"unitsRemaining":0}}""")
+        vm.onDetected("4901234567894")
+        awaitIdle()
+        runBlocking { withTimeout(10_000) { vm.isQuotaExhausted.first { it } } }
+        val s = await { it.scanMode == ScanMode.BARCODE }
+        assertEquals(ScanMode.BARCODE, s.scanMode)
+    }
+
+    @Test
+    fun modeSwitchResetsDedupe() {
+        enqueue(okBody)
+        vm.onDetected("4901234567894")
+        awaitIdle()
+        vm.setScanMode(ScanMode.OCR)
+        vm.setScanMode(ScanMode.BARCODE)
+        nowMs += 7_000
+        enqueue(okBody)
+        vm.onDetected("4901234567894")
+        awaitIdle()
+        assertEquals(2, server.requestCount)
+    }
+}

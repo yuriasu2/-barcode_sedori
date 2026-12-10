@@ -1,0 +1,265 @@
+package jp.sellira.sellerlens.ui.search
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import jp.sellira.sellerlens.api.ApiClient
+import jp.sellira.sellerlens.api.ApiError
+import jp.sellira.sellerlens.models.CodeType
+import jp.sellira.sellerlens.models.ScanHistoryItem
+import jp.sellira.sellerlens.models.SearchResult
+import jp.sellira.sellerlens.scanner.ScanEmitter
+import jp.sellira.sellerlens.store.EntitlementStore
+import jp.sellira.sellerlens.store.ScanHistoryStore
+import jp.sellira.sellerlens.store.ScanQuotaStore
+import jp.sellira.sellerlens.store.SearchCooldownStore
+import jp.sellira.sellerlens.store.SearchPolicy
+import jp.sellira.sellerlens.store.SettingsStore
+import jp.sellira.sellerlens.ui.chart.GraphRange
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+enum class ScanMode(val label: String) { BARCODE("バーコード"), OCR("OCR") }
+
+enum class SearchSource { BARCODE, OCR, MANUAL }
+
+data class CooldownNotice(val id: Long, val remaining: Int)
+
+data class SearchUiState(
+    val scanMode: ScanMode = ScanMode.BARCODE,
+    val latestResult: SearchResult? = null,
+    val latestScannedCode: String? = null,
+    val isSearching: Boolean = false,
+    val searchErrorMessage: String? = null,
+    val keepaBusyMessage: String? = null,
+    val lastSearchQuotaExceeded: Boolean = false,
+    val lastGraphQuotaExceeded: Boolean = false,
+    val cooldownNotice: CooldownNotice? = null,
+    val showsOcrLimitAlert: Boolean = false,
+    val showsInvalidCodeAlert: Boolean = false,
+    val graphRange: GraphRange = GraphRange.THREE_MONTHS,
+)
+
+/**
+ * 検索タブの進行(iOS の SearchTabView の検索まわりと同じ順序)。
+ * [onDetected] と [submitManual] などの入口はメインスレッドから呼ぶ。
+ * 段階1の利用者は非Pro・Amazon 未連携なので、Amazon 連携の判定は常に false として扱う。
+ */
+class SearchViewModel(
+    private val api: ApiClient,
+    private val history: ScanHistoryStore,
+    private val quota: ScanQuotaStore,
+    private val cooldown: SearchCooldownStore,
+    private val entitlements: EntitlementStore,
+    private val settings: SettingsStore,
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(SearchUiState())
+    val uiState: StateFlow<SearchUiState> = _uiState
+
+    val isQuotaExhausted: StateFlow<Boolean> = combine(
+        quota.state, entitlements.isPro, _uiState,
+    ) { q, isPro, ui -> !SearchPolicy.isSearchUnlimited(isPro, false) && !q.canScanToday && !ui.isSearching }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, computeExhausted())
+
+    val showsGraph: StateFlow<Boolean> = combine(entitlements.isPro, _uiState) { isPro, ui ->
+        isPro || (!ui.lastSearchQuotaExceeded && !ui.lastGraphQuotaExceeded)
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    private val _hapticEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+    val hapticEvents: SharedFlow<Unit> = _hapticEvents.asSharedFlow()
+
+    private val emitter = ScanEmitter(
+        remainingSeconds = ::cooldownRemaining,
+        onCooldown = ::showCooldown,
+        onEmit = ::onEmit,
+    )
+
+    private val lock = Any()
+    private var generation = 0
+    private var noticeId = 0L
+
+    init {
+        // 枠が尽きたら、枠を使う OCR をやめてバーコードへ戻す。
+        viewModelScope.launch {
+            isQuotaExhausted.collect { exhausted ->
+                if (exhausted && _uiState.value.scanMode == ScanMode.OCR) applyScanMode(ScanMode.BARCODE)
+            }
+        }
+    }
+
+    private fun computeExhausted(): Boolean =
+        !SearchPolicy.isSearchUnlimited(entitlements.isPro.value, false) && !quota.state.value.canScanToday
+
+    private fun cooldownRemaining(): Int {
+        val consumesShared = SearchPolicy.consumesSharedKeepaToken(entitlements.isPro.value, false, false)
+        return cooldown.remainingSeconds(SearchPolicy.cooldownSeconds(consumesShared))
+    }
+
+    private fun showCooldown(remaining: Int) {
+        _uiState.update { it.copy(cooldownNotice = CooldownNotice(++noticeId, remaining)) }
+    }
+
+    /** スキャナーから毎フレーム届きうる(正規化済みのコード)。 */
+    fun onDetected(code: String) {
+        emitter.offer(code)
+    }
+
+    private fun onEmit(code: String) {
+        _uiState.update { it.copy(cooldownNotice = null) }
+        if (settings.scanSuccessHapticsEnabled.value) _hapticEvents.tryEmit(Unit)
+        val source = if (_uiState.value.scanMode == ScanMode.OCR) SearchSource.OCR else SearchSource.BARCODE
+        if (source == SearchSource.OCR && !entitlements.isPro.value && !quota.registerOcrUseIfAllowed()) {
+            _uiState.update { it.copy(showsOcrLimitAlert = true) }
+            return
+        }
+        attemptSearch(code)
+    }
+
+    fun submitManual(text: String) {
+        when (val parsed = parseManualCode(text)) {
+            ManualCodeInput.Empty -> Unit
+            ManualCodeInput.Invalid -> _uiState.update { it.copy(showsInvalidCodeAlert = true) }
+            is ManualCodeInput.Search -> attemptSearch(parsed.code)
+        }
+    }
+
+    /** 入口の判定(スキャン・手入力で共通)。通れば検索を始める。 */
+    private fun attemptSearch(code: String) {
+        // アプリを開いたまま日付が変わった場合に備える。
+        quota.resetForNewDayIfNeeded()
+        val unlimited = SearchPolicy.isSearchUnlimited(entitlements.isPro.value, false)
+        // 枠切れは専用の表示が理由を示しているので、ここでは何も言わない。
+        if (!unlimited && !quota.state.value.canScanToday) return
+        val remaining = cooldownRemaining()
+        if (remaining > 0) {
+            showCooldown(remaining)
+            return
+        }
+        cooldown.markSearched()
+        if (!unlimited) quota.consumeLocally()
+        startSearch(code)
+    }
+
+    /** 混雑のあとの再試行。入口の判定を通らず、クールダウンも枠の消費もしない。 */
+    fun retryAfterBusy() {
+        val code = _uiState.value.latestScannedCode ?: return
+        startSearch(code)
+    }
+
+    private fun startSearch(code: String) {
+        val myGeneration = synchronized(lock) {
+            _uiState.update {
+                it.copy(
+                    latestResult = null,
+                    searchErrorMessage = null,
+                    keepaBusyMessage = null,
+                    lastSearchQuotaExceeded = false,
+                    lastGraphQuotaExceeded = false,
+                    isSearching = true,
+                    latestScannedCode = code,
+                )
+            }
+            ++generation
+        }
+        viewModelScope.launch {
+            val result = try {
+                api.search(code)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                handleFailure(e, myGeneration)
+                return@launch
+            }
+            quota.apply(result.quota)
+            if (result.codeType != CodeType.UNRESOLVED) {
+                history.add(ScanHistoryItem.from(code, result))
+            }
+            synchronized(lock) {
+                if (generation == myGeneration) {
+                    _uiState.update { it.copy(latestResult = result, isSearching = false) }
+                }
+            }
+        }
+    }
+
+    private fun handleFailure(error: Exception, myGeneration: Int) {
+        // 古い検索の失敗でも、サーバーが返した残量は取り込む。
+        if (error is ApiError.QuotaExceeded) quota.apply(error.quota)
+        synchronized(lock) {
+            if (generation != myGeneration) return
+            _uiState.update {
+                when {
+                    error is ApiError.KeepaBusy -> it.copy(
+                        keepaBusyMessage = error.message,
+                        isSearching = false,
+                    )
+                    error is ApiError.QuotaExceeded -> it.copy(
+                        lastSearchQuotaExceeded = true,
+                        isSearching = false,
+                    )
+                    error is ApiError.Http && error.status == 429 -> it.copy(
+                        lastSearchQuotaExceeded = true,
+                        searchErrorMessage = SearchErrorText.message(error),
+                        isSearching = false,
+                    )
+                    else -> it.copy(
+                        searchErrorMessage = SearchErrorText.message(error),
+                        isSearching = false,
+                    )
+                }
+            }
+        }
+    }
+
+    fun setScanMode(mode: ScanMode) {
+        if (mode == ScanMode.OCR) {
+            quota.resetForNewDayIfNeeded()
+            if (!entitlements.isPro.value && !quota.state.value.canUseOcrToday) {
+                _uiState.update { it.copy(showsOcrLimitAlert = true) }
+                return
+            }
+        }
+        applyScanMode(mode)
+    }
+
+    private fun applyScanMode(mode: ScanMode) {
+        if (_uiState.value.scanMode == mode) return
+        _uiState.update { it.copy(scanMode = mode) }
+        emitter.reset()
+    }
+
+    fun onGraphQuotaExceeded() {
+        _uiState.update { it.copy(lastGraphQuotaExceeded = true) }
+    }
+
+    fun setGraphRange(range: GraphRange) {
+        _uiState.update { it.copy(graphRange = range) }
+    }
+
+    fun dismissOcrLimitAlert() {
+        _uiState.update { it.copy(showsOcrLimitAlert = false) }
+    }
+
+    fun dismissInvalidCodeAlert() {
+        _uiState.update { it.copy(showsInvalidCodeAlert = false) }
+    }
+
+    fun clearCooldownNotice() {
+        _uiState.update { it.copy(cooldownNotice = null) }
+    }
+
+    fun onResume() {
+        quota.resetForNewDayIfNeeded()
+    }
+}
