@@ -5,6 +5,7 @@
     <cloud-backup>
         <exclude domain="sharedpref" path="secure_store.xml" />
         <exclude domain="sharedpref" path="device.xml" />
+        <exclude domain="file" path="graphs-v2" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="secure_store.xml" />

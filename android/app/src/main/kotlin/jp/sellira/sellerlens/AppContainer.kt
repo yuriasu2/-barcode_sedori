@@ -7,6 +7,8 @@ import jp.sellira.sellerlens.store.AppNavigation
 import jp.sellira.sellerlens.store.DataStoreKeyValueStore
 import jp.sellira.sellerlens.store.DeviceIdentifier
 import jp.sellira.sellerlens.store.EntitlementStore
+import jp.sellira.sellerlens.store.GraphArchive
+import jp.sellira.sellerlens.store.GraphRepository
 import jp.sellira.sellerlens.store.HistoryChunkStorage
 import jp.sellira.sellerlens.store.KeystoreSecureStore
 import jp.sellira.sellerlens.store.ScanHistoryStore
@@ -65,6 +67,10 @@ class AppContainer(context: Context) {
     val navigation: AppNavigation = AppNavigation()
 
     val history: ScanHistoryStore = ScanHistoryStore(HistoryChunkStorage(File(appContext.filesDir, "scan_history")))
+
+    val graphArchive: GraphArchive = GraphArchive(File(appContext.filesDir, "graphs-v2"))
+
+    val graphs: GraphRepository = GraphRepository(apiClient, graphArchive, quota)
 
     init {
         appScope.launch { history.load() }
