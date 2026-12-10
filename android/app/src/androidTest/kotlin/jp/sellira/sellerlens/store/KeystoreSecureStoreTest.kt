@@ -13,32 +13,35 @@ import org.junit.Test
 
 class KeystoreSecureStoreTest {
     private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
-    private val rawPrefs = context.getSharedPreferences("secure_store", Context.MODE_PRIVATE)
-    private val keys = listOf("test.a", "test.b", "test.never")
+    private val testAlias = "sellerlens.secure.test"
+    private val testPrefsName = "secure_store_test"
+    private val rawPrefs = context.getSharedPreferences(testPrefsName, Context.MODE_PRIVATE)
+
+    /** 本物の鍵と保存(sellerlens.secure.v1 / secure_store)には触らない。 */
+    private fun newStore() = KeystoreSecureStore(context, keyAlias = testAlias, prefsName = testPrefsName)
 
     @Before fun setUp() = cleanUp()
 
     @After fun tearDown() = cleanUp()
 
     private fun cleanUp() {
-        val store = KeystoreSecureStore(context)
-        keys.forEach { store.delete(it) }
-        rawPrefs.edit().apply { keys.forEach { remove(it) } }.commit()
+        rawPrefs.edit().clear().commit()
+        java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(testAlias)
     }
 
     @Test fun setThenGet() {
-        val store = KeystoreSecureStore(context)
+        val store = newStore()
         assertTrue(store.set("test.a", "Atzr|秘密"))
         assertEquals("Atzr|秘密", store.get("test.a"))
     }
 
     @Test fun newInstanceReadsValueWrittenByAnother() {
-        assertTrue(KeystoreSecureStore(context).set("test.a", "Atzr|秘密"))
-        assertEquals("Atzr|秘密", KeystoreSecureStore(context).get("test.a"))
+        assertTrue(newStore().set("test.a", "Atzr|秘密"))
+        assertEquals("Atzr|秘密", newStore().get("test.a"))
     }
 
     @Test fun deleteRemovesValue() {
-        val store = KeystoreSecureStore(context)
+        val store = newStore()
         assertTrue(store.set("test.a", "v"))
         store.delete("test.a")
         assertNull(store.get("test.a"))
@@ -46,12 +49,12 @@ class KeystoreSecureStoreTest {
 
     @Test fun corruptedEntryReturnsNullAndIsRemoved() {
         rawPrefs.edit().putString("test.a", "bogus-not-a-ciphertext").commit()
-        assertNull(KeystoreSecureStore(context).get("test.a"))
+        assertNull(newStore().get("test.a"))
         assertFalse(rawPrefs.contains("test.a"))
     }
 
     @Test fun sameValueStoresDifferentRawStrings() {
-        val store = KeystoreSecureStore(context)
+        val store = newStore()
         assertTrue(store.set("test.a", "same"))
         assertTrue(store.set("test.b", "same"))
         val a = rawPrefs.getString("test.a", null)
@@ -62,11 +65,11 @@ class KeystoreSecureStoreTest {
     }
 
     @Test fun neverSetKeyReturnsNull() {
-        assertNull(KeystoreSecureStore(context).get("test.never"))
+        assertNull(newStore().get("test.never"))
     }
 
     @Test fun authenticationFailureAgainstRealKeyRemovesEntry() {
-        val store = KeystoreSecureStore(context)
+        val store = newStore()
         assertTrue(store.set("test.a", "Atzr|秘密"))
         val raw = java.util.Base64.getDecoder().decode(rawPrefs.getString("test.a", null))
         raw[raw.size - 1] = (raw.last().toInt() xor 1).toByte()
@@ -76,22 +79,35 @@ class KeystoreSecureStoreTest {
     }
 
     @Test fun deletedKeystoreKeyRemovesEntryAndStoreRecovers() {
-        val store = KeystoreSecureStore(context)
+        val store = newStore()
         assertTrue(store.set("test.a", "before"))
-        java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry("sellerlens.secure.v1")
+        java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(testAlias)
         assertNull(store.get("test.a"))
         assertFalse(rawPrefs.contains("test.a"))
         // 新しい鍵が作られ、以後は使える
         assertTrue(store.set("test.a", "after"))
-        assertEquals("after", KeystoreSecureStore(context).get("test.a"))
+        assertEquals("after", newStore().get("test.a"))
     }
 
     @Test fun transientKeyFailureKeepsEntry() {
-        assertTrue(KeystoreSecureStore(context).set("test.a", "Atzr|秘密"))
+        assertTrue(newStore().set("test.a", "Atzr|秘密"))
         val before = rawPrefs.getString("test.a", null)
-        val broken = KeystoreSecureStore(rawPrefs, SecureCodec { throw java.security.ProviderException("transient") })
+        val broken = KeystoreSecureStore(
+            SharedPrefsBacking(rawPrefs),
+            loadKey = { throw java.security.ProviderException("transient") },
+            recreateKey = { throw java.security.ProviderException("transient") },
+        )
         assertNull(broken.get("test.a"))
         assertEquals(before, rawPrefs.getString("test.a", null))
-        assertEquals("Atzr|秘密", KeystoreSecureStore(context).get("test.a"))
+        assertEquals("Atzr|秘密", newStore().get("test.a"))
+    }
+
+    @Test fun setRecreatesKeyWhenKeystoreKeyWasDeleted() {
+        val store = newStore()
+        assertTrue(store.set("test.a", "before"))
+        java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(testAlias)
+        assertTrue(store.set("test.b", "after"))
+        assertEquals("after", store.get("test.b"))
+        assertEquals("after", newStore().get("test.b"))
     }
 }

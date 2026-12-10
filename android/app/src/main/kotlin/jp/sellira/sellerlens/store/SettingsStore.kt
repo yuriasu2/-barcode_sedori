@@ -1,9 +1,23 @@
 package jp.sellira.sellerlens.store
 
 import jp.sellira.sellerlens.models.LinkButtonKind
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+
+enum class SecretSaveResult { SAVED, INVALID_CHARACTERS, STORAGE_FAILED }
+
+object SecretValue {
+    /** 前後の空白と改行を除く。残りが空、または 0x21〜0x7E 以外を含めば null。 */
+    fun normalize(raw: String): String? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        return if (trimmed.all { it.code in 0x21..0x7E }) trimmed else null
+    }
+}
 
 /**
  * アプリの設定。iOS 版 SettingsStore の該当項目と同じ挙動。
@@ -14,6 +28,7 @@ class SettingsStore(
     private val prefs: KeyValueStore,
     private val secure: SecureStore,
     private val isDebug: Boolean,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val _serverURLString = MutableStateFlow(
         if (isDebug) prefs.getString(SERVER_URL_KEY) ?: DEFAULT_SERVER_URL else DEFAULT_SERVER_URL,
@@ -65,35 +80,79 @@ class SettingsStore(
         prefs.put(SCAN_SUCCESS_HAPTICS_KEY, value)
     }
 
-    fun setSpapiLinkEnabled(value: Boolean) {
-        _spapiLinkEnabled.value = value
-        prefs.put(SPAPI_LINK_ENABLED_KEY, value)
-    }
-
-    fun setSpapiRefreshToken(value: String) {
-        _spapiRefreshToken.value = value
-        saveSecret(REFRESH_TOKEN_KEY, value)
-    }
-
-    fun setSpapiSellerId(value: String) {
-        _spapiSellerId.value = value
-        saveSecret(SELLER_ID_KEY, value)
-    }
-
-    fun setKeepaApiKey(value: String) {
-        _keepaApiKey.value = value
-        saveSecret(KEEPA_KEY, value)
-    }
-
     val isSpApiLinkUsable: Boolean
         get() = _spapiLinkEnabled.value && _spapiRefreshToken.value.isNotBlank()
 
     val isKeepaKeyUsable: Boolean
         get() = _keepaApiKey.value.isNotBlank()
 
-    /** iOS と同じく、メモリ上の値を先に更新し、保存は成否を問わず(失敗しても例外にしない)行う。 */
-    private fun saveSecret(key: String, value: String) {
-        if (value.isEmpty()) secure.delete(key) else secure.set(key, value)
+    private val _spApiLinkUsable = MutableStateFlow(isSpApiLinkUsable)
+    val spApiLinkUsable: StateFlow<Boolean> = _spApiLinkUsable.asStateFlow()
+
+    private val _keepaKeyUsable = MutableStateFlow(isKeepaKeyUsable)
+    val keepaKeyUsable: StateFlow<Boolean> = _keepaKeyUsable.asStateFlow()
+
+    private val _needsSpApiRelink = MutableStateFlow(computeNeedsRelink())
+    val needsSpApiRelink: StateFlow<Boolean> = _needsSpApiRelink.asStateFlow()
+
+    /**
+     * トークン → 出品者 ID → 有効フラグの順に保存し、全部書けたときだけメモリの値を更新する。
+     * 出品者 ID が書けなかったらトークンを消す(トークンだけ残る半端な連携を作らない)。
+     */
+    suspend fun saveSpapiLink(refreshToken: String, sellerId: String): SecretSaveResult {
+        val token = SecretValue.normalize(refreshToken) ?: return SecretSaveResult.INVALID_CHARACTERS
+        val seller = SecretValue.normalize(sellerId) ?: return SecretSaveResult.INVALID_CHARACTERS
+        val saved = withContext(io) {
+            if (!secure.set(REFRESH_TOKEN_KEY, token)) return@withContext false
+            if (!secure.set(SELLER_ID_KEY, seller)) {
+                secure.delete(REFRESH_TOKEN_KEY)
+                return@withContext false
+            }
+            prefs.put(SPAPI_LINK_ENABLED_KEY, true)
+            true
+        }
+        if (!saved) return SecretSaveResult.STORAGE_FAILED
+        _spapiRefreshToken.value = token
+        _spapiSellerId.value = seller
+        _spapiLinkEnabled.value = true
+        refreshDerived()
+        return SecretSaveResult.SAVED
+    }
+
+    /** トークンを消して連携を無効にする。出品者 ID は残す(再連携の手間を減らすため)。 */
+    suspend fun clearSpapiLink() {
+        withContext(io) {
+            secure.delete(REFRESH_TOKEN_KEY)
+            prefs.put(SPAPI_LINK_ENABLED_KEY, false)
+        }
+        _spapiRefreshToken.value = ""
+        _spapiLinkEnabled.value = false
+        refreshDerived()
+    }
+
+    suspend fun saveKeepaApiKey(value: String): SecretSaveResult {
+        val key = SecretValue.normalize(value) ?: return SecretSaveResult.INVALID_CHARACTERS
+        if (!withContext(io) { secure.set(KEEPA_KEY, key) }) return SecretSaveResult.STORAGE_FAILED
+        _keepaApiKey.value = key
+        refreshDerived()
+        return SecretSaveResult.SAVED
+    }
+
+    suspend fun clearKeepaApiKey() {
+        withContext(io) { secure.delete(KEEPA_KEY) }
+        _keepaApiKey.value = ""
+        refreshDerived()
+    }
+
+    private fun computeNeedsRelink(): Boolean {
+        val hasToken = _spapiRefreshToken.value.isNotBlank()
+        return (_spapiLinkEnabled.value && !hasToken) || (hasToken && _spapiSellerId.value.isBlank())
+    }
+
+    private fun refreshDerived() {
+        _spApiLinkUsable.value = isSpApiLinkUsable
+        _keepaKeyUsable.value = isKeepaKeyUsable
+        _needsSpApiRelink.value = computeNeedsRelink()
     }
 
     companion object {

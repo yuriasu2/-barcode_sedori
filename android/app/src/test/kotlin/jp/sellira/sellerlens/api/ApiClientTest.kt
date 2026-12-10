@@ -29,13 +29,28 @@ import java.util.concurrent.TimeUnit
 class ApiClientTest {
     private lateinit var server: MockWebServer
     private lateinit var settings: SettingsStore
+    private lateinit var prefs: InMemoryKeyValueStore
+    private lateinit var secure: InMemorySecureStore
 
     @Before
     fun setUp() {
         server = MockWebServer()
         server.start()
-        settings = SettingsStore(InMemoryKeyValueStore(), InMemorySecureStore(), isDebug = true)
+        prefs = InMemoryKeyValueStore()
+        secure = InMemorySecureStore()
+        settings = newSettings()
         settings.setServerURLString(server.url("/").toString())
+    }
+
+    private fun newSettings() = SettingsStore(prefs, secure, isDebug = true, io = Dispatchers.Unconfined)
+
+    /** 保存時の検証を通さずに値を置く(不正な値を持つ端末状態の再現用)。設定を作り直す。 */
+    private fun seed(token: String = "", seller: String = "", enabled: Boolean = false, keepa: String = "") {
+        if (token.isNotEmpty()) secure.set("spapi.refreshToken", token)
+        if (seller.isNotEmpty()) secure.set("spapi.sellerId", seller)
+        if (keepa.isNotEmpty()) secure.set("keepa.apiKey", keepa)
+        prefs.put("settings.spapiLinkEnabled", enabled)
+        settings = newSettings()
     }
 
     @After
@@ -101,8 +116,7 @@ class ApiClientTest {
 
     @Test
     fun spapiHeadersOnlyWhenLinkUsable() {
-        settings.setSpapiRefreshToken("fake-refresh-token")
-        settings.setSpapiSellerId("A000FAKESELLER")
+        seed(token = "fake-refresh-token", seller = "A000FAKESELLER", enabled = false)
         // 連携トグルがオフ → 付けない
         server.enqueue(ok(quotaJson))
         runBlocking { client().quota() }
@@ -110,14 +124,15 @@ class ApiClientTest {
         assertNull(off.headers["X-Spapi-Refresh-Token"])
         assertNull(off.headers["X-Spapi-Seller-Id"])
         // トグルオン + トークンあり → 付ける
-        settings.setSpapiLinkEnabled(true)
+        seed(token = "fake-refresh-token", seller = "A000FAKESELLER", enabled = true)
         server.enqueue(ok(quotaJson))
         runBlocking { client().quota() }
         val on = next()
         assertEquals("fake-refresh-token", on.headers["X-Spapi-Refresh-Token"])
         assertEquals("A000FAKESELLER", on.headers["X-Spapi-Seller-Id"])
         // トグルオン + トークン空 → 付けない
-        settings.setSpapiRefreshToken("")
+        secure.delete("spapi.refreshToken")
+        settings = newSettings()
         server.enqueue(ok(quotaJson))
         runBlocking { client().quota() }
         val empty = next()
@@ -127,9 +142,7 @@ class ApiClientTest {
 
     @Test
     fun sellerIdHeaderOmittedWhenBlank() {
-        settings.setSpapiLinkEnabled(true)
-        settings.setSpapiRefreshToken("fake-refresh-token")
-        settings.setSpapiSellerId("   ")
+        seed(token = "fake-refresh-token", seller = "   ", enabled = true)
         server.enqueue(ok(quotaJson))
         runBlocking { client().quota() }
         val r = next()
@@ -140,17 +153,18 @@ class ApiClientTest {
     @Test
     fun keepaKeyOnlyWhenProAndKeyUsable() {
         // pro 偽 + キーあり → 無し
-        settings.setKeepaApiKey("fake-keepa-key")
+        seed(keepa = "fake-keepa-key")
         server.enqueue(ok(quotaJson))
         runBlocking { client(isPro = false).quota() }
         assertNull(next().headers["X-Keepa-Key"])
         // pro 真 + キー空 → 無し
-        settings.setKeepaApiKey("")
+        secure.delete("keepa.apiKey")
+        settings = newSettings()
         server.enqueue(ok(quotaJson))
         runBlocking { client(isPro = true).quota() }
         assertNull(next().headers["X-Keepa-Key"])
         // pro 真 + キーあり → あり
-        settings.setKeepaApiKey("fake-keepa-key")
+        seed(keepa = "fake-keepa-key")
         server.enqueue(ok(quotaJson))
         runBlocking { client(isPro = true).quota() }
         assertEquals("fake-keepa-key", next().headers["X-Keepa-Key"])
@@ -158,9 +172,7 @@ class ApiClientTest {
 
     @Test
     fun spapiTokenIsSentTrimmed() {
-        settings.setSpapiLinkEnabled(true)
-        settings.setSpapiRefreshToken("  fake-refresh-token\n")
-        settings.setSpapiSellerId("A000FAKESELLER")
+        seed(token = "  fake-refresh-token\n", seller = "A000FAKESELLER", enabled = true)
         server.enqueue(ok(quotaJson))
         runBlocking { client().quota() }
         val r = next()
@@ -170,7 +182,7 @@ class ApiClientTest {
 
     @Test
     fun keepaKeyIsSentTrimmed() {
-        settings.setKeepaApiKey("fake-keepa-key\n")
+        seed(keepa = "fake-keepa-key\n")
         server.enqueue(ok(quotaJson))
         runBlocking { client(isPro = true).quota() }
         assertEquals("fake-keepa-key", next().headers["X-Keepa-Key"])
@@ -179,9 +191,7 @@ class ApiClientTest {
     @Test
     fun illegalRefreshTokenOmitsTokenAndSellerIdButRequestSucceeds() {
         for (bad in listOf("fake-bad\ntoken", "fake-bad-\u30c8\u30fc\u30af\u30f3")) {
-            settings.setSpapiLinkEnabled(true)
-            settings.setSpapiRefreshToken(bad)
-            settings.setSpapiSellerId("A000FAKESELLER")
+            seed(token = bad, seller = "A000FAKESELLER", enabled = true)
             server.enqueue(ok(quotaJson))
             runBlocking { client().quota() }
             val r = next()
@@ -194,7 +204,7 @@ class ApiClientTest {
 
     @Test
     fun illegalKeepaKeyOmitsOnlyThatHeader() {
-        settings.setKeepaApiKey("fake-keepa-\u30ad\u30fc")
+        seed(keepa = "fake-keepa-\u30ad\u30fc")
         server.enqueue(ok(quotaJson))
         runBlocking { client(isPro = true).quota() }
         val r = next()
@@ -226,8 +236,7 @@ class ApiClientTest {
     fun redirectIsNotFollowedAndSecretsDoNotLeak() {
         val other = MockWebServer().also { it.start() }
         try {
-            settings.setSpapiLinkEnabled(true)
-            settings.setSpapiRefreshToken("fake-refresh-token")
+            seed(token = "fake-refresh-token", enabled = true)
             server.enqueue(
                 MockResponse.Builder().code(302).addHeader("Location", other.url("/stolen").toString()).build(),
             )
