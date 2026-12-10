@@ -16,6 +16,7 @@ import jp.sellira.sellerlens.store.SearchPolicy
 import jp.sellira.sellerlens.store.SettingsStore
 import jp.sellira.sellerlens.ui.chart.GraphRange
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -151,7 +152,10 @@ class SearchViewModel(
         quota.resetForNewDayIfNeeded()
         val unlimited = SearchPolicy.isSearchUnlimited(entitlements.isPro.value, false)
         // 枠切れは専用の表示が理由を示しているので、ここでは何も言わない。
-        if (!unlimited && !quota.state.value.canScanToday) return
+        if (!unlimited && !quota.state.value.canScanToday) {
+            refreshQuotaIfExhausted()
+            return
+        }
         val remaining = cooldownRemaining()
         if (remaining > 0) {
             showCooldown(remaining)
@@ -190,16 +194,40 @@ class SearchViewModel(
                 throw e
             } catch (e: Exception) {
                 handleFailure(e, myGeneration)
+                // 枠切れはサーバーの応答の残量で合わせ済み。それ以外の失敗で端末側だけ尽きたなら取り直す。
+                val serverCountedQuota = e is ApiError.QuotaExceeded || (e is ApiError.Http && e.status == 429)
+                if (!serverCountedQuota) refreshQuotaIfExhausted()
                 return@launch
             }
             quota.apply(result.quota)
-            if (result.codeType != CodeType.UNRESOLVED) {
-                history.add(ScanHistoryItem.from(code, result))
-            }
+            // 結果の表示を履歴の書き込み(全チャンクの読み直しを伴う)で待たせない。
             synchronized(lock) {
                 if (generation == myGeneration) {
                     _uiState.update { it.copy(latestResult = result, isSearching = false) }
                 }
+            }
+            if (result.codeType != CodeType.UNRESOLVED) {
+                history.add(ScanHistoryItem.from(code, result))
+            }
+        }
+    }
+
+    private var quotaRefreshJob: Job? = null
+
+    /**
+     * 端末側の残量だけが尽きた状態(通信に失敗しても消費は戻さない)から抜けるため、サーバーの残量を取り直す。
+     * 無制限のとき・残量があるとき・取り直しが進行中のときは何もしない。失敗は黙って無視する。
+     */
+    private fun refreshQuotaIfExhausted() {
+        if (!computeExhausted()) return
+        if (quotaRefreshJob?.isActive == true) return
+        quotaRefreshJob = viewModelScope.launch {
+            try {
+                quota.apply(api.quota())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // 取り直せなくても検索の失敗の表示は出ているので、何も出さない。
             }
         }
     }
@@ -272,5 +300,6 @@ class SearchViewModel(
 
     fun onResume() {
         quota.resetForNewDayIfNeeded()
+        refreshQuotaIfExhausted()
     }
 }

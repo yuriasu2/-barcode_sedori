@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -53,6 +54,9 @@ import jp.sellira.sellerlens.models.ServerNotice
 
 private val InfoColor = Color(0xFF3B82F6)
 private val WarningColor = Color(0xFFF97316)
+
+/** カードの最大幅。幅の広い画面で横に伸びないようにする(中央寄せ)。 */
+private val MaxCardWidth = 400.dp
 
 private fun NoticeLevel.accent(): Color = if (this == NoticeLevel.WARNING) WarningColor else InfoColor
 
@@ -93,7 +97,7 @@ fun NoticePopup(notice: ServerNotice, onOpenUrl: (String) -> Unit, onClose: () -
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier.shadow(20.dp, RoundedCornerShape(20.dp)),
+                    modifier = Modifier.widthIn(max = MaxCardWidth).shadow(20.dp, RoundedCornerShape(20.dp)),
                 ) {
                     Column(
                         modifier = Modifier.padding(24.dp),

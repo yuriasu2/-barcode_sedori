@@ -1,6 +1,5 @@
 package jp.sellira.sellerlens.ui.common
 
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
@@ -19,8 +18,8 @@ fun openInBrowser(context: Context, url: String) {
     if (context.findActivity() == null) intent.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     try {
         intent.launchUrl(context, uri)
-    } catch (_: ActivityNotFoundException) {
-        // 開けるアプリが無い端末では何もしない。
+    } catch (_: Exception) {
+        // 開けるアプリが無い(ActivityNotFoundException)・開く権限が無い(SecurityException)端末では何もしない。
     }
 }
 

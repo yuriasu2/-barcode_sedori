@@ -1,6 +1,7 @@
 package jp.sellira.sellerlens.ui.products
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -84,7 +85,13 @@ fun HistoryRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(role = if (isSelecting) Role.Checkbox else Role.Button, onClick = onClick)
+            .then(
+                if (isSelecting) {
+                    Modifier.toggleable(value = isSelected, role = Role.Checkbox, onValueChange = { onClick() })
+                } else {
+                    Modifier.clickable(role = Role.Button, onClick = onClick)
+                },
+            )
             .padding(horizontal = if (isSelecting) 12.dp else 16.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.Top,

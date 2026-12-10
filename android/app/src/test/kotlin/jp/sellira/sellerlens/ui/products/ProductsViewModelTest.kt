@@ -206,4 +206,47 @@ class ProductsViewModelTest {
         bigVm.onRowBecameVisible(199)
         assertEquals(200, store.state.value.items.size)
     }
+
+    @Test fun 検索中に履歴を全削除すると検索結果が空になる() {
+        vm.setQuery("商品")
+        assertEquals(29, state.searchResults?.size)
+        runBlocking { history.clear() }
+        assertEquals(emptyList<String>(), state.searchResults?.map { it.id })
+    }
+
+    @Test fun 検索中に一致する項目を履歴へ足すと検索結果に入る() {
+        vm.setQuery("needle")
+        assertEquals(listOf("id-2"), state.searchResults?.map { it.id })
+        val added = makeItem(99).copy(title = "needle 2")
+        runBlocking { history.add(added) }
+        assertEquals(setOf("id-2", "id-99"), state.searchResults?.map { it.id }?.toSet())
+    }
+
+    @Test fun 商品詳細を開いたまま全削除すると詳細が閉じる() {
+        vm.openDetail(vm.historyState.value.items.first { it.id == "id-3" })
+        assertNotNull(state.detailItem)
+        runBlocking { history.clear() }
+        assertNull(state.detailItem)
+    }
+
+    @Test fun 選択モードのまま全削除すると選択モードが終わる() {
+        vm.enterSelection()
+        vm.toggle("id-3")
+        vm.toggle("id-4")
+        vm.requestDelete()
+        runBlocking { history.clear() }
+        assertFalse(state.isSelecting)
+        assertTrue(state.selectedIds.isEmpty())
+        assertFalse(state.showsDeleteConfirm)
+        assertFalse(vm.onBack())
+    }
+
+    @Test fun 履歴が変わると選択は表示中の一覧に残るidだけになる() {
+        vm.enterSelection()
+        vm.toggle("id-3")
+        vm.toggle("id-4")
+        runBlocking { history.remove(setOf("id-3")) }
+        assertEquals(setOf("id-4"), state.selectedIds)
+        assertTrue(state.isSelecting)
+    }
 }

@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -49,6 +50,7 @@ fun RootScreen(container: AppContainer) {
     val selected by navigation.selectedTab.collectAsStateWithLifecycle()
     val notice by container.notices.pending.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val saveableStateHolder = rememberSaveableStateHolder()
 
     // 起動後に1回だけ告知を取得する(2回目以降は NoticeStore が無視するので、画面の作り直しで増えない)。
     LaunchedEffect(Unit) { container.notices.start() }
@@ -75,11 +77,15 @@ fun RootScreen(container: AppContainer) {
         },
     ) { innerPadding ->
         val contentModifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding)
-        when (selected) {
-            0 -> SearchTab(container = container, modifier = contentModifier)
-            1 -> ProductsTab(container, contentModifier)
-            2 -> PurchaseTab(contentModifier)
-            else -> SettingsTab(container, contentModifier)
+        // タブを切り替えると前のタブは破棄されるので、rememberSaveable の状態(検索欄の入力、設定の下位画面など)を
+        // タブごとに保存して、戻ったときに復元する。
+        saveableStateHolder.SaveableStateProvider(key = selected) {
+            when (selected) {
+                0 -> SearchTab(container = container, modifier = contentModifier)
+                1 -> ProductsTab(container, contentModifier)
+                2 -> PurchaseTab(contentModifier)
+                else -> SettingsTab(container, contentModifier)
+            }
         }
     }
 

@@ -37,13 +37,32 @@ class ProductsViewModel(private val history: ScanHistoryStore) : ViewModel() {
     private var searchGeneration = 0
     private var loadMoreJob: Job? = null
 
+    init {
+        // 履歴は設定タブの全削除や検索タブの追加でも変わるので、変わるたびに画面の状態を合わせる。
+        viewModelScope.launch { history.state.collect { onHistoryChanged(it) } }
+    }
+
+    private fun onHistoryChanged(page: ScanHistoryStore.State) {
+        if (page.items.isEmpty() && page.totalCount == 0) {
+            _uiState.update {
+                it.copy(detailItem = null, isSelecting = false, selectedIds = emptySet(), showsDeleteConfirm = false)
+            }
+        }
+        if (_uiState.value.query.isNotBlank()) {
+            startSearch(pruneSelection = true)
+        } else {
+            val ids = page.items.mapTo(HashSet()) { it.id }
+            _uiState.update { it.copy(selectedIds = it.selectedIds.filterTo(LinkedHashSet()) { id -> id in ids }) }
+        }
+    }
+
     /** 入力のたびに全件を検索する。古い検索の結果は、新しい検索を上書きしない。 */
     fun setQuery(text: String) {
         _uiState.update { it.copy(query = text) }
         startSearch()
     }
 
-    private fun startSearch() {
+    private fun startSearch(pruneSelection: Boolean = false) {
         searchJob?.cancel()
         val generation = ++searchGeneration
         val query = _uiState.value.query.trim()
@@ -54,7 +73,13 @@ class ProductsViewModel(private val history: ScanHistoryStore) : ViewModel() {
         searchJob = viewModelScope.launch {
             val results = history.search(query)
             if (generation != searchGeneration) return@launch
-            _uiState.update { it.copy(searchResults = results) }
+            val ids = results.mapTo(HashSet()) { it.id }
+            _uiState.update {
+                it.copy(
+                    searchResults = results,
+                    selectedIds = if (pruneSelection) it.selectedIds.filterTo(LinkedHashSet()) { id -> id in ids } else it.selectedIds,
+                )
+            }
         }
     }
 

@@ -73,6 +73,7 @@ fun LatestResultCard(
                         asin = result.asin,
                         keyword = keyword,
                         onOpenLink = onOpenLink,
+                        alignEnd = true,
                     )
                 }
             }
@@ -88,9 +89,16 @@ private val ButtonSpacing = 6.dp
 private val CaptionLinksGap = 10.dp
 
 /**
+ * ボタンの列を情報の横に置けるか。[availablePx] が、ボタン [buttonCount] 個を最小幅 [minButtonPx] と
+ * 間隔 [spacingPx] で並べた幅以上なら true(境目は含む)。足りなければ下の行へ回す。
+ */
+internal fun linksFitBeside(availablePx: Int, buttonCount: Int, minButtonPx: Int, spacingPx: Int): Boolean =
+    availablePx >= buttonCount * minButtonPx + (buttonCount - 1) * spacingPx
+
+/**
  * 情報(コードと順位)とリンクボタンの列を並べる。横に並べてボタンが [MinButtonWidth] を下回る幅しか
  * 残らないとき(狭い画面・大きい文字)は、ボタンの列を情報の下の行へ回し、ボタンが縦長に潰れないようにする。
- * 横に並べるときは、残りの幅を等分する(従来どおり)。
+ * 横に並べるときは、残りの幅を等分し(1個は [jp.sellira.sellerlens.ui.links.MaxButtonWidth] まで)、余った分は右寄せにする。
  */
 @Composable
 private fun CaptionAndLinks(buttonCount: Int, content: @Composable () -> Unit) {
@@ -102,8 +110,7 @@ private fun CaptionAndLinks(buttonCount: Int, content: @Composable () -> Unit) {
         val spacing = ButtonSpacing.roundToPx()
         val gap = CaptionLinksGap.roundToPx()
         val available = constraints.maxWidth - caption.width - gap
-        val needed = buttonCount * MinButtonWidth.roundToPx() + (buttonCount - 1) * spacing
-        if (available >= needed) {
+        if (linksFitBeside(available, buttonCount, MinButtonWidth.roundToPx(), spacing)) {
             val links = measurables[1].measure(Constraints.fixedWidth(available))
             val height = maxOf(caption.height, links.height)
             layout(constraints.maxWidth, height) {

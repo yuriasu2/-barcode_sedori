@@ -107,6 +107,11 @@ class SearchViewModelTest {
 
     private fun historyItems() = history.state.value.items
 
+    /** 結果の表示のあとで行う履歴の書き込みが終わるまで待つ。 */
+    private fun awaitHistory(count: Int) {
+        runBlocking { withTimeout(10_000) { history.state.first { it.totalCount >= count } } }
+    }
+
     @Test
     fun successUpdatesStateQuotaAndHistory() {
         val fixture = File("src/test/resources/fixtures/search-keepa.json").readText()
@@ -118,6 +123,7 @@ class SearchViewModelTest {
         assertFalse(s.isSearching)
         assertEquals("4901234567894", s.latestScannedCode)
         assertEquals(3, quota.state.value.unitsRemaining)
+        awaitHistory(1)
         assertEquals(1, historyItems().size)
         assertEquals("4901234567894", historyItems()[0].scannedCode)
         assertEquals("4901234567894", requestedCode())
@@ -157,6 +163,7 @@ class SearchViewModelTest {
         enqueue("""{"codeType":"jan","title":"x"}""")
         vm.submitManual("4901234567894")
         awaitIdle()
+        awaitHistory(1)
         assertEquals(1, historyItems().size)
     }
 
@@ -247,6 +254,7 @@ class SearchViewModelTest {
         repeat(30) { vm.onDetected("4901234567894") }
         val s = awaitIdle()
         assertEquals(1, server.requestCount)
+        awaitHistory(1)
         assertEquals(1, historyItems().size)
         assertEquals(1, haptics.size)
         assertEquals(start - 1, quota.state.value.unitsRemaining)
@@ -389,5 +397,135 @@ class SearchViewModelTest {
         assertTrue(vm.hasRequestedCameraPermission)
         vm.markCameraPermissionRequested()
         assertTrue(vm.hasRequestedCameraPermission)
+    }
+
+    @Test
+    fun resultIsShownBeforeHistoryWriteFinishes() {
+        // 履歴の保存先の入出力を、進めるまで終わらない dispatcher に載せる。
+        val slowHistory = ScanHistoryStore(
+            HistoryChunkStorage(File(tmp.root, "slow_history"), 5000, ZoneId.of("Asia/Tokyo")),
+            kotlinx.coroutines.test.StandardTestDispatcher(),
+        )
+        val slowVm = SearchViewModel(api, slowHistory, quota, cooldown, entitlements, settings)
+        enqueue(okBody)
+        slowVm.submitManual("4901234567894")
+        val s = runBlocking {
+            withTimeout(3_000) { slowVm.uiState.first { it.latestResult != null && !it.isSearching } }
+        }
+        assertNotNull(s.latestResult)
+        assertEquals(0, slowHistory.state.value.totalCount)
+    }
+
+    private val quotaRequests = java.util.concurrent.atomic.AtomicInteger()
+    @Volatile private var serverUp = false
+    @Volatile private var quotaBody = """{"unitsRemaining":5,"baseRemaining":5}"""
+
+    /** 検索と残量の取り直しを、経路ごとに応答する。serverUp が false の間は接続を切る。 */
+    private fun installRoutingServer() {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.url.encodedPath
+                if (path == "/api/quota") quotaRequests.incrementAndGet()
+                if (!serverUp) {
+                    return MockResponse.Builder().onRequestStart(mockwebserver3.SocketEffect.CloseSocket()).build()
+                }
+                return when (path) {
+                    "/api/quota" -> MockResponse.Builder().code(200).body(quotaBody).build()
+                    else -> MockResponse.Builder().code(200).body(okBody).build()
+                }
+            }
+        }
+    }
+
+    /** 接続できないまま、残量の回数だけ検索して端末側の残量を尽きさせる。 */
+    private fun exhaustLocallyWhileOffline() {
+        repeat(ScanQuotaStore.BASE_DAILY_UNITS) { i ->
+            vm.submitManual("490123456789$i")
+            awaitIdle()
+            nowMs += 8_000
+        }
+        assertFalse(quota.state.value.canScanToday)
+        // 最後の失敗で始まる取り直し(接続できず失敗する)が済むまで待つ。
+        runBlocking { withTimeout(10_000) { while (quotaRequests.get() < 1) kotlinx.coroutines.delay(10) } }
+    }
+
+    private fun awaitQuotaRestored() {
+        // 取り直しが進行中の間の onResume は重ねて呼ばれないので、解けるまで呼び直す。
+        runBlocking {
+            withTimeout(10_000) {
+                while (!quota.state.value.canScanToday) {
+                    vm.onResume()
+                    kotlinx.coroutines.delay(10)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun exhaustedOnlyLocallyIsRestoredFromServerOnResume() {
+        installRoutingServer()
+        exhaustLocallyWhileOffline()
+        serverUp = true
+        awaitQuotaRestored()
+        assertEquals(5, quota.state.value.unitsRemaining)
+        vm.submitManual("4901234567899")
+        assertNotNull(awaitIdle().latestResult)
+    }
+
+    @Test
+    fun exhaustedAttemptRefreshesQuotaWithoutSearching() {
+        installRoutingServer()
+        exhaustLocallyWhileOffline()
+        serverUp = true
+        val searchesBefore = server.requestCount
+        runBlocking {
+            withTimeout(10_000) {
+                while (!quota.state.value.canScanToday) {
+                    vm.submitManual("4901234567899")
+                    kotlinx.coroutines.delay(10)
+                }
+            }
+        }
+        assertEquals(5, quota.state.value.unitsRemaining)
+        assertEquals(null, vm.uiState.value.latestResult)
+        assertTrue(server.requestCount > searchesBefore)
+    }
+
+    @Test
+    fun quotaRefreshFailureIsSilentAndStaysExhausted() {
+        installRoutingServer()
+        exhaustLocallyWhileOffline()
+        vm.onResume()
+        assertFalse(quota.state.value.canScanToday)
+        assertTrue(quotaRequests.get() >= 1)
+    }
+
+    @Test
+    fun serverAlsoReportingZeroKeepsExhausted() {
+        installRoutingServer()
+        serverUp = true
+        quotaBody = """{"unitsRemaining":0,"baseRemaining":0}"""
+        quota.apply(QuotaInfo(unitsRemaining = 0))
+        vm.onResume()
+        runBlocking { withTimeout(10_000) { while (quotaRequests.get() < 1) kotlinx.coroutines.delay(10) } }
+        assertFalse(quota.state.value.canScanToday)
+        assertEquals(0, quota.state.value.unitsRemaining)
+    }
+
+    @Test
+    fun unlimitedDoesNotCallQuotaEndpoint() {
+        installRoutingServer()
+        serverUp = true
+        quota.apply(QuotaInfo(unitsRemaining = 0))
+        val flow = EntitlementStore::class.java.getDeclaredField("_isPro").apply { isAccessible = true }
+            .get(entitlements) as kotlinx.coroutines.flow.MutableStateFlow<Boolean>
+        flow.value = true
+        vm.onResume()
+        // 無制限のときに要求が出ていれば、あとの要求と合わせて2件になる。
+        flow.value = false
+        quotaBody = """{"unitsRemaining":0}"""
+        vm.onResume()
+        runBlocking { withTimeout(10_000) { while (quotaRequests.get() < 1) kotlinx.coroutines.delay(10) } }
+        assertEquals(1, quotaRequests.get())
     }
 }

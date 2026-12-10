@@ -7,6 +7,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddShoppingCart
@@ -33,9 +36,13 @@ import jp.sellira.sellerlens.models.LinkButtonKind
 
 private val ButtonShape = RoundedCornerShape(12.dp)
 
+/** リンクボタン1個の幅の上限。幅の広い画面で帯のように伸びないようにする。 */
+val MaxButtonWidth = 72.dp
+
 /**
  * 結果カードのリンクボタンの行。表示条件を満たす種類だけを、渡された順に等幅で並べる。
  * [onPurchaseTap] が null の間は仕入れボタンを出さない。
+ * 1個の幅は [MaxButtonWidth] まで。幅が余るときは詰めずに、[alignEnd] なら右寄せ、そうでなければ左寄せにする。
  */
 @Composable
 fun LinkButtonsRow(
@@ -45,16 +52,27 @@ fun LinkButtonsRow(
     onOpenLink: (String) -> Unit,
     modifier: Modifier = Modifier,
     onPurchaseTap: (() -> Unit)? = null,
+    alignEnd: Boolean = false,
 ) {
     val visible = kinds.filter { LinkUrlBuilder.isVisible(it, asin, keyword, onPurchaseTap != null) }
-    Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (kind in visible) {
-            val onClick: () -> Unit = if (kind == LinkButtonKind.PURCHASE) {
-                { onPurchaseTap?.invoke() }
-            } else {
-                { LinkUrlBuilder.url(kind, asin, keyword)?.let(onOpenLink) }
+    if (visible.isEmpty()) return
+    // weight は受け取った幅を必ず埋めてしまい上限を掛けられないので、1個の幅を自分で求める。
+    BoxWithConstraints(modifier = modifier) {
+        val spacing = 6.dp
+        val equalWidth = (maxWidth - spacing * (visible.size - 1)) / visible.size
+        val buttonWidth = minOf(equalWidth, MaxButtonWidth)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(spacing, if (alignEnd) Alignment.End else Alignment.Start),
+        ) {
+            for (kind in visible) {
+                val onClick: () -> Unit = if (kind == LinkButtonKind.PURCHASE) {
+                    { onPurchaseTap?.invoke() }
+                } else {
+                    { LinkUrlBuilder.url(kind, asin, keyword)?.let(onOpenLink) }
+                }
+                LinkButton(kind, onClick, Modifier.width(buttonWidth))
             }
-            LinkButton(kind, onClick, Modifier.weight(1f))
         }
     }
 }

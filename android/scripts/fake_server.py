@@ -85,6 +85,9 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200, TEST_PNG, "image/png")
         elif url.path == "/api/notice":
             self.reply(200, notice_override if notice_override is not None else fixture("notice.json"))
+        elif url.path == "/api/quota":
+            self.reply(200, {"unitsRemaining": remaining, "baseRemaining": remaining,
+                             "adAvailable": True, "capReached": False})
         elif url.path == "/api/search":
             code = query.get("code", [""])[0]
             if code == "0000000000000":

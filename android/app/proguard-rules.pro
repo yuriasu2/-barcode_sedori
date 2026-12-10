@@ -14,3 +14,4 @@
 # ・縮小したデバッグ版(-PminifyDebug)を偽サーバーに向けて、検索・結果カード・グラフ・履歴・商品詳細・
 #   リンクボタン設定・告知・カメラ(ScanAnalyzer のログが流れる)を確認。上の ML Kit の keep はこの確認で見つかった。
 # ・16KB ページ: arm64-v8a と x86_64 の .so は LOAD セグメントが 16384 揃い、zipalign -c -P 16 -v 4 も成功。
+#   32bit(armeabi-v7a・x86)の libbarhopper_v3.so と libmlkit_google_ocr_pipeline.so は LOAD が 4096 整列(32bit は 16KB ページの端末の対象外)。
