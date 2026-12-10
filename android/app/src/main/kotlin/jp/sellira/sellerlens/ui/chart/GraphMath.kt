@@ -2,6 +2,8 @@ package jp.sellira.sellerlens.ui.chart
 
 import jp.sellira.sellerlens.models.GraphData
 import jp.sellira.sellerlens.ui.common.Formatters
+import java.time.Instant
+import java.time.ZoneId
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -99,6 +101,41 @@ object GraphMath {
             }
             result.add(point)
         }
+        return result
+    }
+
+    /**
+     * 履歴一覧のミニ順位グラフ。[rows] は [時刻(秒), 順位] で、[endSeconds] までの直近1年が対象。
+     * 返す点は 0〜1 の正規化座標: [ChartPoint.time] は左端(1年前)が 0・右端([endSeconds])が 1、
+     * [ChartPoint.value] は順位の数字が大きいほど上(0 に近い)で、全部同じ順位なら 0.5。
+     * 順位が 0 以下の行で線を区切り、点が2つ未満の線は捨てる。線は階段状(水平→垂直)の頂点に直す。
+     */
+    fun miniRankSegments(
+        rows: List<List<Double>>,
+        endSeconds: Double,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): List<List<ChartPoint>> {
+        val valid = rows.filter { it.size >= 2 && it[0].isFinite() && it[1].isFinite() }
+        val ranks = valid.map { it[1] }.filter { it > 0 }
+        val low = ranks.minOrNull() ?: return emptyList()
+        val high = ranks.maxOrNull() ?: return emptyList()
+        val start = Instant.ofEpochSecond(endSeconds.toLong()).atZone(zone).minusYears(1).toEpochSecond().toDouble()
+        val duration = max(1.0, endSeconds - start)
+        val result = mutableListOf<List<ChartPoint>>()
+        var current = mutableListOf<ChartPoint>()
+        fun flush() {
+            if (current.size > 1) result.add(stepVertices(current))
+            current = mutableListOf()
+        }
+        for (row in valid) {
+            if (row[1] <= 0) {
+                flush()
+                continue
+            }
+            val y = if (high == low) 0.5 else 1 - (row[1] - low) / (high - low)
+            current.add(ChartPoint((row[0] - start) / duration, y))
+        }
+        flush()
         return result
     }
 

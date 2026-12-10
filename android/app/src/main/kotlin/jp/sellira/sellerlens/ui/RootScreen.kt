@@ -68,7 +68,7 @@ fun RootScreen(container: AppContainer) {
         val contentModifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding)
         when (selected) {
             0 -> SearchTab(container = container, modifier = contentModifier)
-            1 -> ProductsTab(contentModifier)
+            1 -> ProductsTab(container, contentModifier)
             2 -> PurchaseTab(contentModifier)
             else -> SettingsTab(container, contentModifier)
         }

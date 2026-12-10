@@ -202,4 +202,44 @@ class GraphMathTest {
         assertEquals(1500.0, GraphMath.normalizeRank(50000.0, rank, price), 1e-9)
         assertEquals(3000.0, GraphMath.normalizeRank(200000.0, rank, price), 1e-9)
     }
+
+    // ミニ順位グラフ(1年 = 2025-01-01〜2026-01-01 の UTC)
+    private val utc = java.time.ZoneId.of("UTC")
+    private val miniEnd = 1767225600.0 // 2026-01-01T00:00:00Z
+    private val miniStart = 1735689600.0 // 2025-01-01T00:00:00Z
+
+    @Test
+    fun miniRankSegments_順位が大きいほど上で階段状の頂点になる() {
+        val mid = (miniStart + miniEnd) / 2
+        val segments = GraphMath.miniRankSegments(
+            listOf(row(miniStart, 100.0), row(mid, 300.0), row(miniEnd, 200.0)), miniEnd, utc,
+        )
+        assertEquals(1, segments.size)
+        val points = segments[0]
+        // 100 → 300(最大が y=0)→ 200。各遷移の前に、前の値のまま水平に進む頂点が入る。
+        assertEquals(5, points.size)
+        assertEquals(0.0, points[0].time, 1e-9)
+        assertEquals(1.0, points[0].value, 1e-9)
+        assertEquals(0.0, points[2].value, 1e-9)
+        assertEquals(1.0, points.last().time, 1e-9)
+        assertEquals(0.5, points.last().value, 1e-9)
+    }
+
+    @Test
+    fun miniRankSegments_順位が0以下で線を区切り点が1つの線は捨てる() {
+        val t = { n: Int -> miniStart + n * 86400.0 }
+        val segments = GraphMath.miniRankSegments(
+            listOf(row(t(1), 100.0), row(t(2), 200.0), row(t(3), -1.0), row(t(4), 150.0), row(t(5), 0.0)),
+            miniEnd, utc,
+        )
+        assertEquals(1, segments.size)
+    }
+
+    @Test
+    fun miniRankSegments_全部同じ順位なら真ん中で有効な順位が無ければ空() {
+        val flat = GraphMath.miniRankSegments(listOf(row(miniStart + 100, 50.0), row(miniStart + 200, 50.0)), miniEnd, utc)
+        assertEquals(listOf(0.5), flat.single().map { it.value }.distinct())
+        assertEquals(emptyList<List<ChartPoint>>(), GraphMath.miniRankSegments(listOf(row(miniStart + 100, -1.0)), miniEnd, utc))
+        assertEquals(emptyList<List<ChartPoint>>(), GraphMath.miniRankSegments(emptyList(), miniEnd, utc))
+    }
 }

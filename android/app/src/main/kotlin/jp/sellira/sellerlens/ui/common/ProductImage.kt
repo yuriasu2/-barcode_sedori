@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.SubcomposeAsyncImage
 import coil3.compose.SubcomposeAsyncImageContent
@@ -27,13 +28,13 @@ import jp.sellira.sellerlens.R
  * 画像の読み込みは Coil(メモリ・ディスクキャッシュつき)。外すときはこのファイルだけ書き換えればよい。
  */
 @Composable
-fun ProductImage(url: String?, modifier: Modifier = Modifier) {
+fun ProductImage(url: String?, modifier: Modifier = Modifier, placeholderPadding: Dp = 20.dp) {
     val boxModifier = modifier
         .size(80.dp)
         .clip(RoundedCornerShape(8.dp))
         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
     if (url.isNullOrBlank()) {
-        ImagePlaceholder(boxModifier)
+        ImagePlaceholder(boxModifier, placeholderPadding)
         return
     }
     SubcomposeAsyncImage(
@@ -46,19 +47,19 @@ fun ProductImage(url: String?, modifier: Modifier = Modifier) {
                 CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
             }
         },
-        error = { ImagePlaceholder(Modifier.fillMaxSize()) },
+        error = { ImagePlaceholder(Modifier.fillMaxSize(), placeholderPadding) },
         success = { SubcomposeAsyncImageContent() },
     )
 }
 
 @Composable
-private fun ImagePlaceholder(modifier: Modifier) {
+private fun ImagePlaceholder(modifier: Modifier, padding: Dp) {
     Box(modifier, contentAlignment = Alignment.Center) {
         Icon(
             imageVector = Icons.Outlined.Image,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(20.dp).fillMaxSize(),
+            modifier = Modifier.padding(padding).fillMaxSize(),
         )
     }
 }
