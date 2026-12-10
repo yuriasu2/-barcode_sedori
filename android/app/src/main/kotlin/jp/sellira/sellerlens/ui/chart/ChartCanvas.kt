@@ -1,13 +1,14 @@
 package jp.sellira.sellerlens.ui.chart
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -69,41 +70,32 @@ fun ChartCanvas(model: PlotModel, height: Dp, modifier: Modifier = Modifier) {
         model.series.map { s -> s.segments.map { GraphMath.stepVertices(it.points) } }
     }
 
-    Canvas(modifier = modifier.fillMaxWidth().height(height)) {
-        val gap = 4.dp.toPx()
-        val leftW = (labels.left.maxOfOrNull { it.second.size.width } ?: 0).let { if (it > 0) it + gap else 0f }
-        val rightW = (labels.right.maxOfOrNull { it.second.size.width } ?: 0).let { if (it > 0) it + gap else 0f }
-        val textH = labels.x.firstOrNull()?.second?.size?.height?.toFloat() ?: 0f
-        val plot = Rect(
-            left = leftW,
-            top = textH / 2f + 1.dp.toPx(),
-            right = size.width - rightW,
-            bottom = size.height - textH - 3.dp.toPx(),
-        )
-        if (plot.width <= 0f || plot.height <= 0f) return@Canvas
-        val xSpan = model.domain.endInclusive - model.domain.start
-        val ySpan = model.yMax - model.yMin
-        fun px(t: Double) = plot.left + ((t - model.domain.start) / xSpan).toFloat() * plot.width
-        fun py(v: Double) = plot.bottom - ((v - model.yMin) / ySpan).toFloat() * plot.height
+    Box(
+        modifier = modifier.fillMaxWidth().height(height).drawWithCache {
+            // 大きさ・データ・色が変わったときだけここが走る。スクロール中の再描画は onDrawBehind だけ。
+            val gap = 4.dp.toPx()
+            val leftW = (labels.left.maxOfOrNull { it.second.size.width } ?: 0).let { if (it > 0) it + gap else 0f }
+            val rightW = (labels.right.maxOfOrNull { it.second.size.width } ?: 0).let { if (it > 0) it + gap else 0f }
+            val textH = labels.x.firstOrNull()?.second?.size?.height?.toFloat() ?: 0f
+            val plot = Rect(
+                left = leftW,
+                top = textH / 2f + 1.dp.toPx(),
+                right = size.width - rightW,
+                bottom = size.height - textH - 3.dp.toPx(),
+            )
+            if (plot.width <= 0f || plot.height <= 0f) return@drawWithCache onDrawBehind { }
+            val xSpan = model.domain.endInclusive - model.domain.start
+            val ySpan = model.yMax - model.yMin
+            fun px(t: Double) = plot.left + ((t - model.domain.start) / xSpan).toFloat() * plot.width
+            fun py(v: Double) = plot.bottom - ((v - model.yMin) / ySpan).toFloat() * plot.height
 
-        // 横線(価格の軸、または出品者数の軸に揃う)と、ラベル
-        val hLines = (model.leftLabels + model.rightLabels).map { it.value }.distinct()
-        for (v in hLines) drawLine(gridColor, Offset(plot.left, py(v)), Offset(plot.right, py(v)), 1f)
-        for ((label, layout) in labels.left) {
-            drawText(layout, topLeft = Offset(plot.left - gap - layout.size.width, py(label.value) - layout.size.height / 2f))
-        }
-        for ((label, layout) in labels.right) {
-            drawText(layout, topLeft = Offset(plot.right + gap, py(label.value) - layout.size.height / 2f))
-        }
-        // 縦線と日付(ラベルは線の右)
-        for ((t, layout) in labels.x) {
-            val x = px(t)
-            drawLine(gridColor, Offset(x, plot.top), Offset(x, plot.bottom), 1f)
-            drawText(layout, topLeft = Offset(x + 2.dp.toPx(), plot.bottom + 3.dp.toPx()))
-        }
+            val hLines = (model.leftLabels + model.rightLabels).map { py(it.value) }.distinct()
+            val leftAt = labels.left.map { (l, layout) -> layout to Offset(plot.left - gap - layout.size.width, py(l.value) - layout.size.height / 2f) }
+            val rightAt = labels.right.map { (l, layout) -> layout to Offset(plot.right + gap, py(l.value) - layout.size.height / 2f) }
+            val xAt = labels.x.map { (t, layout) -> px(t) to (layout to Offset(px(t) + 2.dp.toPx(), plot.bottom + 3.dp.toPx())) }
 
-        clipRect(plot.left, plot.top - 1f, plot.right, plot.bottom + 1f) {
-            val strokeWidth = Stroke(width = 1.dp.toPx())
+            class Built(val line: Path, val area: Path?, val color: Color)
+            val built = ArrayList<Built>()
             model.series.forEachIndexed { i, s ->
                 for (vertices in steps[i]) {
                     if (vertices.size < 2) continue
@@ -111,18 +103,34 @@ fun ChartCanvas(model: PlotModel, height: Dp, modifier: Modifier = Modifier) {
                     vertices.forEachIndexed { j, p ->
                         if (j == 0) line.moveTo(px(p.time), py(p.value)) else line.lineTo(px(p.time), py(p.value))
                     }
-                    if (s.kind == SeriesKind.AMAZON) {
-                        val area = Path().apply {
+                    val area = if (s.kind == SeriesKind.AMAZON) {
+                        Path().apply {
                             addPath(line)
                             lineTo(px(vertices.last().time), plot.bottom)
                             lineTo(px(vertices.first().time), plot.bottom)
                             close()
                         }
-                        drawPath(area, colors[i].copy(alpha = 0.15f))
-                    }
-                    drawPath(line, colors[i], style = strokeWidth)
+                    } else null
+                    built.add(Built(line, area, colors[i]))
                 }
             }
-        }
-    }
+            val stroke = Stroke(width = 1.dp.toPx())
+
+            onDrawBehind {
+                for (y in hLines) drawLine(gridColor, Offset(plot.left, y), Offset(plot.right, y), 1f)
+                for ((layout, at) in leftAt) drawText(layout, topLeft = at)
+                for ((layout, at) in rightAt) drawText(layout, topLeft = at)
+                for ((x, la) in xAt) {
+                    drawLine(gridColor, Offset(x, plot.top), Offset(x, plot.bottom), 1f)
+                    drawText(la.first, topLeft = la.second)
+                }
+                clipRect(plot.left, plot.top - 1f, plot.right, plot.bottom + 1f) {
+                    for (b in built) {
+                        b.area?.let { drawPath(it, b.color.copy(alpha = 0.15f)) }
+                        drawPath(b.line, b.color, style = stroke)
+                    }
+                }
+            }
+        },
+    )
 }

@@ -21,8 +21,10 @@ class GraphPlotTest {
     ) = GraphData.Series(amazon, emptyList(), used, rank, usedCount = usedCount, collectibleCount = collectible)
 
     @Test
-    fun mainPlot_全部空ならnull_出品者数だけでも同じ() {
-        assertNull(GraphMath.mainPlot(series(usedCount = listOf(row(d(90), 5.0))), now, 30))
+    fun mainPlot_メインの4系列が空なら出品者数があってもnull() {
+        val s = series(usedCount = listOf(row(d(90), 5.0)))
+        assertNull(GraphMath.mainPlot(s, now, 30))
+        assertNotNull(GraphMath.countPlot(s, now, 30))
     }
 
     @Test
@@ -40,7 +42,7 @@ class GraphPlotTest {
         assertEquals(plot.leftLabels.map { it.value }, plot.rightLabels.map { it.value })
         val rankValues = plot.series.last().segments.flatMap { it.points }.map { it.value }
         assertTrue(rankValues.all { it >= plot.yMin && it <= plot.yMax })
-        assertEquals("¥" + "1,000", plot.leftLabels.first { it.value == 1000.0 }.text)
+        assertEquals("¥1,000", plot.leftLabels.first { it.value == 1000.0 }.text)
     }
 
     @Test
@@ -60,7 +62,8 @@ class GraphPlotTest {
         assertEquals(listOf(SeriesKind.USED_COUNT, SeriesKind.COLLECTIBLE_COUNT), plot.series.map { it.kind })
         assertTrue(plot.rightLabels.isEmpty())
         assertTrue(plot.leftLabels.all { it.text.all { c -> c in '0'..'9' } })
-        assertNotNull(plot.domain)
+        assertEquals(now, plot.domain.endInclusive, 0.0)
+        assertEquals(d(70), plot.domain.start, 0.0)
     }
 
     @Test
