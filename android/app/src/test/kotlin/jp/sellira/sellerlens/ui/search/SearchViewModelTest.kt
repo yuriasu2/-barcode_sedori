@@ -362,4 +362,13 @@ class SearchViewModelTest {
         awaitIdle()
         assertEquals(2, server.requestCount)
     }
+
+    @Test
+    fun cameraPermissionRequestMarkIsKeptOncePerViewModel() {
+        assertFalse(vm.hasRequestedCameraPermission)
+        vm.markCameraPermissionRequested()
+        assertTrue(vm.hasRequestedCameraPermission)
+        vm.markCameraPermissionRequested()
+        assertTrue(vm.hasRequestedCameraPermission)
+    }
 }

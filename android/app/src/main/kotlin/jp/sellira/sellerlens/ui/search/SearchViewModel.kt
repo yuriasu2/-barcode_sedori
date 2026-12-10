@@ -85,6 +85,17 @@ class SearchViewModel(
         onEmit = ::onEmit,
     )
 
+    /**
+     * カメラの許可を自動で求めたか(プロセスにつき1回)。画面の回転や Activity の作り直しで再び求めないため、
+     * Activity に属するこの ViewModel に持つ。メインスレッド専用。
+     */
+    var hasRequestedCameraPermission: Boolean = false
+        private set
+
+    fun markCameraPermissionRequested() {
+        hasRequestedCameraPermission = true
+    }
+
     private val lock = Any()
     private var generation = 0
     private var noticeId = 0L

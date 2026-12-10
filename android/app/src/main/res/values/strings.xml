@@ -42,4 +42,7 @@
     <string name="graph_legend_new">新品</string>
     <string name="graph_legend_used">中古</string>
     <string name="graph_legend_collectible">コレクター</string>
+    <string name="camera_permission_title">カメラへのアクセスを許可してください</string>
+    <string name="camera_permission_message">バーコードをスキャンするためにカメラを使用します。設定アプリから許可できます。</string>
+    <string name="camera_permission_open_settings">設定を開く</string>
 </resources>

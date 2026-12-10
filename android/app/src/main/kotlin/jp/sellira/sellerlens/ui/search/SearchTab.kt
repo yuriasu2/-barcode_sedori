@@ -1,5 +1,19 @@
 package jp.sellira.sellerlens.ui.search
 
+import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import android.view.HapticFeedbackConstants
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import jp.sellira.sellerlens.scanner.ScannerView
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,11 +41,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -53,13 +65,13 @@ import jp.sellira.sellerlens.ui.common.openInBrowser
 /**
  * 検索タブ。上から 検索バー・カメラの場所(+切替・「あと◯秒」・枠切れ)・結果・グラフの場所。
  * 全体を1つの縦スクロールに入れる(キーボードが出ても検索バーが隠れず、横向きでも下まで届く)。
- * [scanner] はカメラの場所(Task 9)。結果カードの下にはグラフと期間切替を出す。
+ * カメラの場所には [ScannerView] を置く(許可・枠切れ・前面かどうかで動かすかを決める)。
+ * 結果カードの下にはグラフと期間切替を出す。
  */
 @Composable
 fun SearchTab(
     container: AppContainer,
     modifier: Modifier = Modifier,
-    scanner: @Composable (Modifier) -> Unit,
 ) {
     val viewModel: SearchViewModel = viewModel(
         factory = object : ViewModelProvider.Factory {
@@ -85,17 +97,44 @@ fun SearchTab(
     val context = LocalContext.current
     var searchText by remember { mutableStateOf("") }
 
+    // カメラの許可。最初に表示したとき、許可が無ければプロセスにつき1回だけ OS のダイアログで求める。
+    // 画面が前面に戻るたびに状態を読み直す(設定アプリで許可して戻ったら案内が消えてカメラが動く)。
+    var hasCameraPermission by remember { mutableStateOf(isCameraGranted(context)) }
+    var cameraRequestResolved by remember { mutableStateOf(viewModel.hasRequestedCameraPermission) }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        hasCameraPermission = granted
+        cameraRequestResolved = true
+    }
+    LaunchedEffect(viewModel) {
+        if (!hasCameraPermission && !viewModel.hasRequestedCameraPermission) {
+            viewModel.markCameraPermissionRequested()
+            permissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
     // 画面が前面に戻るたび(日付またぎ)に、無料枠と OCR の回数を翌日の分へ戻す。
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, viewModel) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) viewModel.onResume() }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.onResume()
+                hasCameraPermission = isCameraGranted(context)
+            }
+        }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val haptic = LocalHapticFeedback.current
+    val view = LocalView.current
     LaunchedEffect(viewModel) {
-        viewModel.hapticEvents.collect { haptic.performHapticFeedback(HapticFeedbackType.Confirm) }
+        viewModel.hapticEvents.collect {
+            val feedback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                HapticFeedbackConstants.CONFIRM
+            } else {
+                HapticFeedbackConstants.VIRTUAL_KEY
+            }
+            view.performHapticFeedback(feedback)
+        }
     }
 
     // デバッグ起動引数 debugSearchCode(自動確認用)。受け取ったら検索して null に戻す。
@@ -119,7 +158,12 @@ fun SearchTab(
         )
 
         Box(modifier = Modifier.fillMaxWidth().height(cameraHeight)) {
-            scanner(Modifier.fillMaxSize())
+            ScannerView(
+                isActive = hasCameraPermission && !isQuotaExhausted,
+                isOcrMode = state.scanMode == ScanMode.OCR,
+                onDetected = viewModel::onDetected,
+                modifier = Modifier.fillMaxSize(),
+            )
             ScanModeToggle(
                 selected = state.scanMode,
                 ocrExhausted = ocrExhausted,
@@ -134,6 +178,9 @@ fun SearchTab(
             )
             if (isQuotaExhausted) {
                 QuotaExhaustedOverlay(actions = emptyList())
+            } else if (!hasCameraPermission && cameraRequestResolved) {
+                // 枠切れが優先。許可を求めている最中(ダイアログ表示中)は案内を重ねない。
+                CameraPermissionOverlay(onOpenSettings = { openAppSettings(context) })
             }
         }
 
@@ -181,6 +228,20 @@ fun SearchTab(
     }
 }
 
+private fun isCameraGranted(context: Context): Boolean =
+    ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+
+/** このアプリの詳細設定画面(ここから許可できる)を開く。 */
+private fun openAppSettings(context: Context) {
+    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    try {
+        context.startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+        // 設定アプリが開けない端末では何もしない。
+    }
+}
+
 /** 検索中 → 結果カード → 混雑カード → エラー文言 → 何も無し、の順に1つだけ出す。 */
 @Composable
 private fun ResultArea(
@@ -225,8 +286,3 @@ private fun ResultArea(
     }
 }
 
-/** カメラが入るまでの黒い箱(Task 9 が差し替える)。 */
-@Composable
-fun BlackCameraPlaceholder(modifier: Modifier = Modifier) {
-    Box(modifier.background(Color.Black))
-}
