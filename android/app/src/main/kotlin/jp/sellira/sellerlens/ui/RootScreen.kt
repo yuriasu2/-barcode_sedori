@@ -61,6 +61,8 @@ fun RootScreen(container: AppContainer) {
     LaunchedEffect(Unit) { container.purchases.start() }
     // 広告の設定は起動後に1回だけ取得する(start は2回目以降を無視する)。
     LaunchedEffect(Unit) { container.adsConfig.start() }
+    // 広告 SDK の初期化は、Pro でないときだけ(Pro の利用者では広告 SDK を動かさない)。
+    LaunchedEffect(Unit) { if (!container.entitlements.isPro.value) container.adsRuntime.ensureInitialized() }
 
     Scaffold(
         bottomBar = {

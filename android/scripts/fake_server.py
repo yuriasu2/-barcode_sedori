@@ -32,7 +32,8 @@ billing_mode = "ok"
 billing_fail_next = 0
 billing_seq = 0
 billing_last_access = None
-# 広告の偽物。GET /debug/ads?mode=custom|empty|unknown|badimage で GET /api/ads の応答を切り替える(既定 custom)。
+# 広告の偽物。GET /debug/ads?mode=custom|empty|unknown|badimage|admob で GET /api/ads の応答を切り替える(既定 custom。
+# admob は search_ad だけ Google 公式のテスト用アダプティブバナー、ほかの枠は custom)。
 # POST /api/ads/event は受け取った slot・adId・kind を出力して {} を返す。
 ads_mode = "custom"
 AD_SLOT_IDS = ("search_ad", "products_bottom", "purchase_bottom", "settings_bottom")
@@ -58,6 +59,9 @@ def ads_response(mode, platform):
     slots["rewarded_scan"] = None
     if mode == "unknown":
         slots["products_bottom"] = {"type": "video", "id": "fake-video"}
+    elif mode == "admob":
+        slots["search_ad"] = {"type": "admob", "unitId": "ca-app-pub-3940256099942544/9214589741",
+                              "size": "adaptive", "audience": "all"}
     elif mode == "badimage":
         for slot in slots.values():
             if slot:
@@ -146,7 +150,7 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/api/ads":
             self.reply(200, ads_response(ads_mode, query.get("platform", [""])[0]))
         elif url.path == "/debug/ads":
-            if query.get("mode", [""])[0] in ("custom", "empty", "unknown", "badimage"):
+            if query.get("mode", [""])[0] in ("custom", "empty", "unknown", "badimage", "admob"):
                 ads_mode = query["mode"][0]
             self.reply(200, {"mode": ads_mode})
         elif url.path == "/api/notice":

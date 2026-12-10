@@ -11,7 +11,7 @@ import jp.sellira.sellerlens.models.AdSlot
 
 /**
  * サーバーの設定にしたがって広告を1枠ぶん置く。出さないとき(枠なし・Pro・読めない画像)は何も置かず、高さも 0。
- * AdMob の枠はこのタスクでは何も置かない(次のタスクで足す)。
+ * AdMob の枠は常にアダプティブバナー(`size` と `fixedHeight` は使わない)。
  */
 @Composable
 fun AdSlotView(
@@ -33,6 +33,10 @@ fun AdSlotView(
                 fixedHeight = fixedHeight,
             )
         }
-        is AdSlot.AdMob -> Unit
+        is AdSlot.AdMob -> AdMobBanner(
+            unitId = slot.slot.unitId,
+            runtime = container.adsRuntime,
+            modifier = modifier,
+        )
     }
 }

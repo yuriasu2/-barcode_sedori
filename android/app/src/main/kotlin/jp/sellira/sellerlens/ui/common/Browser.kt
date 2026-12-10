@@ -6,14 +6,18 @@ import android.content.Intent
 import android.app.Activity
 import android.net.Uri
 import androidx.browser.customtabs.CustomTabsIntent
+import jp.sellira.sellerlens.ads.AdsConfigStore
 
 /**
  * URL をアプリ内ブラウザ(Custom Tabs)で開く。http / https 以外や、開けるブラウザが無いときは何もしない。
  * 外すときはこの関数だけ書き換えればよい。
  */
 fun openInBrowser(context: Context, url: String) {
-    val uri = Uri.parse(url)
-    if (uri.scheme != "https" && uri.scheme != "http") return
+    // 開ける URL かどうかは広告のクリックと同じ判定(スキームの大文字小文字を区別しない)。
+    if (!AdsConfigStore.isHttpUrl(url)) return
+    // 端末のブラウザの振り分けはスキームの大文字小文字を区別するので、小文字にそろえて渡す。
+    val parsed = Uri.parse(url)
+    val uri = parsed.scheme?.let { parsed.buildUpon().scheme(it.lowercase()).build() } ?: return
     val intent = CustomTabsIntent.Builder().setShowTitle(true).build()
     if (context.findActivity() == null) intent.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     try {

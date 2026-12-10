@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.provider.Settings
 import jp.sellira.sellerlens.ads.AdsConfigStore
+import jp.sellira.sellerlens.ads.AdsRuntime
 import jp.sellira.sellerlens.analytics.Analytics
 import jp.sellira.sellerlens.api.ApiClient
 import jp.sellira.sellerlens.billing.BillingApi
@@ -106,6 +107,9 @@ class AppContainer(context: Context) {
 
     /** 広告の配信設定と自社広告の計測。`start()` は RootScreen から。 */
     val adsConfig: AdsConfigStore = AdsConfigStore(apiClient::fetchAds, apiClient::sendAdEvent, prefs, appScope)
+
+    /** 広告 SDK の初期化。Pro の利用者では RootScreen からも呼ばない(広告を読み込む側が必要なときに初期化する)。 */
+    val adsRuntime: AdsRuntime = AdsRuntime(appContext, BuildConfig.ADMOB_APP_ID, appScope)
 
     val navigation: AppNavigation = AppNavigation()
 
