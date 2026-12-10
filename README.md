@@ -2,11 +2,11 @@
 
 Amazonせどり向けの仕入れリサーチiPhoneアプリです。店頭で商品のバーコード(ISBN/JAN)をかざすと、Amazonでの価格一覧・価格とランキングの推移グラフ・見込み利益をその場で確認でき、そのまま仕入れリストへ追加して Amazon へ出品するところまで行えます。
 
-Android 版は段階3まで実装済みです(検索・バーコードと OCR のスキャン・価格推移グラフ・履歴・設定・お知らせ・Pro 課金・広告・行動計測・レビュー依頼)。Amazon 連携・オファー一覧・利益アラートは段階4aで実装済み、仕入れリスト・出品は未実装(段階4)で、アプリは未公開です。実機・本番での購入・広告・計測の確認も済んでいません。
+Android 版は段階4a まで実装済みです(検索・バーコードと OCR のスキャン・価格推移グラフ・履歴・設定・お知らせ・Pro 課金・広告・行動計測・レビュー依頼に加え、Amazon 連携・Keepa 連携・オファー一覧・利益アラート)。仕入れリスト・出品は未実装(段階4b)で、アプリは未公開です。実機・本番での購入・広告・計測の確認も済んでいません。
 
 このリポジトリには、iOSアプリ本体、Android アプリ(未公開)、バックエンドAPI(Cloudflare Workers)、App Store Connect 用の補助ツール、デザイン素材、設計・運用ドキュメントが入っています。
 
-> 状態は 2026-10-23 時点です(Android 版の記述は 2026-12-10 時点)。コードとドキュメントが食い違う場合はコードを正としています。
+> 状態は 2026-10-23 時点です(Android 版の記述は 2026-12-11 時点)。コードとドキュメントが食い違う場合はコードを正としています。
 
 ## 概要
 
@@ -87,9 +87,12 @@ iOS 版の仕様に合わせて作っています。違う点は `docs/superpowe
 - **広告(AdMob)**: 検索・履歴・仕入れ・設定の各タブのアダプティブバナーと、無料枠を使い切ったときの「動画を見てスキャンを続ける」(リワード)。配信設定は `GET /api/ads?platform=android`(KV の `config-android`)で、サーバーが `admob` と指定した枠だけ AdMob、`custom` の枠は自社広告の画像バナーです。リワードの付与は AdMob の SSV(`GET /api/admob/ssv`)をサーバーが検証して行い、アプリは付与がサーバーに届くまで残量を取り直して待ちます。Pro は広告なし。起動直後は最初の購入の確認が終わるまで(上限 3 秒)広告の SDK・枠・リワードの先読みを待たせます(再インストール直後の Pro の利用者に広告を出さないため)。Google Play が一時的に「購入なし」と答えたときは無料として扱われ、広告が動くことがあります。キーボード表示中は検索タブの広告を出しません。広告 SDK は次世代版(`ads-mobile-sdk` 1.7.0)です。
 - **行動計測(PostHog)**: 送るのは閉じた型 `AnalyticsEvent` の値だけ(`app_launched`、`search_succeeded`、`paywall_shown`、`pro_purchased`、`quota_exhausted`、`rewarded_ad_watched` など)。検索コード・ASIN・価格・出品者 ID・purchaseToken・エラー文言は型の上で入れられません。デバッグ版は送信せず logcat にイベント名だけ出します。iOS との見分けは PostHog が自動で付ける `$lib` / `$os_name` で行います(独自の `platform` は付けない)。PostHog の SDK が自動で付ける端末系のプロパティと、起動時の設定取得(キーだけを含む GET)は止められません(段階5の Data safety 申告で扱う)。
 - **レビュー依頼**: Play のアプリ内レビュー(`review-ktx`)。条件は iOS と同じ値(累計検索10回・起動2日以上・直近5分に失敗や枠切れなどが無い・前回から120日以上・直近365日で2回未満・同一バージョンで未依頼)で、ATT が無いので「ATT 表示から5分」の条件だけ無い。設定の「レビューを書く」は Play ストアのページを開きます。
-- **Amazon 連携(SP-API)**: 設定 →「連携」→「Amazon連携」。「Login with Amazon」で Chrome Custom Tabs を開き、サーバーの `/oauth/login`(端末で作った一時の公開鍵 `pk` だけを渡す)→ Amazon の認可画面 → サーバーの `/oauth/callback` と進む。サーバーは結果(refresh token・出品者 ID)を、公開鍵だけで暗号化(P-256 ECDH + HKDF-SHA256 + AES-256-GCM)して `barcodesedori://spapi-auth?v=2&epk=…&iv=…&ct=…` で返す。戻りは画面の無い専用の入口(`LinkCallbackActivity`)だけが受け、暗号化されていない戻りや、連携を始めていない状態の戻り、10分を過ぎた戻りは「認可結果を確認できませんでした」として捨てる。秘密鍵は保存せず連携の間だけメモリに持ち、復号できた値は `SecureStore`(Android Keystore で暗号化、バックアップ対象外)にだけ保存する。「連携を解除」で消え、「接続テスト」(`GET /api/spapi/test`)で確かめられる。機種変更・再インストールで保存が失われたときは、連携画面に再連携の案内を出す。refresh token・出品者 ID・戻り URL はログ・画面・計測に出さない。
+- **Amazon 連携(SP-API)**: 設定 →「連携」→「Amazon連携」。「Login with Amazon」で Chrome Custom Tabs を開き、サーバーの `/oauth/login`(端末で作った一時の公開鍵 `pk` だけを渡す)→ Amazon の認可画面 → サーバーの `/oauth/callback` と進む。サーバーは結果(refresh token・出品者 ID)を、公開鍵だけで暗号化(P-256 ECDH + HKDF-SHA256 + AES-256-GCM)して `barcodesedori://spapi-auth?v=2&epk=…&iv=…&ct=…` で返す。戻りは画面の無い専用の入口(`LinkCallbackActivity`)だけが受け、暗号化されていない戻りや、連携を始めていない状態の戻り、10分を過ぎた戻りは「認可結果を確認できませんでした」として捨てる。秘密鍵は保存せず連携の間だけメモリに持ち、復号できた値は `SecureStore`(Android Keystore で暗号化、バックアップ対象外)にだけ保存する。「連携を解除」で refresh token を消して連携を無効にする(出品者 ID は再連携の手間を減らすため端末の `SecureStore` に残す)。「接続テスト」(`GET /api/spapi/test`)で確かめられる。機種変更・再インストールで保存が失われたときは、連携画面に再連携の案内を出す。refresh token・出品者 ID・戻り URL はログ・画面・計測に出さない。
 - **Keepa 連携(Pro のみ)**: 設定 →「連携」→「Keepa連携」。自分の Keepa API キーを保存し、「接続テスト」で残トークン数を確認できる(`GET /api/keepa-test`)。キーは常に伏せ字で、「保存」を押すまで確定せず、`SecureStore` にだけ保存する。無料のときは鍵つきの行からペイウォールが開く。
-- **連携を反映した検索**: Amazon 連携済みなら検索は自分の Amazon の枠で行われるため、1日の無料枠は無く、スキャンの待ち時間は 7 秒でなく 1 秒(Pro で自分の Keepa キーを保存しているときも 1 秒)。無料枠切れの表示には「Amazon連携でスキャン無制限」、待ち時間の表示には連携の案内を出す。連携済みの無料利用者のグラフ取得は、取得の前に5秒待つ(待つ間に別の商品へ移ると通信しない)。端末にグラフが無く、1日のグラフの枠も尽きたときは通信せず、ペイウォールへの案内を出す。
+- **連携を反映した検索**:
+  - 連携済みのとき: 検索は自分の Amazon の枠で行われるため、1日の無料枠は使わず、スキャンの待ち時間は 1 秒(共有の Keepa 枠を使う検索は 7 秒。未連携でも Pro で自分の Keepa キーが有効なら 1 秒。`SearchPolicy.cooldownSeconds`)。ただし**グラフの取得は無料枠を使う**: 端末に無いグラフの取得は1日の無料枠を1消費し、枠が尽きたら通信せず Pro の案内ボタンを出す(端末にあるグラフ=メモリ・保存ファイルは枠に関わらず表示)。
+  - グラフ取得の前の5秒待ち(`SearchPolicy.graphFetchDelayMs`): 連携済みで、共有の Keepa 枠を使うとき。つまり Pro かつ自分の Keepa キーが有効な場合**以外**(連携済みの Pro でキー未設定の人も待つ)。待つ間に別の商品へ移ると通信しない。待たないのは、端末にグラフがあるとき、未連携のとき、Pro で自分のキーが有効なとき。
+  - 未連携のとき: 無料枠切れの表示に「Amazon連携でスキャン無制限」、待ち時間の注記に連携の案内、混雑カードに連携の案内を出す(連携済みの Pro でキー未設定のときの混雑カードは Keepa キー設定の案内)。
 - **オファー一覧**: 検索結果と商品詳細に、新品・中古の2枚のパネル。連携済みなら出品者ごとの価格を送料込みの安い順に全件(5行を超える分はパネル内でスクロール、押すと商品詳細へ)。未連携なら簡易価格とぼかした見本と「価格一覧はAmazon連携で表示」(押すと連携画面)。履歴にもオファーを保存する(古い履歴はロック表示)。
 - **利益アラート(Pro)**: 設定 →「アラート設定」。ランキング・粗利益(仕入れ額と粗利額)・出品者数(新品・中古)・定価超えの条件を決め、すべて満たしたとき、検索結果のカードと履歴の行を緑の枠で囲み、振動(0.5秒を2回)で知らせる。判定は iOS と同じ(`ProfitAlertEvaluator`)で検索1回につき1回。無料は判定しない。振動はスキャン成功の「バイブレーション」とは別の設定(権限は `VIBRATE` が増えた)。
 - 段階4a で**まだ無いもの**(段階4b): 出品制限の表示・手数料見積り・出品、仕入れリスト・仕入れフォーム・CSV。段階4a の画面は、偽サーバー・エミュレータでの確認までで、実機・本番サーバー・本物の Amazon 認可画面での確認(Custom Tabs からの自動復帰、振動の体感、TalkBack、Android 8 での Keystore の保存など)は段階5で行う。
@@ -143,7 +146,7 @@ iOS 版の仕様に合わせて作っています。違う点は `docs/superpowe
      `--> Google (gstatic) .......... AdMob SSV 検証用の公開鍵取得
 ```
 
-構成図の draw.io ソースは `docs/infra.drawio` にあります。ただし現時点で収録しているのは「SP-API 認可」と「Pro 購入検証」の2図のみで、システム全体の図ではありません(Android 版の Google Play Billing・AdMob・PostHog への線は「Pro 購入検証」の図に追記しています)。
+構成図の draw.io ソースは `docs/infra.drawio` にあります。ただし現時点で収録しているのは「SP-API 認可」と「Pro 購入検証」の2図のみで、システム全体の図ではありません(Android 版の Google Play Billing・AdMob・PostHog への線は「Pro 購入検証」の図に、Android アプリ側の認可の経路(Custom Tabs で開き、暗号化した戻りを受ける)は「SP-API 認可」の図に追記しています)。
 
 ### Android アプリの構成(課金・広告・計測)
 
@@ -196,7 +199,7 @@ iOS 版の仕様に合わせて作っています。違う点は `docs/superpowe
 │   │   ├── BarcodeSedori.storekit ローカル StoreKit 構成(通常の実行では None を使用)
 │   │   └── BarcodeSedori.xcodeproj  xcodegen で生成(git 管理外)
 │   └── tests/                     swiftc 単体で実行する Swift テスト
-├── android/                       Android アプリ(Kotlin + Jetpack Compose。段階3まで実装済み・未公開)
+├── android/                       Android アプリ(Kotlin + Jetpack Compose。段階4a まで実装済み・未公開)
 │   ├── app/src/main/              アプリ本体(`api/` 通信、`billing/` 課金、`ads/` 広告、`analytics/` 計測、`store/` 設定・資格・端末識別子、`ui/` 画面とテーマ)
 │   ├── app/src/test/              JVM 単体テスト(JUnit 4、MockWebServer)
 │   ├── app/src/androidTest/       端末・エミュレータで動かすテスト(Keystore)
@@ -212,7 +215,7 @@ iOS 版の仕様に合わせて作っています。違う点は `docs/superpowe
 ├── design/                        ロゴ、アプリアイコン、App Store スクリーンショット、課金画面案、Amazon 掲載用ロゴ
 ├── docs/
 │   ├── BILLING-OPERATIONS.md      購入検証の運用手順
-│   ├── infra.drawio               構成図(SP-API 認可、Pro 購入検証の2図。Android の課金・広告・計測の線を含む)
+│   ├── infra.drawio               構成図(SP-API 認可、Pro 購入検証の2図。Android の認可の経路と、課金・広告・計測の線を含む)
 │   └── superpowers/               機能ごとの設計書(specs/)と実装計画(plans/)
 ├── appstore-review-reply/         App Store 審査への返信文・審査メモ(提出用テキスト)
 ├── *.md                           企画書・引き継ぎ書・申請文言案など(主要ドキュメント一覧を参照)
