@@ -104,6 +104,9 @@ class SearchViewModel(
     private var generation = 0
     private var noticeId = 0L
 
+    /** 直近の検索の入力元。混雑のあとの再試行で、同じ入力元として数えるために持つ。メインスレッド専用。 */
+    private var lastSearchSource = SearchSource.MANUAL
+
     init {
         // 枠が尽きたら、枠を使う OCR をやめてバーコードへ戻す。
         viewModelScope.launch {
@@ -174,9 +177,6 @@ class SearchViewModel(
         val code = _uiState.value.latestScannedCode ?: return
         startSearch(code, lastSearchSource)
     }
-
-    /** 直近の検索の入力元。混雑のあとの再試行で、同じ入力元として数えるために持つ。メインスレッド専用。 */
-    private var lastSearchSource = SearchSource.MANUAL
 
     private fun startSearch(code: String, source: SearchSource) {
         lastSearchSource = source

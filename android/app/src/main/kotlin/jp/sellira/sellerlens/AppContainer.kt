@@ -1,8 +1,8 @@
 package jp.sellira.sellerlens
 
+import android.app.Application
 import android.content.Context
 import android.provider.Settings
-import android.app.Application
 import jp.sellira.sellerlens.analytics.Analytics
 import jp.sellira.sellerlens.api.ApiClient
 import jp.sellira.sellerlens.store.AppNavigation
