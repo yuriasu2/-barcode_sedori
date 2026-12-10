@@ -7,6 +7,9 @@ import jp.sellira.sellerlens.fakes.InMemorySecureStore
 import jp.sellira.sellerlens.fakes.RecordingSink
 import jp.sellira.sellerlens.link.AmazonLinkCoordinator
 import jp.sellira.sellerlens.store.SettingsStore
+import jp.sellira.sellerlens.testutil.GatedDispatcher
+import jp.sellira.sellerlens.testutil.awaitIdle
+import jp.sellira.sellerlens.testutil.shutdownForTest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -17,6 +20,7 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -24,13 +28,14 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.util.concurrent.TimeUnit
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AmazonLinkViewModelTest {
     private lateinit var server: MockWebServer
     private lateinit var settings: SettingsStore
     private lateinit var api: ApiClient
+    private lateinit var http: OkHttpClient
+    private val gate = GatedDispatcher()
     private lateinit var link: AmazonLinkCoordinator
 
     @Before
@@ -40,18 +45,22 @@ class AmazonLinkViewModelTest {
         server.start()
         settings = SettingsStore(InMemoryKeyValueStore(), InMemorySecureStore(), isDebug = true, io = Dispatchers.Unconfined)
         settings.setServerURLString(server.url("/").toString())
-        api = ApiClient(settings, deviceId = "test-device")
+        http = ApiClient.defaultHttpClient()
+        api = ApiClient(settings, deviceId = "test-device", http = http)
         link = AmazonLinkCoordinator(settings, Analytics(RecordingSink()), { server.url("/").toString() }, true, { 0L })
     }
 
     @After
     fun tearDown() {
-        Dispatchers.resetMain()
+        // 順序: OkHttp を止めて終わりを待つ → 止めていた応答を放す → サーバーを止める → 最後に Main を戻す。
+        http.shutdownForTest()
+        gate.release()
         try {
             server.close()
         } catch (_: Exception) {
             // 停止済み
         }
+        Dispatchers.resetMain()
     }
 
     private fun viewModel() = AmazonLinkViewModel(settings, api, link)
@@ -114,15 +123,15 @@ class AmazonLinkViewModelTest {
 
     @Test
     fun secondCallWhileTestingIsIgnored() {
-        server.enqueue(
-            MockResponse.Builder().code(200).addHeader("Content-Type", "application/json")
-                .body("""{"ok":true}""").bodyDelay(500, TimeUnit.MILLISECONDS).build(),
-        )
-        server.enqueue(json("""{"ok":true}"""))
+        server.dispatcher = gate
+        gate.enqueue(json("""{"ok":true}"""), gated = true)
+        gate.enqueue(json("""{"ok":true}"""))
         val vm = viewModel()
         vm.testConnection()
+        gate.awaitArrival()
         assertTrue(vm.isTesting.value)
         vm.testConnection()
+        gate.release()
         vm.awaitResult()
         assertEquals(1, server.requestCount)
         assertFalse(vm.isTesting.value)
@@ -157,19 +166,18 @@ class AmazonLinkViewModelTest {
         assertEquals(jp.sellira.sellerlens.link.AmazonLinkMessages.START_FAILED, link.message.value)
     }
 
-    private fun delayed(body: String) =
-        MockResponse.Builder().code(200).addHeader("Content-Type", "application/json")
-            .body(body).bodyDelay(500, TimeUnit.MILLISECONDS).build()
-
     @Test
     fun closingScreenWhileTestingDiscardsLateResult() {
-        server.enqueue(delayed("""{"ok":true}"""))
+        server.dispatcher = gate
+        gate.enqueue(json("""{"ok":true}"""), gated = true)
         val vm = viewModel()
         vm.testConnection()
+        gate.awaitArrival()
         assertTrue(vm.isTesting.value)
         vm.onScreenClosed()
         assertFalse(vm.isTesting.value)
-        Thread.sleep(1000)
+        gate.release()
+        http.awaitIdle()
         assertNull(vm.testResult.value)
         assertFalse(vm.isTesting.value)
     }
@@ -186,11 +194,12 @@ class AmazonLinkViewModelTest {
 
     @Test
     fun connectionTestWorksAgainAfterClose() {
-        server.enqueue(delayed("""{"ok":true}"""))
-        server.enqueue(json("""{"ok":false,"message":"second"}"""))
+        server.dispatcher = gate
+        gate.enqueue(json("""{"ok":true}"""), gated = true)
+        gate.enqueue(json("""{"ok":false,"message":"second"}"""))
         val vm = viewModel()
         vm.testConnection()
-        server.takeRequest(5, TimeUnit.SECONDS) // 1回目の要求が出てから閉じる
+        gate.awaitArrival() // 1回目の要求が出てから閉じる
         vm.onScreenClosed()
         vm.testConnection()
         val r = vm.awaitResult()

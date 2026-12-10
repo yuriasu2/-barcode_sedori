@@ -4,6 +4,9 @@ import jp.sellira.sellerlens.api.ApiClient
 import jp.sellira.sellerlens.fakes.InMemoryKeyValueStore
 import jp.sellira.sellerlens.fakes.InMemorySecureStore
 import jp.sellira.sellerlens.store.SettingsStore
+import jp.sellira.sellerlens.testutil.GatedDispatcher
+import jp.sellira.sellerlens.testutil.awaitIdle
+import jp.sellira.sellerlens.testutil.shutdownForTest
 import jp.sellira.sellerlens.ui.link.ConnectionTestResult
 import jp.sellira.sellerlens.ui.search.SearchErrorText
 import kotlinx.coroutines.Dispatchers
@@ -16,14 +19,15 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.util.concurrent.TimeUnit
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class KeepaLinkViewModelTest {
@@ -31,6 +35,8 @@ class KeepaLinkViewModelTest {
     private lateinit var secure: InMemorySecureStore
     private lateinit var settings: SettingsStore
     private lateinit var api: ApiClient
+    private lateinit var http: OkHttpClient
+    private val gate = GatedDispatcher()
 
     @Before
     fun setUp() {
@@ -40,17 +46,21 @@ class KeepaLinkViewModelTest {
         secure = InMemorySecureStore()
         settings = SettingsStore(InMemoryKeyValueStore(), secure, isDebug = true, io = Dispatchers.Unconfined)
         settings.setServerURLString(server.url("/").toString())
-        api = ApiClient(settings, deviceId = "test-device")
+        http = ApiClient.defaultHttpClient()
+        api = ApiClient(settings, deviceId = "test-device", http = http)
     }
 
     @After
     fun tearDown() {
-        Dispatchers.resetMain()
+        // 順序: OkHttp を止めて終わりを待つ → 止めていた応答を放す → サーバーを止める → 最後に Main を戻す。
+        http.shutdownForTest()
+        gate.release()
         try {
             server.close()
         } catch (_: Exception) {
             // 停止済み
         }
+        Dispatchers.resetMain()
     }
 
     private fun viewModel() = KeepaLinkViewModel(settings, api)
@@ -62,9 +72,10 @@ class KeepaLinkViewModelTest {
     private fun json(body: String, code: Int = 200) =
         MockResponse.Builder().code(code).addHeader("Content-Type", "application/json").body(body).build()
 
-    private fun delayed(body: String) =
-        MockResponse.Builder().code(200).addHeader("Content-Type", "application/json")
-            .body(body).bodyDelay(500, TimeUnit.MILLISECONDS).build()
+    /** 以後の応答は [gate] で制御する(gated = true の応答は release まで返らない)。 */
+    private fun useGate() {
+        server.dispatcher = gate
+    }
 
     @Test
     fun startsWithSavedKey() {
@@ -201,12 +212,15 @@ class KeepaLinkViewModelTest {
 
     @Test
     fun secondCallWhileTestingIsIgnored() {
-        server.enqueue(delayed("""{"ok":true}"""))
-        server.enqueue(json("""{"ok":true}"""))
+        useGate()
+        gate.enqueue(json("""{"ok":true}"""), gated = true)
+        gate.enqueue(json("""{"ok":true}"""))
         val vm = viewModel()
         vm.testConnection()
+        gate.awaitArrival()
         assertTrue(vm.uiState.value.isTesting)
         vm.testConnection()
+        gate.release()
         vm.awaitResult()
         assertEquals(1, server.requestCount)
         assertFalse(vm.uiState.value.isTesting)
@@ -224,13 +238,16 @@ class KeepaLinkViewModelTest {
 
     @Test
     fun closingScreenWhileTestingDiscardsLateResult() {
-        server.enqueue(delayed("""{"ok":true}"""))
+        useGate()
+        gate.enqueue(json("""{"ok":true}"""), gated = true)
         val vm = viewModel()
         vm.testConnection()
+        gate.awaitArrival()
         assertTrue(vm.uiState.value.isTesting)
         vm.onScreenClosed()
         assertFalse(vm.uiState.value.isTesting)
-        Thread.sleep(1000)
+        gate.release()
+        http.awaitIdle()
         assertNull(vm.uiState.value.testResult)
         assertFalse(vm.uiState.value.isTesting)
     }
@@ -260,14 +277,71 @@ class KeepaLinkViewModelTest {
 
     @Test
     fun connectionTestWorksAgainAfterClose() {
-        server.enqueue(delayed("""{"ok":true}"""))
-        server.enqueue(json("""{"ok":false,"message":"second"}"""))
+        useGate()
+        gate.enqueue(json("""{"ok":true}"""), gated = true)
+        gate.enqueue(json("""{"ok":false,"message":"second"}"""))
         val vm = viewModel()
         vm.testConnection()
-        server.takeRequest(5, TimeUnit.SECONDS)
+        gate.awaitArrival()
         vm.onScreenClosed()
         vm.testConnection()
         assertEquals("second", vm.awaitResult().message)
         assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun toStringDoesNotExposeTheKey() {
+        val vm = viewModel()
+        vm.onInputChange("super-secret-key")
+        val text = vm.uiState.value.toString()
+        assertFalse(text, text.contains("super-secret-key"))
+        assertFalse(text, text.contains("super"))
+    }
+
+    @Test
+    fun savingWhileTestingDiscardsTheOldTestResult() {
+        runBlocking { settings.saveKeepaApiKey("old-key") }
+        useGate()
+        gate.enqueue(json("""{"ok":true}"""), gated = true)
+        val vm = viewModel()
+        vm.testConnection()
+        gate.awaitArrival()
+        vm.onInputChange("new-key")
+        vm.save()
+        assertEquals("new-key", settings.keepaApiKey.value)
+        assertFalse(vm.uiState.value.isTesting)
+        gate.release()
+        http.awaitIdle()
+        assertNull(vm.uiState.value.testResult)
+        assertFalse(vm.uiState.value.isTesting)
+    }
+
+    @Test
+    fun rejectedSaveKeepsShownTestResult() {
+        server.enqueue(json("""{"ok":true}"""))
+        runBlocking { settings.saveKeepaApiKey("old-key") }
+        val vm = viewModel()
+        vm.testConnection()
+        vm.awaitResult()
+        vm.onInputChange("キー")
+        vm.save()
+        assertEquals("APIキーに使えない文字が含まれています。", vm.uiState.value.errorText)
+        assertNotNull(vm.uiState.value.testResult)
+        assertEquals("old-key", settings.keepaApiKey.value)
+    }
+
+    @Test
+    fun rejectedSaveKeepsRunningTest() {
+        runBlocking { settings.saveKeepaApiKey("old-key") }
+        useGate()
+        gate.enqueue(json("""{"ok":true,"tokensLeft":1}"""), gated = true)
+        val vm = viewModel()
+        vm.testConnection()
+        gate.awaitArrival()
+        vm.onInputChange("キー")
+        vm.save()
+        assertTrue(vm.uiState.value.isTesting)
+        gate.release()
+        assertEquals("残トークン数: 1", vm.awaitResult().message)
     }
 }

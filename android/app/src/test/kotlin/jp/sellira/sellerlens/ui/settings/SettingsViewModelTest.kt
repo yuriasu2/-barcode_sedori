@@ -5,6 +5,7 @@ import jp.sellira.sellerlens.api.ApiError
 import jp.sellira.sellerlens.fakes.InMemoryKeyValueStore
 import jp.sellira.sellerlens.fakes.InMemorySecureStore
 import jp.sellira.sellerlens.store.SettingsStore
+import jp.sellira.sellerlens.testutil.shutdownForTest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -42,6 +43,9 @@ class SettingsViewModelTest {
     private lateinit var server: MockWebServer
     private lateinit var settings: SettingsStore
     private lateinit var api: ApiClient
+    private val clients = mutableListOf<OkHttpClient>()
+
+    private fun trackedHttp(): OkHttpClient = ApiClient.defaultHttpClient().also { clients += it }
     private lateinit var history: ScanHistoryStore
     private lateinit var graphArchive: GraphArchive
     private lateinit var graphs: GraphRepository
@@ -55,7 +59,7 @@ class SettingsViewModelTest {
         server.start()
         settings = SettingsStore(InMemoryKeyValueStore(), InMemorySecureStore(), isDebug = true)
         settings.setServerURLString(server.url("/").toString())
-        api = ApiClient(settings, deviceId = "test-device")
+        api = ApiClient(settings, deviceId = "test-device", http = trackedHttp())
         history = ScanHistoryStore(
             HistoryChunkStorage(File(tmp.root, "scan_history"), 5000, ZoneId.of("Asia/Tokyo")),
             UnconfinedTestDispatcher(),
@@ -66,12 +70,14 @@ class SettingsViewModelTest {
 
     @After
     fun tearDown() {
-        Dispatchers.resetMain()
+        // 順序: OkHttp を止めて終わりを待つ → サーバーを止める → 最後に Main を戻す。
+        clients.forEach { it.shutdownForTest() }
         try {
             server.close()
         } catch (_: Exception) {
             // 停止済み
         }
+        Dispatchers.resetMain()
     }
 
     private val quotaStore = ScanQuotaStore(InMemoryKeyValueStore())
@@ -167,7 +173,7 @@ class SettingsViewModelTest {
 
     @Test
     fun editingTheUrlDuringTestingResetsToIdleAndStaysIdle() {
-        val http = ApiClient.defaultHttpClient()
+        val http = trackedHttp()
         api = ApiClient(settings, deviceId = "test-device", http = http)
         server.enqueue(MockResponse.Builder().code(200).body("ok").headersDelay(500, TimeUnit.MILLISECONDS).build())
         val vm = viewModel()
@@ -182,7 +188,7 @@ class SettingsViewModelTest {
 
     @Test
     fun testAfterEditingDuringTestingReportsOnlyTheNewRequest() {
-        val http = ApiClient.defaultHttpClient()
+        val http = trackedHttp()
         api = ApiClient(settings, deviceId = "test-device", http = http)
         val second = MockWebServer()
         second.start()

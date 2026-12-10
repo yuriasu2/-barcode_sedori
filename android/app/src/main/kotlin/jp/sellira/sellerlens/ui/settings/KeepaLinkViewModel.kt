@@ -34,7 +34,12 @@ class KeepaLinkViewModel(
         val savedNotice: Boolean = false,
         val isTesting: Boolean = false,
         val testResult: ConnectionTestResult? = null,
-    )
+    ) {
+        // input は平文のキー。ログや例外の文言に出ないよう、値も長さも出さない。
+        override fun toString(): String =
+            "UiState(input=<hidden>, hasSavedKey=$hasSavedKey, isDirty=$isDirty, errorText=$errorText, " +
+                "savedNotice=$savedNotice, isTesting=$isTesting, testResult=$testResult)"
+    }
 
     private data class Local(
         val input: String,
@@ -42,7 +47,10 @@ class KeepaLinkViewModel(
         val savedNotice: Boolean = false,
         val isTesting: Boolean = false,
         val testResult: ConnectionTestResult? = null,
-    )
+    ) {
+        override fun toString(): String =
+            "Local(input=<hidden>, errorText=$errorText, savedNotice=$savedNotice, isTesting=$isTesting, testResult=$testResult)"
+    }
 
     private val local = MutableStateFlow(Local(input = settings.keepaApiKey.value))
 
@@ -67,16 +75,20 @@ class KeepaLinkViewModel(
     fun save() {
         val raw = local.value.input
         viewModelScope.launch {
-            cancelTest()
+            // 接続テストを取り消すのは、キーが実際に変わった分岐だけ(拒否されたときは進行中のテストも結果も残す)。
             if (raw.isBlank()) {
                 settings.clearKeepaApiKey()
+                cancelTest()
                 local.value = local.value.copy(input = "", errorText = null, savedNotice = false)
                 return@launch
             }
             when (settings.saveKeepaApiKey(raw)) {
-                SecretSaveResult.SAVED -> local.value = local.value.copy(
-                    input = settings.keepaApiKey.value, errorText = null, savedNotice = true,
-                )
+                SecretSaveResult.SAVED -> {
+                    cancelTest()
+                    local.value = local.value.copy(
+                        input = settings.keepaApiKey.value, errorText = null, savedNotice = true,
+                    )
+                }
                 SecretSaveResult.INVALID_CHARACTERS -> local.value = local.value.copy(
                     errorText = INVALID_CHARACTERS_MESSAGE, savedNotice = false,
                 )
@@ -90,8 +102,8 @@ class KeepaLinkViewModel(
     /** 確認なしで保存済みのキーと入力を消す(入力し直せば戻せるため)。 */
     fun delete() {
         viewModelScope.launch {
-            cancelTest()
             settings.clearKeepaApiKey()
+            cancelTest()
             local.value = local.value.copy(input = "", errorText = null, savedNotice = false)
         }
     }

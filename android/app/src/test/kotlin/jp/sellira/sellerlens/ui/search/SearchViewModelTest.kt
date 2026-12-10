@@ -18,6 +18,7 @@ import jp.sellira.sellerlens.store.ReviewPromptController
 import jp.sellira.sellerlens.store.ScanQuotaStore
 import jp.sellira.sellerlens.store.SearchCooldownStore
 import jp.sellira.sellerlens.store.SettingsStore
+import jp.sellira.sellerlens.testutil.shutdownForTest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -72,6 +73,7 @@ class SearchViewModelTest {
     private var grantClock = 0L
     private val haptics = mutableListOf<Unit>()
     private lateinit var hapticScope: CoroutineScope
+    private lateinit var http: okhttp3.OkHttpClient
 
     private val okBody = """{"codeType":"jan","asin":"B000000001","title":"x","quota":{"unitsRemaining":99}}"""
 
@@ -82,7 +84,8 @@ class SearchViewModelTest {
         server.start()
         settings = SettingsStore(InMemoryKeyValueStore(), InMemorySecureStore(), isDebug = true)
         settings.setServerURLString(server.url("/").toString())
-        api = ApiClient(settings, deviceId = "test-device")
+        http = ApiClient.defaultHttpClient()
+        api = ApiClient(settings, deviceId = "test-device", http = http)
         history = ScanHistoryStore(
             HistoryChunkStorage(File(tmp.root, "scan_history"), 5000, ZoneId.of("Asia/Tokyo")),
             UnconfinedTestDispatcher(),
@@ -101,12 +104,14 @@ class SearchViewModelTest {
     @After
     fun tearDown() {
         hapticScope.coroutineContext[Job]?.cancel()
-        Dispatchers.resetMain()
+        // 順序: OkHttp を止めて終わりを待つ → サーバーを止める → 最後に Main を戻す。
+        http.shutdownForTest()
         try {
             server.close()
         } catch (_: Exception) {
             // 停止済み
         }
+        Dispatchers.resetMain()
     }
 
     private fun newVm(
