@@ -362,16 +362,31 @@ class SearchViewModel(
         // iOS と同じく、広告を出す前に送る(実際に見たかどうかとは無関係)。
         analytics.capture(AnalyticsEvent.RewardedAdWatched)
         _uiState.update { it.copy(isProcessingRewardedAd = true) }
+        // 広告の画面が閉じると onResume の取り直しが先に残量を更新しうるので、基準は表示の前に読む。
+        val before = quota.state.value.unitsRemaining
         viewModelScope.launch {
+            var refreshAfter = false
             try {
-                runRewardedAdFlow(host)
+                refreshAfter = runRewardedAdFlow(host, before)
             } finally {
                 _uiState.update { it.copy(isProcessingRewardedAd = false) }
             }
+            if (refreshAfter) refreshQuotaOnce()
         }
     }
 
-    private suspend fun runRewardedAdFlow(host: PurchaseHost) {
+    /** 残量を1回だけ取り直す。失敗は無視し、何も表示しない。 */
+    private suspend fun refreshQuotaOnce() {
+        try {
+            quota.apply(api.quota())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+    }
+
+    /** 広告の流れの本体。表示まで行って報酬なしで戻ったとき(報酬の通知が閉じた後に来た場合に備え)true を返し、呼び出し側が残量を1回取り直す。 */
+    private suspend fun runRewardedAdFlow(host: PurchaseHost, before: Int): Boolean {
         val result = try {
             rewardedAds.show(host)
         } catch (e: CancellationException) {
@@ -381,11 +396,16 @@ class SearchViewModel(
         }
         if (!result.earnedReward) {
             // 表示まで行って途中で閉じたときは何も出さない。
-            if (!result.didPresent) _uiState.update { it.copy(rewardedAdAlert = RewardedAdAlert.NOT_READY) }
-            return
+            if (!result.didPresent) {
+                _uiState.update { it.copy(rewardedAdAlert = RewardedAdAlert.NOT_READY) }
+                return false
+            }
+            return true
         }
+        // すでに増えていれば(別経路の取り直しが先に終わった)問い合わせを待たずに成功。
+        if (quota.state.value.unitsRemaining > before) return false
         val granted = waitForAdGrant(
-            before = quota.state.value.unitsRemaining,
+            before = before,
             fetchQuota = api::quota,
             apply = quota::apply,
             unitsRemaining = { quota.state.value.unitsRemaining },
@@ -393,6 +413,7 @@ class SearchViewModel(
             pause = adGrantPause,
         )
         if (!granted) _uiState.update { it.copy(rewardedAdAlert = RewardedAdAlert.GRANT_DELAYED) }
+        return false
     }
 
     fun dismissRewardedAdAlert() {

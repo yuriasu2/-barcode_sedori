@@ -175,7 +175,16 @@ fun SearchTab(
     val ocrExhausted = !isPro && !quotaState.canUseOcrToday
     val windowHeightPx = LocalWindowInfo.current.containerSize.height
     var toggleHeightPx by remember { mutableIntStateOf(0) }
-    val cameraHeight = with(LocalDensity.current) { (windowHeightPx * 0.35f).toDp() }
+    var quotaContentPx by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val baseCameraHeight = with(density) { (windowHeightPx * 0.35f).toDp() }
+    // 無料枠切れの表示の間だけ、中身(題 + ボタン + 余白)と切り替えが収まる高さまで伸ばす。通常の幅・文字では
+    // 今までの高さ(窓の 35%)のまま。カメラが映っているときは変えない。
+    val cameraHeight = if (isQuotaExhausted) {
+        maxOf(baseCameraHeight, with(density) { (quotaContentPx + toggleHeightPx).toDp() })
+    } else {
+        baseCameraHeight
+    }
 
     // 広告(search_ad)は縦スクロールの外、いちばん下に置く。
     Column(modifier = modifier.fillMaxSize().imePadding()) {
@@ -208,6 +217,7 @@ fun SearchTab(
                 if (isQuotaExhausted) {
                     QuotaExhaustedOverlay(
                         bottomReserved = with(LocalDensity.current) { toggleHeightPx.toDp() },
+                        onContentHeight = { quotaContentPx = it },
                         actions = buildList {
                             add(
                                 QuotaAction(

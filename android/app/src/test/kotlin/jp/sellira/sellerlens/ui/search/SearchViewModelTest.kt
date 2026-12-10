@@ -807,6 +807,7 @@ class SearchViewModelTest {
         rewarded.result = RewardedResult(earnedReward = false, didPresent = false)
         vm.startRewardedAdFlow(host)
         val s = vm.uiState.value
+        assertEquals(0, server.requestCount)
         assertEquals(RewardedAdAlert.NOT_READY, s.rewardedAdAlert)
         assertFalse(s.isProcessingRewardedAd)
         vm.dismissRewardedAdAlert()
@@ -815,12 +816,47 @@ class SearchViewModelTest {
 
     @Test
     fun dismissedEarlyShowsNothing() {
+        quota.apply(QuotaInfo(unitsRemaining = 0))
+        enqueue("""{"unitsRemaining":0}""")
         rewarded.result = RewardedResult(earnedReward = false, didPresent = true)
         vm.startRewardedAdFlow(host)
         val s = vm.uiState.value
         assertNull(s.rewardedAdAlert)
         assertFalse(s.isProcessingRewardedAd)
+        // 報酬の通知が閉じた通知より後に来た場合に備え、残量を1回だけ取り直す(結果は待たない・何も出さない)。
+        assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+        assertNull(server.takeRequest(300, TimeUnit.MILLISECONDS))
+        assertEquals(1, server.requestCount)
+        assertNull(vm.uiState.value.rewardedAdAlert)
+    }
+
+    @Test
+    fun dismissedButGrantArrivedClearsExhaustion() {
+        quota.apply(QuotaInfo(unitsRemaining = 0))
+        assertTrue(vm.isQuotaExhausted.value)
+        enqueue("""{"unitsRemaining":5,"adAvailable":true,"capReached":false}""")
+        rewarded.result = RewardedResult(earnedReward = false, didPresent = true)
+        vm.startRewardedAdFlow(host)
+        runBlocking { withTimeout(10_000) { vm.isQuotaExhausted.first { !it } } }
+        assertNull(vm.uiState.value.rewardedAdAlert)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun earnedWithGrantAlreadyAppliedFinishesWithoutWaiting() {
+        // 広告の画面が閉じて onResume の取り直しが先に終わり、残量が増えた状態で show が戻る。
+        quota.apply(QuotaInfo(unitsRemaining = 0))
+        val gate = CompletableDeferred<Unit>()
+        rewarded.gate = gate
+        rewarded.result = RewardedResult(earnedReward = true, didPresent = true)
+        vm.startRewardedAdFlow(host)
+        quota.apply(QuotaInfo(unitsRemaining = 5))
+        gate.complete(Unit)
+        val s = vm.uiState.value
+        assertFalse("問い合わせを待たずに終わる", s.isProcessingRewardedAd)
+        assertNull(s.rewardedAdAlert)
         assertEquals(0, server.requestCount)
+        assertEquals(0L, grantClock)
     }
 
     @Test

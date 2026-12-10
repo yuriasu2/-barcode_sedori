@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -43,7 +44,13 @@ data class QuotaAction(
 
 /** カメラの上に黒 75% を重ね、「本日の無料スキャンを使い切りました」と [actions] を並べる。下のカメラ・切替は押せなくなる。 */
 @Composable
-fun QuotaExhaustedOverlay(actions: List<QuotaAction>, modifier: Modifier = Modifier, bottomReserved: Dp = 0.dp) {
+fun QuotaExhaustedOverlay(
+    actions: List<QuotaAction>,
+    modifier: Modifier = Modifier,
+    bottomReserved: Dp = 0.dp,
+    /** 中身が収まるのに必要な高さ(px。余白を含み、[bottomReserved] は含まない)。呼び出し側が領域をこの高さまで伸ばせるように知らせる。 */
+    onContentHeight: (Int) -> Unit = {},
+) {
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -53,7 +60,11 @@ fun QuotaExhaustedOverlay(actions: List<QuotaAction>, modifier: Modifier = Modif
     ) {
         // 中身は下の切替([bottomReserved])より上に収める。収まらないときはその範囲で縦にスクロールする。
         Column(
-            modifier = Modifier.padding(bottom = bottomReserved).verticalScroll(rememberScrollState()).padding(20.dp),
+            modifier = Modifier
+                .padding(bottom = bottomReserved)
+                .verticalScroll(rememberScrollState())
+                .onSizeChanged { onContentHeight(it.height) }
+                .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {

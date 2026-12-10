@@ -5,7 +5,9 @@ import jp.sellira.sellerlens.models.AdSlot
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -41,6 +43,7 @@ class GoogleRewardedAdsTest {
     }
 
     private class Env(scope: TestScope, configured: Boolean = true, initOk: Boolean = true) {
+        val scopeJob = kotlinx.coroutines.Job()
         val backend = FakeBackend()
         var initCalls = 0
         val ads = GoogleRewardedAds(
@@ -50,7 +53,7 @@ class GoogleRewardedAdsTest {
             slots = { emptyMap<String, AdSlot>() },
             deviceId = "device-1",
             isDebug = true,
-            scope = scope.backgroundScope,
+            scope = scope.backgroundScope + scopeJob,
         )
     }
 
@@ -124,6 +127,8 @@ class GoogleRewardedAdsTest {
         runCurrent()
         env.backend.callbacks[0].onFailed()
         runCurrent()
+        assertTrue("時間切れを待たずに返る", result.isCompleted)
+        assertEquals(0L, currentTime)
         assertEquals(RewardedResult(false, false), result.await())
     }
 
@@ -132,6 +137,8 @@ class GoogleRewardedAdsTest {
         val env = Env(this, initOk = false)
         val result = async { env.ads.show(host) }
         runCurrent()
+        assertTrue("時間切れを待たずに返る", result.isCompleted)
+        assertEquals(0L, currentTime)
         assertEquals(RewardedResult(false, false), result.await())
         assertEquals(0, env.backend.callbacks.size)
     }
@@ -146,6 +153,8 @@ class GoogleRewardedAdsTest {
         runCurrent()
         ad.events!!.onFailed()
         runCurrent()
+        assertTrue("時間切れを待たずに返る", result.isCompleted)
+        assertEquals(0L, currentTime)
         assertEquals(RewardedResult(false, false), result.await())
     }
 
@@ -231,5 +240,76 @@ class GoogleRewardedAdsTest {
         ad.events!!.onDismissed()
         runCurrent()
         result.await()
+    }
+
+    @Test
+    fun cancelledShowReleasesPresenting() = runTest {
+        val env = Env(this)
+        val ad1 = FakeAd()
+        val first = async { env.ads.show(host) }
+        runCurrent()
+        env.backend.callbacks[0].onLoaded(ad1)
+        runCurrent()
+        assertTrue(ad1.log.contains("show"))
+        first.cancel()
+        runCurrent()
+
+        // 取り消しのあとの show は「表示中」で弾かれず、表示まで進む(取り消し後の先読みの広告を使う)。
+        val ad2 = FakeAd()
+        val second = async { env.ads.show(host) }
+        runCurrent()
+        env.backend.callbacks.last().onLoaded(ad2)
+        runCurrent()
+        assertTrue(ad2.log.contains("show"))
+        ad2.events!!.onDismissed()
+        runCurrent()
+        assertEquals(RewardedResult(false, true), second.await())
+    }
+
+    @Test
+    fun stuckLoadIsAbandonedAfterTimeout() = runTest {
+        val env = Env(this)
+        env.ads.preload()
+        runCurrent()
+        assertEquals(1, env.backend.callbacks.size)
+        advanceTimeBy(GoogleRewardedAds.LOAD_TIMEOUT_MS - 1)
+        runCurrent()
+        env.ads.preload()
+        runCurrent()
+        assertEquals("上限の前は新しく読み込まない", 1, env.backend.callbacks.size)
+        advanceTimeBy(2)
+        runCurrent()
+        env.ads.preload()
+        runCurrent()
+        assertEquals("上限を過ぎたら次の preload で読み込み直す", 2, env.backend.callbacks.size)
+
+        // 遅れて届いた1回目の広告は捨てる。2回目の広告だけが使われる。
+        val late = FakeAd()
+        env.backend.callbacks[0].onLoaded(late)
+        env.ads.preload()
+        runCurrent()
+        assertEquals(2, env.backend.callbacks.size)
+        val ad2 = FakeAd()
+        env.backend.callbacks[1].onLoaded(ad2)
+        val result = async { env.ads.show(host) }
+        runCurrent()
+        assertTrue(ad2.log.contains("show"))
+        assertTrue(late.log.isEmpty())
+        ad2.events!!.onDismissed()
+        runCurrent()
+        assertEquals(RewardedResult(false, true), result.await())
+    }
+
+    @Test
+    fun cancelledScopeDoesNotLeaveLoadingBehind() = runTest {
+        val env = Env(this)
+        env.scopeJob.cancel()
+        // 本体が走らずに取り消されても、読み込みの記録は残らず、待っている show は時間切れを待たずに返る。
+        val result = async { env.ads.show(host) }
+        runCurrent()
+        assertTrue(result.isCompleted)
+        assertEquals(0L, currentTime)
+        assertEquals(RewardedResult(false, false), result.await())
+        assertEquals(0, env.backend.callbacks.size)
     }
 }

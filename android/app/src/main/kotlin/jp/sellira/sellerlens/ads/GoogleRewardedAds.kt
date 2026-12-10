@@ -13,6 +13,8 @@ import jp.sellira.sellerlens.models.AdSlot
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
@@ -41,6 +43,7 @@ class GoogleRewardedAds internal constructor(
     private val isDebug: Boolean,
     private val scope: CoroutineScope,
     private val acquireTimeoutMs: Long = ACQUIRE_TIMEOUT_MS,
+    private val loadTimeoutMs: Long = LOAD_TIMEOUT_MS,
 ) : RewardedAds {
 
     constructor(
@@ -64,16 +67,25 @@ class GoogleRewardedAds internal constructor(
     private val lock = Any()
     private var held: LoadedRewardedAd? = null
 
-    /** 進行中の読み込みの完了(成功・失敗どちらでも)。無ければ null。 */
-    private var loading: CompletableDeferred<Unit>? = null
+    /** 読み込み1回分。完了([done])は成功・失敗・時間切れのどれでも立つ。 */
+    private class Load {
+        val done = CompletableDeferred<Unit>()
+
+        @Volatile
+        var job: Job? = null
+    }
+
+    /** 進行中の読み込み。無ければ null。 */
+    private var loading: Load? = null
     private var presenting = false
 
     override fun preload() {
         if (!isEnabled) return
-        synchronized(lock) {
+        val load = synchronized(lock) {
             if (held != null || loading != null || presenting) return
-            startLoadLocked()
+            newLoadLocked()
         }
+        launchLoad(load)
     }
 
     override suspend fun show(host: PurchaseHost): RewardedResult {
@@ -95,47 +107,60 @@ class GoogleRewardedAds internal constructor(
 
     /** 保持中の広告か、読み込み中・これから始める読み込みの結果を取り出す。得られなければ null。 */
     private suspend fun acquire(): LoadedRewardedAd? {
+        var started: Load? = null
         val wait = synchronized(lock) {
             held?.let {
                 held = null
                 return it
             }
-            loading ?: startLoadLocked()
+            loading ?: newLoadLocked().also { started = it }
         }
-        wait.await()
+        // 外部の SDK を呼ぶ読み込みは、lock の外で始める。
+        started?.let(::launchLoad)
+        wait.done.await()
         return synchronized(lock) { held.also { held = null } }
     }
 
-    /** ロックの中で呼ぶ。読み込みを裏で始める。 */
-    private fun startLoadLocked(): CompletableDeferred<Unit> {
-        val done = CompletableDeferred<Unit>()
-        loading = done
-        fun finish(ad: LoadedRewardedAd?) {
-            synchronized(lock) {
-                if (loading === done) loading = null
+    /** ロックの中で呼ぶ。読み込みの記録だけを作る(始めるのは [launchLoad])。 */
+    private fun newLoadLocked(): Load = Load().also { loading = it }
+
+    /** この読み込みを終わらせる。すでに時間切れなどで放棄されていたら、届いた広告は捨てる(二重に保持しない)。 */
+    private fun finish(load: Load, ad: LoadedRewardedAd?) {
+        synchronized(lock) {
+            if (loading === load) {
+                loading = null
                 if (ad != null) held = ad
             }
-            done.complete(Unit)
         }
-        scope.launch {
+        load.done.complete(Unit)
+        load.job?.cancel()
+    }
+
+    private fun launchLoad(load: Load) {
+        val job = scope.launch {
             try {
                 val unitId = rewardedUnitId(slots(), isDebug)
-                if (unitId == null || !awaitInitialized()) return@launch finish(null)
+                if (unitId == null || !awaitInitialized()) return@launch finish(load, null)
                 backend.load(
                     unitId,
                     object : RewardedAdBackend.Callback {
-                        override fun onLoaded(ad: LoadedRewardedAd) = finish(ad)
-                        override fun onFailed() = finish(null)
+                        override fun onLoaded(ad: LoadedRewardedAd) = finish(load, ad)
+                        override fun onFailed() = finish(load, null)
                     },
                 )
+                // コールバックが来ないまま残らないよう、上限で放棄する(待っている show はすでに戻っている)。
+                delay(loadTimeoutMs)
+                finish(load, null)
             } catch (e: CancellationException) {
-                finish(null)
                 throw e
             } catch (_: Exception) {
-                finish(null)
+                finish(load, null)
             }
         }
-        return done
+        load.job = job
+        if (load.done.isCompleted) job.cancel()
+        // 本体が始まる前に scope が取り消されたときも、読み込みの記録を残さない。
+        job.invokeOnCompletion { cause -> if (cause != null) finish(load, null) }
     }
 
     private suspend fun present(ad: LoadedRewardedAd, host: PurchaseHost): RewardedResult =
@@ -170,6 +195,9 @@ class GoogleRewardedAds internal constructor(
     companion object {
         /** 広告を得るまで(初期化 + 読み込み)の待ちの上限。表示中の時間には付けない(動画は長い)。 */
         const val ACQUIRE_TIMEOUT_MS = 15_000L
+
+        /** 読み込み1回の上限。過ぎたら放棄し、次の preload / show で新しく読み込む(遅れて届いた広告は捨てる)。 */
+        const val LOAD_TIMEOUT_MS = 60_000L
 
         private val NOT_PRESENTED = RewardedResult(earnedReward = false, didPresent = false)
     }
