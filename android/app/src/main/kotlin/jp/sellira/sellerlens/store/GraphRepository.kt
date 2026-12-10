@@ -49,6 +49,10 @@ class GraphRepository(
 
     suspend fun hasLocal(asin: String): Boolean = cached(asin) != null || archive.hasData(asin)
 
+    /**
+     * 読み込む。通信したときは、残量の反映(`quota.apply`)から戻りまでの間に中断(suspend)を足さない。
+     * `SearchViewModel.onGraphLoaded` が、この順序(反映 → 戻り)に頼っている。
+     */
     suspend fun load(asin: String, allowsRemoteFetch: Boolean): Result {
         cached(asin)?.let { return Result.Loaded(it) }
         archive.data(asin)?.let {

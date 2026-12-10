@@ -1186,4 +1186,70 @@ class SearchViewModelTest {
         awaitValue(vm.showsGraph, true)
         awaitValue(vm.showsGraphQuotaGuidance, false)
     }
+
+    @Test
+    fun staleGraphLoadedIsIgnored() {
+        searchLinkedWithQuota(3)
+        awaitValue(vm.showsGraph, true)
+        assertFalse(vm.uiState.value.hasLocalGraph)
+        vm.onGraphLoaded("B0OTHERASIN")
+        assertFalse(vm.uiState.value.hasLocalGraph)
+    }
+
+    @Test
+    fun newSearchResetsLocalGraphFlag() {
+        localGraphs += "B000000001"
+        searchLinkedWithQuota(3)
+        assertTrue(vm.uiState.value.hasLocalGraph)
+        // 2件目は応答を遅らせず、検索の開始直後の状態を見るため、結果の入れ替え前に失敗させる。
+        nowMs += 2_000
+        enqueue("""{"error":"x"}""", code = 500)
+        vm.submitManual("4901234567895")
+        val s = awaitIdle()
+        assertFalse(s.hasLocalGraph)
+    }
+
+    // ---- オファー一覧 ----
+
+    private fun spapiBody() = File("src/test/resources/fixtures/search-spapi.json").readText()
+
+    @Test
+    fun offersTapOnSpapiResultOpensDetailOfSavedItem() {
+        link()
+        enqueue(spapiBody())
+        vm.submitManual("4901234567894")
+        awaitIdle()
+        awaitHistory(1)
+        vm.onOffersTap()
+        val detail = vm.uiState.value.detailItem
+        assertNotNull(detail)
+        assertEquals(historyItems()[0].id, detail?.id)
+        assertEquals("B000000002", detail?.asin)
+        assertNotNull(detail?.offersResult)
+        vm.closeDetail()
+        assertNull(vm.uiState.value.detailItem)
+    }
+
+    @Test
+    fun offersTapOnLockedResultOpensAmazonLink() {
+        val navigation = jp.sellira.sellerlens.store.AppNavigation()
+        val locked = SearchViewModel(
+            api, history, quota, cooldown, entitlements, settings, Analytics(sink), review, paywall,
+            rewardedAds = rewarded, rewardedUnitAvailable = rewardedUnit,
+            navigation = navigation,
+        )
+        enqueue(File("src/test/resources/fixtures/search-keepa.json").readText())
+        locked.submitManual("4901234567894")
+        runBlocking { withTimeout(10_000) { locked.uiState.first { it.latestResult != null } } }
+        assertFalse(navigation.opensAmazonLink.value)
+        locked.onOffersTap()
+        assertTrue(navigation.opensAmazonLink.value)
+        assertNull(locked.uiState.value.detailItem)
+    }
+
+    @Test
+    fun offersTapWithoutResultDoesNothing() {
+        vm.onOffersTap()
+        assertNull(vm.uiState.value.detailItem)
+    }
 }

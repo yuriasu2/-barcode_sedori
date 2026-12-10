@@ -26,7 +26,7 @@ data class ScanHistoryItem(
     val releaseDate: String? = null,
     /** 新品/中古の出品者数。履歴からの詳細表示は API を呼び直さず、この保存値だけで描く。 */
     val sellerCounts: ProfitInputs.ConditionCounts? = null,
-    /** 段階4で使う。段階1では常に null。 */
+    /** SP-API 経路の検索で同梱されたオファー一覧。Keepa 経路・古い保存形式では null(商品詳細はロック表示)。 */
     val offersResult: OffersResult? = null,
     /** 段階4で使う。段階1では常に null。 */
     val profitAlertTriggered: Boolean? = null,
@@ -51,6 +51,7 @@ data class ScanHistoryItem(
             listPrice = result.profitInputs?.listPrice,
             releaseDate = result.releaseDate,
             sellerCounts = result.profitInputs?.sellerCounts,
+            offersResult = result.offers,
         )
     }
 }

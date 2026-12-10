@@ -34,7 +34,7 @@ Android 版は段階3まで実装済みです(検索・バーコードと OCR �
 | OCR検索 | 印字された ISBN / JAN の数字をカメラで読み取る。バーコードが汚れていても使える | 無料は1日5回、Proは無制限 |
 | 手入力検索 | 検索欄から入力。10桁 ISBN は13桁へ自動変換 | 無料枠を消費 |
 | 価格表示 | 新品・中古・Amazon 本体の価格、ランキング、定価、発売日。日本の Keepa の最安値は送料込み | 無料 |
-| 出品者ごとの価格一覧(オファー) | 新品・中古の出品者別価格を送料込みの安い順に表示。未連携の場合は鍵表示で連携へ誘導 | 要連携(無料プランでも可) |
+| 出品者ごとの価格一覧(オファー) | 新品・中古の出品者別価格を送料込みの安い順に表示。未連携の場合は簡易価格とぼかした見本で連携へ誘導 | 要連携(無料プランでも可) |
 | Keepa グラフ | 価格(Amazon/新品/中古)とランキング、出品者数(新品/中古/コレクター)の推移。期間は 1ヶ月/3ヶ月/1年/全期間 | 無料は無料枠を消費、Proは無制限 |
 | リンクボタン | 仕入れリストへ追加・Amazon・メルカリ・価格.com・楽天市場・Yahoo!ショッピング・ヤフオク・ラクマ・Keepa の9種から選んで並べ替え。アプリ内ブラウザで開く | 無料(仕入れリスト追加はPro) |
 | 検索クールダウン | 共有 Keepa キーを使う検索は7秒、Amazon 連携済み(または Pro で自前 Keepa キー設定済み)は1秒 | - |
@@ -261,7 +261,7 @@ adb shell am start -n jp.sellira.sellerlens/.MainActivity --ei debugTab 3   # �
   - `--es debugSearchCode <コード>` 検索タブでそのコードを検索(接続先が開発機のときだけ有効)。`--ei debugTab 0〜3` タブ。
   - `--es debugFakeBilling trial|notrial|unavailable|pending|cancel|off` 偽の Google Play Billing(`DebugFakeBillingGateway`)。接続先が開発機のときだけ値を返し、「購入あり」はプロセスのメモリにだけ持つ(アプリを起動し直すと購入なしに戻る)。選んだ値は保存され、**反映は次の起動から**(1回目の起動で保存し、もう一度起動する)。
   - `--ez debugForcePro true|false` 画面だけ Pro にする(サーバーは無料利用者として扱う。設定の「【開発用】Proとして扱う」と同じ)。確認後は `--ez debugForcePro false` で戻す。
-- 偽サーバーの `/debug/…`(GET。詳細は `fake_server.py` の冒頭コメント): `/debug/graph?fail=1&rich=1`(グラフの失敗・長い履歴)、`/debug/rank?value=N`(順位の差し替え)、`/debug/notice?level=&id=&url=&long=1&none=1`(告知)、`/debug/billing?mode=ok|expired|429|503|401|notfound&fail_next=N`(課金の応答)、`/debug/ads?mode=custom|empty|unknown|badimage|admob&rewarded=test|none`(広告の設定。`admob` は Google 公式のテスト用バナー、`rewarded=test` で公式のテスト用リワード)、`/debug/quota?units=N`(無料枠の残量)、`/debug/grant?after=N`(リワードの付与。`after` は次の N 回目の `/api/quota` で +5)、`/debug/oauth?mode=ok|tamper|plain|empty_seller`(Amazon 連携の戻りの URL。直近の `/oauth/login` の公開鍵で本物と同じ暗号化をするので Node が要る)。ほかに `GET /oauth/login`・`GET /api/spapi/test`・`GET /api/keepa-test`(`X-Keepa-Key: fake-keepa-key` で成功)、 `POST /api/billing/*`、`POST /api/ads/event`、`POST /api/admin/quota-reset`(`X-Admin-Token` が偽の値のとき)、計測の受け口(`POST /i/v1/analytics/events`)に応答します。
+- 偽サーバーの `/debug/…`(GET。詳細は `fake_server.py` の冒頭コメント): `/debug/graph?fail=1&rich=1`(グラフの失敗・長い履歴)、`/debug/rank?value=N`(順位の差し替え)、`/debug/offers?many=1`(連携済みの検索の新品オファーを8件にする。`many=0` で戻す)、`/debug/notice?level=&id=&url=&long=1&none=1`(告知)、`/debug/billing?mode=ok|expired|429|503|401|notfound&fail_next=N`(課金の応答)、`/debug/ads?mode=custom|empty|unknown|badimage|admob&rewarded=test|none`(広告の設定。`admob` は Google 公式のテスト用バナー、`rewarded=test` で公式のテスト用リワード)、`/debug/quota?units=N`(無料枠の残量)、`/debug/grant?after=N`(リワードの付与。`after` は次の N 回目の `/api/quota` で +5)、`/debug/oauth?mode=ok|tamper|plain|empty_seller`(Amazon 連携の戻りの URL。直近の `/oauth/login` の公開鍵で本物と同じ暗号化をするので Node が要る)。ほかに `GET /oauth/login`・`GET /api/spapi/test`・`GET /api/keepa-test`(`X-Keepa-Key: fake-keepa-key` で成功)、 `POST /api/billing/*`、`POST /api/ads/event`、`POST /api/admin/quota-reset`(`X-Admin-Token` が偽の値のとき)、計測の受け口(`POST /i/v1/analytics/events`)に応答します。
 - AdMob は Google 公式のテスト用 ID(アプリ ID・バナー・リワード)だけで確認します。本番の広告ユニット ID はコードにも偽サーバーにも書きません。テスト広告でも、確認に必要な回数を超えてタップしないでください。
 - `android/local.properties`(git 管理外)に書く項目は次の3つです。どれも無くてもビルドは通ります。値はコミットしないでください。
   - `posthog.apiKey`: PostHog のプロジェクトキー。**リリースビルドだけ**に入ります。無いリリースは計測の初期化も送信もしません。デバッグ版は常に送信せず、ログにイベント名だけ出します(`-PposthogDebugHost=http://10.0.2.2:8787` を付けたときだけ、そのホスト=偽サーバーへ送る)。
@@ -501,6 +501,7 @@ LP(sellira.jp、プライバシーポリシー、お知らせページ、お問�
 
 新しいものを上に追記します(日付、1〜2行)。
 
+- 2026-12-11 Android 版にオファー一覧(出品者ごとの価格)を追加: 検索結果と商品詳細に新品・中古の2枚のパネルを置き、連携済みなら送料込みの安い順に全件(5行を超える分はパネル内でスクロール)、未連携なら簡易価格・ぼかした見本・「価格一覧はAmazon連携で表示」(鍵のアイコンは置かない。押すと連携画面)。SP-API の結果のパネルを押すと商品詳細へ。履歴にオファーを保存する(古い履歴はロック表示)。偽サーバーに `/debug/offers?many=1`(新品オファーを8件にする)を追加。
 - 2026-12-11 Android 版で、Amazon 連携済みの無料利用者のグラフ取得に対応: 取得の前に5秒待ち(待っている間に別の商品へ移ると通信しない)、端末に無く1日の枠も尽きたときは通信せずに「グラフの表示は1日◯回まで。Proなら無制限」のボタンでペイウォールへ案内。取得で最後の1回を使っても、いま取れたグラフは表示し続ける。
 - 2026-12-10 Android 版の検索に Amazon 連携・Keepa キーの有無を反映: 連携済みなら無料枠なし・待ち時間1秒(Pro + 自前の Keepa キーも1秒)。無料枠切れの表示に「Amazon連携でスキャン無制限」、待ち時間の表示に連携の案内、混雑カードに連携(未連携)/Keepa キー設定(連携済みの Pro でキー未設定)の案内を追加。偽サーバーは連携済みのグラフ取得で quota を返さないようにした。
 - 2026-12-10 Android 版に Keepa 連携の画面を追加(設定 →「連携」→「Keepa連携」。Pro のみ。無料のときは鍵つきの行からペイウォールが開く)。自分の Keepa API キーを「保存」で確定し、「キーを削除」と接続テスト(残トークン数を表示)ができる。キーは常に伏せ字で、入力中の文字列は画面の保存状態に載せず、画面を閉じると保存済みの値に戻る。設定タブの下位画面の切り替えを `SettingsRoute` に整理。偽サーバーに `/api/keepa-test` を追加。

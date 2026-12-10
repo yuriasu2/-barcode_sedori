@@ -126,6 +126,16 @@
     <string name="mini_chart_loading_description">ランキンググラフを読み込み中</string>
     <string name="mini_chart_missing_description">ランキンググラフ未取得</string>
     <string name="mini_chart_description">直近1年間の保存済みランキング推移</string>
+    <string name="offers_new">新品</string>
+    <string name="offers_used">中古</string>
+    <string name="offers_empty">オファーがありません</string>
+    <string name="offers_locked_note">価格一覧はAmazon連携で表示</string>
+    <string name="offers_dummy_condition_1">新品</string>
+    <string name="offers_dummy_price_1">¥1,480</string>
+    <string name="offers_dummy_condition_2">非常に良い</string>
+    <string name="offers_dummy_price_2">¥1,280</string>
+    <string name="offers_dummy_condition_3">良い</string>
+    <string name="offers_dummy_price_3">¥980</string>
     <string name="detail_title">商品詳細</string>
     <string name="detail_graph_unavailable">グラフは検索時に取得してないため表示できません。</string>
     <string name="summary_jan">JAN</string>

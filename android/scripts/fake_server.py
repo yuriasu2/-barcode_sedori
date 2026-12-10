@@ -28,6 +28,9 @@ graph_fail = False
 graph_rich = False
 # GET /debug/rank?value=1234567 で、以後の検索応答の順位(salesRank)を差し替える(桁数の多い行の見た目確認用)。value を付けなければ戻す。
 rank_override = None
+# GET /debug/offers?many=1 で、以後の連携済みの検索応答(search-spapi.json)の新品オファーを8件に増やす(6件以上の「▼」とスクロールの確認用。
+# fixture のファイルは書き換えず、応答を返すときに増やす。同じ内容の行も含む)。many=0 で戻す。
+offers_many = False
 # GET /debug/notice?level=warning&id=x&url=https://example.com&long=1 で、以後の /api/notice の応答を差し替える(none=1 で告知なし)。引数なしで戻す。
 notice_override = None
 # 課金の偽物。GET /debug/billing?mode=ok|expired|429|503|401|notfound で verify / refresh の応答を切り替え、
@@ -190,7 +193,7 @@ class Handler(BaseHTTPRequestHandler):
         return True
 
     def do_GET(self):
-        global remaining, rank_override, notice_override, billing_mode, billing_fail_next, ads_mode, rewarded_mode, grant_after
+        global remaining, rank_override, notice_override, billing_mode, billing_fail_next, ads_mode, rewarded_mode, grant_after, offers_many
         url = urlparse(self.path)
         query = parse_qs(url.query)
         # 連携の経路は pk・戻りの URL・連携のヘッダーの値を出さない(有無だけ)。
@@ -288,6 +291,11 @@ class Handler(BaseHTTPRequestHandler):
                     data["quota"] = {"unitsRemaining": remaining}
                 if rank_override is not None:
                     data["salesRank"] = rank_override
+                if linked and offers_many and data.get("offers"):
+                    base = {"shipping": 0, "condition": "new", "isBuyBox": False, "isAmazon": False}
+                    prices = [1500, 1480, 1480, 1620, 1700, 1750, 1800, 1999]
+                    data["offers"]["new"] = [dict(base, price=v, landed=v, isAmazon=(i == 3)) for i, v in enumerate(prices)]
+                    data["offers"]["newCount"] = len(prices)
                 if not pro and not linked:
                     remaining = max(0, remaining - 1)
                 self.reply(200, data)
@@ -296,6 +304,9 @@ class Handler(BaseHTTPRequestHandler):
             graph_fail = query.get("fail", ["0" if not graph_fail else "1"])[0] == "1"
             graph_rich = query.get("rich", ["0" if not graph_rich else "1"])[0] == "1"
             self.reply(200, {"fail": graph_fail, "rich": graph_rich})
+        elif url.path == "/debug/offers":
+            offers_many = query.get("many", ["0"])[0] == "1"
+            self.reply(200, {"many": offers_many})
         elif url.path == "/debug/rank":
             value = query.get("value", [""])[0]
             rank_override = int(value) if value.isdigit() else None

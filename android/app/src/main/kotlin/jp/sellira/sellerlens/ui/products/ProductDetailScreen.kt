@@ -41,12 +41,13 @@ import jp.sellira.sellerlens.ui.common.ProductSummaryHeader
 import jp.sellira.sellerlens.ui.common.openInBrowser
 import jp.sellira.sellerlens.ui.links.LinkButtonsRow
 import jp.sellira.sellerlens.ui.links.LinkUrlBuilder
+import jp.sellira.sellerlens.ui.offers.OffersPanels
 
 private val CardShape = RoundedCornerShape(14.dp)
 
 /**
  * 商品詳細(履歴の1行を押したとき)。スキャン時に保存した内容だけで描き、検索し直さない(通信しない)。
- * 上から ヘッダー → リンクボタン → グラフ。オファーの一覧は段階4。
+ * 上から ヘッダー → オファーのパネル → リンクボタン → グラフ。オファーは保存した値だけで描く(保存が無ければロック表示)。
  */
 @Composable
 fun ProductDetailScreen(
@@ -87,6 +88,17 @@ fun ProductDetailScreen(
                 releaseDate = item.releaseDate,
                 dateLabel = stringResource(R.string.summary_scanned_date),
                 dateMillis = item.scannedAt,
+            )
+            // オファーの保存が無い(Keepa 経路・連携前の履歴)ときはロック表示。ロック中だけ押せて、連携画面を開く。
+            val locked = item.offersResult == null
+            OffersPanels(
+                offers = item.offersResult,
+                locked = locked,
+                simpleNew = item.prices?.new,
+                simpleUsed = item.prices?.used,
+                fallbackCounts = item.sellerCounts,
+                onTap = { container.navigation.setOpensAmazonLink(true) },
+                isActionable = locked,
             )
             // 詳細では設定に関わらず全種類(型番検索の設定も効かず、検索語は常にタイトル)。
             // 仕入れボタンは仕入れリストを作る段階まで出さない。

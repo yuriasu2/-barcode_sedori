@@ -11,6 +11,7 @@ import jp.sellira.sellerlens.api.ApiClient
 import jp.sellira.sellerlens.api.ApiError
 import jp.sellira.sellerlens.billing.PurchaseHost
 import jp.sellira.sellerlens.models.CodeType
+import jp.sellira.sellerlens.models.OfferDisplay
 import jp.sellira.sellerlens.models.ScanHistoryItem
 import jp.sellira.sellerlens.models.SearchResult
 import jp.sellira.sellerlens.scanner.ScanEmitter
@@ -19,6 +20,7 @@ import jp.sellira.sellerlens.store.PaywallController
 import jp.sellira.sellerlens.store.ReviewPromptController
 import jp.sellira.sellerlens.store.ScanHistoryStore
 import jp.sellira.sellerlens.store.ScanQuotaStore
+import jp.sellira.sellerlens.store.AppNavigation
 import jp.sellira.sellerlens.store.BusyGuidance
 import jp.sellira.sellerlens.store.SearchCooldownStore
 import jp.sellira.sellerlens.store.SearchPolicy
@@ -66,6 +68,8 @@ data class SearchUiState(
     val rewardedAdAlert: RewardedAdAlert? = null,
     /** 検索結果の商品のグラフが端末にあるか(検索成功の直後に調べる。グラフを取得できたら true にする)。 */
     val hasLocalGraph: Boolean = false,
+    /** 開いている商品詳細(オファーのパネルを押したとき)。非 null の間は検索タブの中身の代わりに商品詳細を出す。 */
+    val detailItem: ScanHistoryItem? = null,
 )
 
 /**
@@ -92,6 +96,8 @@ class SearchViewModel(
     private val adsAllowed: StateFlow<Boolean> = MutableStateFlow(true),
     /** 検索結果の ASIN のグラフが端末(メモリ・保存ファイル)にあるか。あれば通信せずに描けるので、残量に関わらず出す。 */
     private val hasLocalGraph: suspend (String) -> Boolean = { false },
+    /** ロック中のオファーのパネルを押したときに Amazon 連携の画面を開く。 */
+    private val navigation: AppNavigation = AppNavigation(),
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SearchUiState())
@@ -169,6 +175,9 @@ class SearchViewModel(
 
     /** 直近の検索の入力元。混雑のあとの再試行で、同じ入力元として数えるために持つ。メインスレッド専用。 */
     private var lastSearchSource = SearchSource.MANUAL
+
+    /** 表示中の結果に対応する履歴の項目(商品詳細に渡す。履歴へ保存したものと同じ id)。[lock] で守る。 */
+    private var latestItem: ScanHistoryItem? = null
 
     init {
         // 枠が尽きたら、枠を使う OCR をやめてバーコードへ戻す。
@@ -278,8 +287,10 @@ class SearchViewModel(
                     isSearching = true,
                     latestScannedCode = code,
                     hasLocalGraph = false,
+                    detailItem = null,
                 )
             }
+            latestItem = null
             ++generation
         }
         viewModelScope.launch {
@@ -308,15 +319,16 @@ class SearchViewModel(
             } catch (_: Exception) {
                 false
             }
+            // 履歴の項目は先に作る(商品詳細へ渡すものと保存するものを同じ id にするため)。
+            val item = if (result.codeType != CodeType.UNRESOLVED) ScanHistoryItem.from(code, result) else null
             // 結果の表示を履歴の書き込み(全チャンクの読み直しを伴う)で待たせない。
             synchronized(lock) {
                 if (generation == myGeneration) {
+                    latestItem = item
                     _uiState.update { it.copy(latestResult = result, isSearching = false, hasLocalGraph = local) }
                 }
             }
-            if (result.codeType != CodeType.UNRESOLVED) {
-                history.add(ScanHistoryItem.from(code, result))
-            }
+            if (item != null) history.add(item)
         }
     }
 
@@ -403,6 +415,25 @@ class SearchViewModel(
     fun onGraphLoaded(asin: String) {
         if (_uiState.value.latestResult?.asin != asin) return
         _uiState.update { it.copy(hasLocalGraph = true) }
+    }
+
+    /**
+     * オファーのパネルを押した。ロック中(Keepa 経路)は Amazon 連携の画面を開き、
+     * SP-API 経路の結果なら商品詳細を開く(それ以外は何もしない)。
+     */
+    fun onOffersTap() {
+        val result = _uiState.value.latestResult ?: return
+        if (OfferDisplay.isLocked(result.offers, result.asin)) {
+            navigation.setOpensAmazonLink(true)
+            return
+        }
+        if (result.asin == null || result.source != "spapi") return
+        val item = synchronized(lock) { latestItem } ?: return
+        _uiState.update { it.copy(detailItem = item) }
+    }
+
+    fun closeDetail() {
+        _uiState.update { it.copy(detailItem = null) }
     }
 
     /** グラフ枠切れの案内ボタン。 */

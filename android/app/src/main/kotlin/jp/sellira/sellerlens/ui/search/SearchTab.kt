@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
@@ -78,7 +79,10 @@ import jp.sellira.sellerlens.ui.chart.GraphRangeSegment
 import jp.sellira.sellerlens.ui.chart.PriceHistoryChart
 import jp.sellira.sellerlens.ui.common.findActivity
 import jp.sellira.sellerlens.ui.common.launchInAppReview
+import jp.sellira.sellerlens.models.OfferDisplay
 import jp.sellira.sellerlens.ui.common.openInBrowser
+import jp.sellira.sellerlens.ui.offers.OffersPanels
+import jp.sellira.sellerlens.ui.products.ProductDetailScreen
 import java.lang.ref.WeakReference
 
 /**
@@ -109,6 +113,7 @@ fun SearchTab(
                 rewardedUnitAvailable = container.rewardedUnitAvailable,
                 adsAllowed = container.adsAllowed,
                 hasLocalGraph = container.graphs::hasLocal,
+                navigation = container.navigation,
             ) as T
         },
     )
@@ -129,6 +134,10 @@ fun SearchTab(
     val pendingDebugCode by container.navigation.pendingDebugSearchCode.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var searchText by rememberSaveable { mutableStateOf("") }
+    // 商品詳細を開いている間は中身を作り直すので、スクロール位置は外に持つ(戻ったときに元の位置へ戻す)。
+    val scrollState = rememberScrollState()
+    val detail = state.detailItem
+    BackHandler(enabled = detail != null) { viewModel.closeDetail() }
 
     // カメラの許可。最初に表示したとき、許可が無ければプロセスにつき1回だけ OS のダイアログで求める。
     // 画面が前面に戻るたびに状態を読み直す(設定アプリで許可して戻ったら案内が消えてカメラが動く)。
@@ -201,117 +210,136 @@ fun SearchTab(
 
     // 広告(search_ad)は縦スクロールの外、いちばん下に置く。
     Column(modifier = modifier.fillMaxSize().imePadding()) {
-        Column(modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
-            SearchBar(
-                text = searchText,
-                onTextChange = { searchText = it },
-                onSubmit = viewModel::submitManual,
-            )
+        if (detail != null) {
+            // 検索タブの中身の代わりに商品詳細を出す(カメラも画面から外れて止まる)。広告は下に残す。
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                ProductDetailScreen(detail, container, onBack = viewModel::closeDetail, modifier = Modifier.fillMaxSize())
+            }
+        } else {
+            Column(modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(scrollState)) {
+                SearchBar(
+                    text = searchText,
+                    onTextChange = { searchText = it },
+                    onSubmit = viewModel::submitManual,
+                )
 
-            Box(modifier = Modifier.fillMaxWidth().height(cameraHeight)) {
-                ScannerView(
-                    isActive = hasCameraPermission && !isQuotaExhausted && paywallTrigger == null && !opensAmazonLink,
-                    isOcrMode = state.scanMode == ScanMode.OCR,
-                    onDetected = viewModel::onDetected,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                ScanModeToggle(
-                    selected = state.scanMode,
-                    ocrExhausted = ocrExhausted,
-                    onSelect = viewModel::setScanMode,
-                    modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged { toggleHeightPx = it.height },
-                )
-                CooldownPill(
-                    notice = state.cooldownNotice,
-                    hint = if (showsCooldownHint) stringResource(R.string.cooldown_hint_link) else null,
-                    onExpire = viewModel::clearCooldownNotice,
-                    modifier = Modifier.align(Alignment.Center),
-                )
-                if (isQuotaExhausted) {
-                    QuotaExhaustedOverlay(
-                        bottomReserved = with(LocalDensity.current) { toggleHeightPx.toDp() },
-                        onContentHeight = { quotaContentPx = it },
-                        actions = buildList {
-                            add(
-                                QuotaAction(
-                                    title = stringResource(R.string.quota_upgrade_title),
-                                    subtitle = stringResource(R.string.quota_upgrade_subtitle),
-                                    icon = Icons.Filled.Star,
-                                    emphasized = true,
-                                    enabled = true,
-                                    onClick = viewModel::showQuotaPaywall,
-                                ),
-                            )
-                            if (showsRewardedAdOption) {
-                                val processing = state.isProcessingRewardedAd
+                Box(modifier = Modifier.fillMaxWidth().height(cameraHeight)) {
+                    ScannerView(
+                        isActive = hasCameraPermission && !isQuotaExhausted && paywallTrigger == null && !opensAmazonLink && detail == null,
+                        isOcrMode = state.scanMode == ScanMode.OCR,
+                        onDetected = viewModel::onDetected,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    ScanModeToggle(
+                        selected = state.scanMode,
+                        ocrExhausted = ocrExhausted,
+                        onSelect = viewModel::setScanMode,
+                        modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged { toggleHeightPx = it.height },
+                    )
+                    CooldownPill(
+                        notice = state.cooldownNotice,
+                        hint = if (showsCooldownHint) stringResource(R.string.cooldown_hint_link) else null,
+                        onExpire = viewModel::clearCooldownNotice,
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+                    if (isQuotaExhausted) {
+                        QuotaExhaustedOverlay(
+                            bottomReserved = with(LocalDensity.current) { toggleHeightPx.toDp() },
+                            onContentHeight = { quotaContentPx = it },
+                            actions = buildList {
                                 add(
                                     QuotaAction(
-                                        title = stringResource(if (processing) R.string.quota_rewarded_processing_title else R.string.quota_rewarded_title),
-                                        subtitle = if (processing) stringResource(R.string.quota_rewarded_processing_subtitle) else null,
-                                        icon = Icons.Filled.PlayArrow,
-                                        emphasized = false,
-                                        enabled = !processing,
-                                        onClick = {
-                                            // Activity は広告を出す直前にだけ取り出す。ViewModel には弱い参照だけを渡す。
-                                            val activity = WeakReference(context.findActivity())
-                                            viewModel.startRewardedAdFlow(PurchaseHost { requireNotNull(activity.get()) })
-                                        },
-                                    ),
-                                )
-                            }
-                            if (showsAmazonLinkOption) {
-                                add(
-                                    QuotaAction(
-                                        title = stringResource(R.string.quota_link_title),
-                                        subtitle = stringResource(R.string.quota_link_subtitle),
-                                        icon = Icons.Filled.Link,
-                                        emphasized = false,
+                                        title = stringResource(R.string.quota_upgrade_title),
+                                        subtitle = stringResource(R.string.quota_upgrade_subtitle),
+                                        icon = Icons.Filled.Star,
+                                        emphasized = true,
                                         enabled = true,
-                                        onClick = { container.navigation.setOpensAmazonLink(true) },
+                                        onClick = viewModel::showQuotaPaywall,
                                     ),
                                 )
-                            }
-                        },
-                    )
-                } else if (!hasCameraPermission && cameraRequestResolved) {
-                    // 枠切れが優先。許可を求めている最中(ダイアログ表示中)は案内を重ねない。
-                    CameraPermissionOverlay(onOpenSettings = { openAppSettings(context) })
+                                if (showsRewardedAdOption) {
+                                    val processing = state.isProcessingRewardedAd
+                                    add(
+                                        QuotaAction(
+                                            title = stringResource(if (processing) R.string.quota_rewarded_processing_title else R.string.quota_rewarded_title),
+                                            subtitle = if (processing) stringResource(R.string.quota_rewarded_processing_subtitle) else null,
+                                            icon = Icons.Filled.PlayArrow,
+                                            emphasized = false,
+                                            enabled = !processing,
+                                            onClick = {
+                                                // Activity は広告を出す直前にだけ取り出す。ViewModel には弱い参照だけを渡す。
+                                                val activity = WeakReference(context.findActivity())
+                                                viewModel.startRewardedAdFlow(PurchaseHost { requireNotNull(activity.get()) })
+                                            },
+                                        ),
+                                    )
+                                }
+                                if (showsAmazonLinkOption) {
+                                    add(
+                                        QuotaAction(
+                                            title = stringResource(R.string.quota_link_title),
+                                            subtitle = stringResource(R.string.quota_link_subtitle),
+                                            icon = Icons.Filled.Link,
+                                            emphasized = false,
+                                            enabled = true,
+                                            onClick = { container.navigation.setOpensAmazonLink(true) },
+                                        ),
+                                    )
+                                }
+                            },
+                        )
+                    } else if (!hasCameraPermission && cameraRequestResolved) {
+                        // 枠切れが優先。許可を求めている最中(ダイアログ表示中)は案内を重ねない。
+                        CameraPermissionOverlay(onOpenSettings = { openAppSettings(context) })
+                    }
                 }
-            }
 
-            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                ResultArea(
-                    state = state,
-                    linkKinds = linkKinds,
-                    searchByModelNumber = searchByModelNumber,
-                    onRetry = viewModel::retryAfterBusy,
-                    busyGuidance = busyGuidance,
-                    onOpenAmazonLink = { container.navigation.setOpensAmazonLink(true) },
-                    onOpenSettingsTab = { container.navigation.selectTab(3) },
-                    onOpenLink = { openInBrowser(context, it) },
-                )
-            }
-
-            val graphAsin = state.latestResult?.asin
-            if (showsGraph && graphAsin != null) {
-                Column(
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    PriceHistoryChart(
-                        asin = graphAsin,
-                        range = state.graphRange,
-                        graphs = container.graphs,
-                        onQuotaExceeded = viewModel::onGraphQuotaExceeded,
-                        onLoaded = { viewModel.onGraphLoaded(graphAsin) },
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    ResultArea(
+                        state = state,
+                        linkKinds = linkKinds,
+                        searchByModelNumber = searchByModelNumber,
+                        onRetry = viewModel::retryAfterBusy,
+                        busyGuidance = busyGuidance,
+                        onOpenAmazonLink = { container.navigation.setOpensAmazonLink(true) },
+                        onOpenSettingsTab = { container.navigation.selectTab(3) },
+                        onOpenLink = { openInBrowser(context, it) },
                     )
-                    GraphRangeSegment(selected = state.graphRange, onSelect = viewModel::setGraphRange)
+                    // 結果カードの下・グラフの上。連携済みなら全オファー、未連携なら見本つきのロック表示。
+                    state.latestResult?.let { result ->
+                        OffersPanels(
+                            offers = result.offers,
+                            locked = OfferDisplay.isLocked(result.offers, result.asin),
+                            simpleNew = result.prices?.new,
+                            simpleUsed = result.prices?.used,
+                            fallbackCounts = result.profitInputs?.sellerCounts,
+                            onTap = viewModel::onOffersTap,
+                            modifier = Modifier.padding(top = 12.dp),
+                        )
+                    }
                 }
-            } else if (showsGraphQuotaGuidance && graphAsin != null) {
-                GraphQuotaGuidanceButton(
-                    dailyUnits = quotaState.baseDailyUnitsToday,
-                    onClick = viewModel::onGraphQuotaGuidanceTap,
-                )
+
+                val graphAsin = state.latestResult?.asin
+                if (showsGraph && graphAsin != null) {
+                    Column(
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        PriceHistoryChart(
+                            asin = graphAsin,
+                            range = state.graphRange,
+                            graphs = container.graphs,
+                            onQuotaExceeded = viewModel::onGraphQuotaExceeded,
+                            onLoaded = { viewModel.onGraphLoaded(graphAsin) },
+                        )
+                        GraphRangeSegment(selected = state.graphRange, onSelect = viewModel::setGraphRange)
+                    }
+                } else if (showsGraphQuotaGuidance && graphAsin != null) {
+                    GraphQuotaGuidanceButton(
+                        dailyUnits = quotaState.baseDailyUnitsToday,
+                        onClick = viewModel::onGraphQuotaGuidanceTap,
+                    )
+                }
             }
         }
         SearchAdSlot(container)
