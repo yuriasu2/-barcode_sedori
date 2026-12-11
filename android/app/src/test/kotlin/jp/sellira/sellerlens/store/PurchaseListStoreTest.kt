@@ -279,4 +279,75 @@ class PurchaseListStoreTest {
         s.load()
         assertEquals(2, s.items.value.size)
     }
+
+    /** io の仕事を実行した直後に呼び出し側を取り消す(書き込みは済み、結果の受け取りだけが取り消しに当たる状況)。 */
+    private class CancelAfterWriteDispatcher(private val delegate: kotlinx.coroutines.CoroutineDispatcher) :
+        kotlinx.coroutines.CoroutineDispatcher() {
+        var afterWrite: (() -> Unit)? = null
+
+        override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) {
+            delegate.dispatch(context) {
+                block.run()
+                afterWrite?.also { afterWrite = null }?.invoke()
+            }
+        }
+    }
+
+    private fun diskIds(): List<String> = store().also { runBlockingLoad(it) }.ids()
+
+    private fun runBlockingLoad(s: PurchaseListStore) = kotlinx.coroutines.runBlocking { s.load() }
+
+    @Test fun cancelDuringAddKeepsMemoryDiskAndCounterConsistent() = runTest {
+        val io = CancelAfterWriteDispatcher(StandardTestDispatcher(testScheduler))
+        val s = store(io = io)
+        launch { s.load() }
+        advanceUntilIdle()
+        val job = launch { s.add(draft("a")) }
+        io.afterWrite = { job.cancel() }
+        advanceUntilIdle()
+        val memory = s.ids()
+        assertEquals(listOf("a"), memory)
+        assertEquals(memory, diskIds())
+        assertEquals(if (memory.isEmpty()) null else 1, prefs.getInt("purchaseList.skuSeqLastSequence"))
+        val next = launch { s.add(draft("b")) }
+        advanceUntilIdle()
+        next.join()
+        assertEquals(memory.size + 1, s.items.value.size)
+        assertEquals(s.items.value.size, s.items.value.map { it.skuSequence }.toSet().size)
+        assertEquals(s.ids(), diskIds())
+        assertTrue(s.ids().containsAll(memory))
+    }
+
+    @Test fun cancelDuringMarkListedKeepsListedMark() = runTest {
+        val io = CancelAfterWriteDispatcher(StandardTestDispatcher(testScheduler))
+        val s = store(io = io)
+        launch { s.load() }
+        advanceUntilIdle()
+        launch { s.add(draft("a")) }
+        advanceUntilIdle()
+        val job = launch { s.markListed("a", "SKU-1", 99L) }
+        io.afterWrite = { job.cancel() }
+        advanceUntilIdle()
+        val inMemory = s.items.value.first { it.id == "a" }.isListed
+        val onDisk = store().also { runBlockingLoad(it) }.items.value.first { it.id == "a" }.isListed
+        assertEquals(onDisk, inMemory)
+        launch { s.add(draft("b")) }
+        advanceUntilIdle()
+        assertTrue(inMemory)
+        assertTrue(s.items.value.first { it.id == "a" }.isListed)
+        assertEquals(inMemory, store().also { runBlockingLoad(it) }.items.value.first { it.id == "a" }.isListed)
+    }
+
+    @Test fun unreadableFileThatIsNotJsonIsNeitherMovedNorOverwritten() = runTest {
+        // items.json がディレクトリ: 読み取りは IOException になる(JSON の不正ではない)
+        File(dir, "items.json").mkdirs()
+        val s = store()
+        s.load()
+        assertTrue(s.items.value.isEmpty())
+        assertTrue(dir.listFiles().orEmpty().none { it.name.startsWith("items.corrupt-") })
+        assertTrue(File(dir, "items.json").isDirectory)
+        assertNull(s.add(draft("a")))
+        assertTrue(File(dir, "items.json").isDirectory)
+        assertTrue(s.items.value.isEmpty())
+    }
 }

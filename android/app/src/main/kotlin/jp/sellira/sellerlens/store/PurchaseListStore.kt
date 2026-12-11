@@ -13,20 +13,22 @@ import jp.sellira.sellerlens.models.PurchaseListItem
 import jp.sellira.sellerlens.models.SkuGenerator
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
 
 /**
  * 仕入れリストの保存(iOS の PurchaseListStore と同じ内容)。`directory/items.json` に全件を1ファイルで持つ。
  * すべての変更は1つの [Mutex] で直列にし、ファイルの読み書きは [io] で行う。
  * 保存に失敗したときはメモリも枝番のカウンタも変えず、失敗を返す。
- * 読めないファイルは `items.corrupt-<epochMs>.json` へ退避してから空で始める(上書きしない)。
- * 退避できなかったときは、壊れたファイルを守るため以後の保存をすべて失敗にする。
+ * JSON として解釈できないファイルは `items.corrupt-<epochMs>.json` へ退避してから空で始める(上書きしない)。
+ * 退避できなかったとき、およびファイルを読み取れなかったとき(JSON の不正ではない)は、ファイルを守るため以後の保存をすべて失敗にする。
  */
 class PurchaseListStore(
     private val directory: File,
@@ -75,14 +77,18 @@ class PurchaseListStore(
                 counterDate = today
                 counterSequence = sequence
             }
-            if (!persist(assigned + _items.value)) return@withLock emptyList()
-            _items.value = assigned + _items.value
-            prefs.put(SEQ_DATE_KEY, counterDate)
-            prefs.put(SEQ_LAST_KEY, counterSequence)
-            repeat(assigned.size) {
-                analytics.capture(AnalyticsEvent.PurchaseListAdded)
-                review.recordPurchaseListAdd()
+            val next = assigned + _items.value
+            val finalDate = counterDate
+            val finalSequence = counterSequence
+            val saved = commit(next) {
+                prefs.put(SEQ_DATE_KEY, finalDate)
+                prefs.put(SEQ_LAST_KEY, finalSequence)
+                repeat(assigned.size) {
+                    analytics.capture(AnalyticsEvent.PurchaseListAdded)
+                    review.recordPurchaseListAdd()
+                }
             }
+            if (!saved) return@withLock emptyList()
             assigned
         }
     }
@@ -133,11 +139,20 @@ class PurchaseListStore(
     fun contains(asin: String): Boolean = _items.value.any { it.asin == asin }
 
     /** mutex の中で呼ぶ。保存できたときだけメモリを置き換える。 */
-    private suspend fun replaceAll(next: List<PurchaseListItem>): Boolean {
-        if (!persist(next)) return false
-        _items.value = next
-        return true
-    }
+    private suspend fun replaceAll(next: List<PurchaseListItem>): Boolean = commit(next) {}
+
+    /**
+     * 「ファイルへの書き込み → メモリへの反映 → [afterSaved](カウンタ・計測など)」を、呼び出し側が
+     * 取り消されても最後まで実行する。途中で止まると、ディスクだけが新しくなり、次の保存で変更が消える。
+     * mutex を取ったあと・ここへ入る前の取り消しは、何も変えずに取り消しとして扱われる。
+     */
+    private suspend fun commit(next: List<PurchaseListItem>, afterSaved: () -> Unit): Boolean =
+        withContext(NonCancellable) {
+            if (!persist(next)) return@withContext false
+            _items.value = next
+            afterSaved()
+            true
+        }
 
     /** mutex の中で呼ぶ。まだ読んでいなければ読む(読む前の変更で既存のファイルを潰さないため)。 */
     private suspend fun ensureLoaded() {
@@ -154,11 +169,18 @@ class PurchaseListStore(
     private fun readFromDisk(): ReadResult {
         val source = file
         if (!source.exists()) return ReadResult(emptyList(), false)
-        try {
-            val text = source.readText(StandardCharsets.UTF_8)
-            return ReadResult(apiJson.decodeFromString(serializer, text), false)
+        // 読み取り自体の失敗(一時的な入出力エラーなど)は、中身の不正とは限らない。退避せず、触らず、保存を止める。
+        val text = try {
+            source.readText(StandardCharsets.UTF_8)
         } catch (_: Exception) {
-            // 読めない。上書きしないよう別名へ退避する。
+            return ReadResult(emptyList(), true)
+        }
+        try {
+            return ReadResult(apiJson.decodeFromString(serializer, text), false)
+        } catch (_: SerializationException) {
+            // JSON として解釈できない。上書きしないよう別名へ退避する。
+        } catch (_: IllegalArgumentException) {
+            // 同上(decodeFromString が投げる不正な入力)。
         }
         return try {
             val aside = File(directory, "items.corrupt-${System.currentTimeMillis()}.json")
