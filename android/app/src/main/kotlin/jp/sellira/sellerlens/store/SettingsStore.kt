@@ -137,6 +137,13 @@ class SettingsStore(
     private val _spApiLinkUsable = MutableStateFlow(isSpApiLinkUsable)
     val spApiLinkUsable: StateFlow<Boolean> = _spApiLinkUsable.asStateFlow()
 
+    /** 連携が有効 かつ トークンあり かつ 出品者 ID(前後の空白を除く)あり。出品できる状態。 */
+    val isListingReady: Boolean
+        get() = isSpApiLinkUsable && _spapiSellerId.value.isNotBlank()
+
+    private val _listingReady = MutableStateFlow(isListingReady)
+    val listingReady: StateFlow<Boolean> = _listingReady.asStateFlow()
+
     private val _keepaKeyUsable = MutableStateFlow(isKeepaKeyUsable)
     val keepaKeyUsable: StateFlow<Boolean> = _keepaKeyUsable.asStateFlow()
 
@@ -226,6 +233,7 @@ class SettingsStore(
 
     private fun refreshDerived() {
         _spApiLinkUsable.value = isSpApiLinkUsable
+        _listingReady.value = isListingReady
         _keepaKeyUsable.value = isKeepaKeyUsable
         _needsSpApiRelink.value = computeNeedsRelink()
     }

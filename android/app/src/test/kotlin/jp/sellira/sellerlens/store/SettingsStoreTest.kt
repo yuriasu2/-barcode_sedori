@@ -370,4 +370,40 @@ class SettingsStoreTest {
         prefs.put("settings.profitAlert.targetCondition", "x")
         assertEquals(ProfitAlertTarget.BOTH, store().profitAlert.value.targetCondition)
     }
+
+    @Test fun listingReadyNeedsLinkTokenAndSellerId() = runTest {
+        val s = store()
+        assertFalse(s.listingReady.value)
+        assertFalse(s.isListingReady)
+        assertEquals(SecretSaveResult.SAVED, s.saveSpapiLink("Atzr|x", "A1SELLER"))
+        assertTrue(s.listingReady.value)
+        assertTrue(s.isListingReady)
+        assertTrue(store().listingReady.value)
+    }
+
+    @Test fun listingReadyIsFalseWhenSellerIdIsBlank() {
+        prefs.put("settings.spapiLinkEnabled", true)
+        secure.set("spapi.refreshToken", "Atzr|x", false)
+        secure.set("spapi.sellerId", "   ", false)
+        val s = store()
+        assertTrue(s.spApiLinkUsable.value)
+        assertFalse(s.listingReady.value)
+        assertFalse(s.isListingReady)
+    }
+
+    @Test fun listingReadyBecomesFalseAfterClearAndWhenOnlyTokenIsMissing() = runTest {
+        val s = store()
+        s.saveSpapiLink("Atzr|x", "A1SELLER")
+        assertTrue(s.listingReady.value)
+        s.clearSpapiLink()
+        assertFalse(s.listingReady.value)
+        assertFalse(s.isListingReady)
+
+        // トークンだけ消えた状態(連携は有効のまま)
+        val relink = InMemorySecureStore().also { it.set("spapi.sellerId", "A1SELLER", false) }
+        val p = InMemoryKeyValueStore().also { it.put("settings.spapiLinkEnabled", true) }
+        val s2 = SettingsStore(p, relink, true, io = io)
+        assertTrue(s2.needsSpApiRelink.value)
+        assertFalse(s2.listingReady.value)
+    }
 }

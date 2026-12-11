@@ -28,6 +28,8 @@ import jp.sellira.sellerlens.store.GraphRepository
 import jp.sellira.sellerlens.store.SearchPolicy
 import jp.sellira.sellerlens.store.HistoryChunkStorage
 import jp.sellira.sellerlens.store.KeystoreSecureStore
+import jp.sellira.sellerlens.store.ListingSettingsStore
+import jp.sellira.sellerlens.store.PurchaseListStore
 import jp.sellira.sellerlens.store.NoticeStore
 import jp.sellira.sellerlens.store.PaywallController
 import jp.sellira.sellerlens.store.ReviewPromptController
@@ -162,6 +164,12 @@ class AppContainer(context: Context) {
 
     val review: ReviewPromptController = ReviewPromptController(prefs, BuildConfig.VERSION_NAME)
 
+    /** 出品まわりの設定(説明文テンプレート・SKU 書式・送料プリセット・仕入先など)。 */
+    val listingSettings: ListingSettingsStore = ListingSettingsStore(prefs)
+
+    /** 仕入れリスト。端末内の `purchase_list/items.json` に保存する。 */
+    val purchaseList: PurchaseListStore = PurchaseListStore(File(appContext.filesDir, "purchase_list"), prefs, analytics, review)
+
     /** ペイウォールを出すかどうか。RootScreen が見て、検索・設定などが show する。 */
     val paywall: PaywallController = PaywallController(analytics, review, onShow = { purchases.clearMessages() })
 
@@ -186,6 +194,7 @@ class AppContainer(context: Context) {
 
     init {
         appScope.launch { history.load() }
+        appScope.launch { purchaseList.load() }
         // Pro かどうかはサーバーが返した pro だけで決める(billing.pro の変化をそのまま権利へ流す)。
         appScope.launch { billing.pro.collect { entitlements.setServerPro(it) } }
     }
