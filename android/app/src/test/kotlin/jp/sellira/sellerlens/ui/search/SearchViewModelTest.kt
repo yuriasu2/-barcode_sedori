@@ -14,6 +14,12 @@ import jp.sellira.sellerlens.models.ProfitAlertSettings
 import jp.sellira.sellerlens.models.QuotaInfo
 import jp.sellira.sellerlens.store.BusyGuidance
 import jp.sellira.sellerlens.store.EntitlementStore
+import jp.sellira.sellerlens.store.ListingSettingsStore
+import jp.sellira.sellerlens.models.ListingConditionType
+import jp.sellira.sellerlens.testutil.awaitIdle
+import jp.sellira.sellerlens.testutil.drainBackgroundDispatchers
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import jp.sellira.sellerlens.store.PaywallController
 import jp.sellira.sellerlens.store.HistoryChunkStorage
 import jp.sellira.sellerlens.store.ScanHistoryStore
@@ -75,6 +81,7 @@ class SearchViewModelTest {
     private val localGraphs = mutableSetOf<String>()
     private val rewarded = FakeRewardedAds()
     private val navigation = jp.sellira.sellerlens.store.AppNavigation()
+    private val listingSettings = ListingSettingsStore(InMemoryKeyValueStore())
     private val rewardedUnit = MutableStateFlow(true)
     private var grantClock = 0L
     private val haptics = mutableListOf<Unit>()
@@ -137,6 +144,7 @@ class SearchViewModelTest {
         adGrantPause = { grantClock += it },
         hasLocalGraph = { it in localGraphs },
         navigation = navigation,
+        listingSettings = listingSettings,
     )
 
     private val host = PurchaseHost { throw IllegalStateException("テストでは Activity を使わない") }
@@ -460,7 +468,7 @@ class SearchViewModelTest {
             HistoryChunkStorage(File(tmp.root, "slow_history"), 5000, ZoneId.of("Asia/Tokyo")),
             kotlinx.coroutines.test.StandardTestDispatcher(),
         )
-        val slowVm = SearchViewModel(api, slowHistory, quota, cooldown, entitlements, settings, Analytics(sink), review, paywall, FakeRewardedAds(), MutableStateFlow(true), navigation = navigation)
+        val slowVm = SearchViewModel(api, slowHistory, quota, cooldown, entitlements, settings, Analytics(sink), review, paywall, FakeRewardedAds(), MutableStateFlow(true), navigation = navigation, listingSettings = listingSettings)
         enqueue(okBody)
         slowVm.submitManual("4901234567894")
         val s = runBlocking {
@@ -688,7 +696,7 @@ class SearchViewModelTest {
         serverUp = true
         quota.apply(QuotaInfo(unitsRemaining = 0))
         val proVm = SearchViewModel(
-            api, history, quota, cooldown, EntitlementStore(initialServerPro = true), settings, Analytics(sink), review, paywall, FakeRewardedAds(), MutableStateFlow(true), navigation = navigation,
+            api, history, quota, cooldown, EntitlementStore(initialServerPro = true), settings, Analytics(sink), review, paywall, FakeRewardedAds(), MutableStateFlow(true), navigation = navigation, listingSettings = listingSettings,
         )
         proVm.onResume()
         // 要求が出るなら取り直しのジョブが作られる。作られていなければ要求は0件。
@@ -774,7 +782,7 @@ class SearchViewModelTest {
         enqueue(okBody)
         quota.apply(QuotaInfo(unitsRemaining = 0))
         val proVm = SearchViewModel(
-            api, history, quota, cooldown, EntitlementStore(initialServerPro = true), settings, Analytics(sink), review, paywall, FakeRewardedAds(), MutableStateFlow(true), navigation = navigation,
+            api, history, quota, cooldown, EntitlementStore(initialServerPro = true), settings, Analytics(sink), review, paywall, FakeRewardedAds(), MutableStateFlow(true), navigation = navigation, listingSettings = listingSettings,
         )
         proVm.submitManual("4901234567894")
         assertEquals("4901234567894", requestedCode())
@@ -1003,6 +1011,7 @@ class SearchViewModelTest {
         api, history, quota, cooldown, EntitlementStore(initialServerPro = true), settings, Analytics(sink), review, paywall,
         FakeRewardedAds(), MutableStateFlow(true),
         navigation = navigation,
+        listingSettings = listingSettings,
     )
 
     @Test
@@ -1423,5 +1432,220 @@ class SearchViewModelTest {
         val s = awaitIdle()
         assertNull(s.latestResult)
         assertFalse(s.profitAlertTriggered)
+    }
+
+    // ---- 出品制限のバッジ ----
+
+    private val restrictionRequests = CopyOnWriteArrayList<RecordedRequest>()
+    @Volatile private var restrictionsHandler: (RecordedRequest) -> MockResponse = { restrictionJson("""{"restricted":false}""") }
+
+    private fun restrictionJson(body: String, code: Int = 200) = MockResponse.Builder().code(code).body(body).build()
+
+    /** /api/listings/restrictions だけ別の応答にする(検索は okBody)。 */
+    private fun installRestrictionServer(searchBody: String = okBody) {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.url.encodedPath) {
+                "/api/listings/restrictions" -> { restrictionRequests += request; restrictionsHandler(request) }
+                else -> MockResponse.Builder().code(200).body(searchBody).build()
+            }
+        }
+    }
+
+    private fun makeListingReady() {
+        entitlements.setServerPro(true)
+        link()
+        installRestrictionServer()
+    }
+
+    /** 通信と、その結果を画面の状態へ戻す作業が終わるまで待つ(固定時間の待ちではない)。 */
+    private fun settleRestriction() {
+        http.awaitIdle()
+        drainBackgroundDispatchers()
+    }
+
+    private fun searchAndSettle() {
+        vm.submitManual("4901234567894")
+        awaitIdle()
+        awaitHistory(1)
+        settleRestriction()
+    }
+
+    @Test
+    fun restrictedBadgeShownWhenRestricted() {
+        makeListingReady()
+        restrictionsHandler = { restrictionJson("""{"restricted":true,"approvalUrl":"https://example.com/a"}""") }
+        vm.submitManual("4901234567894")
+        val s = await { it.isListingRestricted }
+        assertTrue(s.isListingRestricted)
+        assertEquals("B000000001", restrictionRequests.single().url.queryParameter("asin"))
+    }
+
+    @Test
+    fun badgeHiddenWhenNotRestricted() {
+        makeListingReady()
+        searchAndSettle()
+        assertEquals(1, restrictionRequests.size)
+        assertFalse(vm.uiState.value.isListingRestricted)
+    }
+
+    @Test
+    fun restrictionNotCheckedWhenFree() {
+        link()
+        installRestrictionServer()
+        searchAndSettle()
+        assertEquals(0, restrictionRequests.size)
+        assertFalse(vm.uiState.value.isListingRestricted)
+    }
+
+    @Test
+    fun restrictionNotCheckedWhenNotLinked() {
+        entitlements.setServerPro(true)
+        installRestrictionServer()
+        searchAndSettle()
+        assertEquals(0, restrictionRequests.size)
+    }
+
+    @Test
+    fun restrictionNotCheckedWhenSellerIdMissing() {
+        entitlements.setServerPro(true)
+        val secure = InMemorySecureStore()
+        secure.set("spapi.refreshToken", "fake-token")
+        val prefs = InMemoryKeyValueStore()
+        prefs.put("settings.spapiLinkEnabled", true)
+        val noSeller = SettingsStore(prefs, secure, isDebug = true, io = UnconfinedTestDispatcher())
+        noSeller.setServerURLString(server.url("/").toString())
+        assertTrue(noSeller.isSpApiLinkUsable)
+        assertFalse(noSeller.isListingReady)
+        val noSellerVm = SearchViewModel(
+            ApiClient(noSeller, deviceId = "test-device", http = http), history, quota, cooldown, entitlements, noSeller,
+            Analytics(sink), review, paywall, FakeRewardedAds(), MutableStateFlow(true),
+            navigation = navigation, listingSettings = listingSettings,
+        )
+        installRestrictionServer()
+        noSellerVm.submitManual("4901234567894")
+        runBlocking { withTimeout(10_000) { noSellerVm.uiState.first { !it.isSearching && it.latestResult != null } } }
+        awaitHistory(1)
+        settleRestriction()
+        assertEquals(0, restrictionRequests.size)
+    }
+
+    @Test
+    fun restrictionNotCheckedWhenUnresolved() {
+        entitlements.setServerPro(true)
+        link()
+        installRestrictionServer("""{"codeType":"unresolved","asin":"B000000001"}""")
+        vm.submitManual("4901234567894")
+        awaitIdle()
+        settleRestriction()
+        assertEquals(0, restrictionRequests.size)
+        assertFalse(vm.uiState.value.isListingRestricted)
+    }
+
+    @Test
+    fun restrictionNotCheckedWhenNoAsin() {
+        entitlements.setServerPro(true)
+        link()
+        installRestrictionServer("""{"codeType":"jan","title":"x"}""")
+        searchAndSettle()
+        assertEquals(0, restrictionRequests.size)
+    }
+
+    @Test
+    fun restrictionUsesLastConditionOrNew() {
+        makeListingReady()
+        searchAndSettle()
+        assertEquals("new_new", restrictionRequests.last().url.queryParameter("condition"))
+        listingSettings.setLastCondition(ListingConditionType.USED_VERY_GOOD)
+        nowMs += 8_000
+        vm.submitManual("4901234567895")
+        awaitIdle()
+        settleRestriction()
+        assertEquals(2, restrictionRequests.size)
+        assertEquals("used_very_good", restrictionRequests.last().url.queryParameter("condition"))
+    }
+
+    @Test
+    fun restrictionFailureKeepsBadgeHidden() {
+        makeListingReady()
+        restrictionsHandler = { restrictionJson("""{"error":"restrictions_failed"}""", code = 502) }
+        searchAndSettle()
+        assertEquals(1, restrictionRequests.size)
+        assertFalse(vm.uiState.value.isListingRestricted)
+        assertNotNull(vm.uiState.value.latestResult)
+        // 通信の失敗(接続を切る)でも出ない。
+        restrictionsHandler = { MockResponse.Builder().onRequestStart(mockwebserver3.SocketEffect.CloseSocket()).build() }
+        nowMs += 8_000
+        vm.submitManual("4901234567895")
+        awaitIdle()
+        settleRestriction()
+        assertTrue(restrictionRequests.size >= 2)
+        assertFalse(vm.uiState.value.isListingRestricted)
+    }
+
+    @Test
+    fun restrictionDoesNotDelaySearchResult() {
+        makeListingReady()
+        val arrived = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        restrictionsHandler = {
+            arrived.countDown()
+            release.await(10, TimeUnit.SECONDS)
+            restrictionJson("""{"restricted":true}""")
+        }
+        try {
+            vm.submitManual("4901234567894")
+            assertTrue(arrived.await(5, TimeUnit.SECONDS))
+            // 制限の応答を止めたまま、結果の表示と履歴への追加が済んでいる。
+            val s = awaitIdle()
+            assertNotNull(s.latestResult)
+            awaitHistory(1)
+            assertFalse(vm.uiState.value.isListingRestricted)
+        } finally {
+            release.countDown()
+        }
+        await { it.isListingRestricted }
+    }
+
+    @Test
+    fun staleRestrictionResultIsDropped() {
+        makeListingReady()
+        val firstArrived = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        restrictionsHandler = { request ->
+            if (restrictionRequests.indexOf(request) == 0) {
+                firstArrived.countDown()
+                release.await(10, TimeUnit.SECONDS)
+                restrictionJson("""{"restricted":true}""")
+            } else {
+                restrictionJson("""{"restricted":false}""")
+            }
+        }
+        try {
+            vm.submitManual("4901234567894")
+            assertTrue(firstArrived.await(5, TimeUnit.SECONDS))
+            awaitIdle()
+            nowMs += 8_000
+            vm.submitManual("4901234567895")
+            runBlocking { withTimeout(10_000) { vm.uiState.first { it.latestScannedCode == "4901234567895" && !it.isSearching } } }
+            // 2 回目の制限の要求が届くまで待つ(1 回目は止めたまま)。
+            runBlocking { withTimeout(10_000) { while (restrictionRequests.size < 2) kotlinx.coroutines.delay(1) } }
+        } finally {
+            release.countDown()
+        }
+        // 1 回目の「制限あり」を流し、その反映が終わるまで待つ。
+        settleRestriction()
+        assertFalse(vm.uiState.value.isListingRestricted)
+    }
+
+    @Test
+    fun badgeClearsOnNextSearch() {
+        makeListingReady()
+        restrictionsHandler = { restrictionJson("""{"restricted":true}""") }
+        vm.submitManual("4901234567894")
+        await { it.isListingRestricted }
+        nowMs += 8_000
+        vm.submitManual("4901234567895")
+        assertFalse(vm.uiState.value.isListingRestricted)
+        awaitIdle()
     }
 }

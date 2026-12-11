@@ -132,6 +132,8 @@
     <string name="search_searching">検索中…</string>
     <string name="search_retry">再試行</string>
     <string name="result_title_unknown">(タイトル不明)</string>
+    <string name="result_listing_restricted">出品制限</string>
+    <string name="result_listing_restricted_description">出品制限あり。出品許可申請が必要です</string>
     <string name="result_not_found">見つかりません</string>
     <string name="result_image_description">商品画像</string>
     <string name="graph_quota_guidance">グラフの表示は1日%1$d回まで。Proなら無制限</string>

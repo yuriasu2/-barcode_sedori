@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -21,6 +22,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import jp.sellira.sellerlens.R
 import jp.sellira.sellerlens.models.CodeType
 import jp.sellira.sellerlens.models.LinkButtonKind
@@ -52,6 +56,8 @@ fun LatestResultCard(
     /** 「仕」ボタンの状態と、押したときの動き。HIDDEN なら「仕」は出さない。 */
     purchaseState: PurchaseButtonState = PurchaseButtonState.HIDDEN,
     onPurchaseTap: () -> Unit = {},
+    /** 出品に許可申請が要る商品か。true なら商品名の右に警告のバッジを出す。 */
+    isListingRestricted: Boolean = false,
 ) {
     val unresolved = result.codeType == CodeType.UNRESOLVED
     Row(
@@ -64,13 +70,18 @@ fun LatestResultCard(
             if (unresolved) {
                 Text(stringResource(R.string.result_not_found), style = MaterialTheme.typography.bodyMedium, color = NotFoundOrange)
             } else {
-                Text(
-                    text = result.title ?: stringResource(R.string.result_title_unknown),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+                    Text(
+                        text = result.title ?: stringResource(R.string.result_title_unknown),
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    // 重みの無い子は先に測られるので、商品名に押し出されない。
+                    if (isListingRestricted) ListingRestrictedBadge()
+                }
             }
             val keyword = if (unresolved) null else LinkUrlBuilder.searchKeyword(result.title, result.modelNumber, searchByModelNumber)
             val buttonCount = if (unresolved) 0 else visibleLinkCount(linkKinds, result.asin, keyword, purchaseState)
@@ -92,6 +103,29 @@ fun LatestResultCard(
                 }
             }
         }
+    }
+}
+
+/** 出品制限あり(出品許可申請が必要)の警告バッジ。三角(18dp)の下に「出品制限」。読み上げは子をまとめて1つ。 */
+@Composable
+private fun ListingRestrictedBadge() {
+    val description = stringResource(R.string.result_listing_restricted_description)
+    Column(
+        modifier = Modifier
+            .padding(end = 4.dp)
+            .clearAndSetSemantics { contentDescription = description },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Icon(Icons.Filled.Warning, contentDescription = null, tint = NotFoundOrange, modifier = Modifier.size(18.dp))
+        Text(
+            text = stringResource(R.string.result_listing_restricted),
+            color = NotFoundOrange,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }
 

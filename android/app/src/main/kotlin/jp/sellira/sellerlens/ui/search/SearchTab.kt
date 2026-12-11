@@ -116,6 +116,7 @@ fun SearchTab(
                 adsAllowed = container.adsAllowed,
                 hasLocalGraph = container.graphs::hasLocal,
                 navigation = container.navigation,
+                listingSettings = container.listingSettings,
             ) as T
         },
     )
@@ -441,6 +442,7 @@ private fun ResultArea(
             profitAlertTriggered = state.profitAlertTriggered,
             purchaseState = purchaseState,
             onPurchaseTap = onPurchaseTap,
+            isListingRestricted = state.isListingRestricted,
         )
         busy != null -> KeepaBusyCard(
             message = busy,

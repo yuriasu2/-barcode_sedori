@@ -11,12 +11,14 @@ import jp.sellira.sellerlens.api.ApiClient
 import jp.sellira.sellerlens.api.ApiError
 import jp.sellira.sellerlens.billing.PurchaseHost
 import jp.sellira.sellerlens.models.CodeType
+import jp.sellira.sellerlens.models.ListingConditionType
 import jp.sellira.sellerlens.models.OfferDisplay
 import jp.sellira.sellerlens.models.ProfitAlertEvaluator
 import jp.sellira.sellerlens.models.ScanHistoryItem
 import jp.sellira.sellerlens.models.SearchResult
 import jp.sellira.sellerlens.scanner.ScanEmitter
 import jp.sellira.sellerlens.store.EntitlementStore
+import jp.sellira.sellerlens.store.ListingSettingsStore
 import jp.sellira.sellerlens.store.PaywallController
 import jp.sellira.sellerlens.store.ReviewPromptController
 import jp.sellira.sellerlens.store.ScanHistoryStore
@@ -73,6 +75,8 @@ data class SearchUiState(
     val detailItem: ScanHistoryItem? = null,
     /** 表示中の結果が利益アラートの条件を満たしたか(Pro のときだけ判定する)。 */
     val profitAlertTriggered: Boolean = false,
+    /** 表示中の商品が、利用者の Amazon アカウントでは出品に許可申請が要るか(Pro・出品できる状態のときだけ確かめる)。 */
+    val isListingRestricted: Boolean = false,
 )
 
 /**
@@ -101,6 +105,8 @@ class SearchViewModel(
     private val hasLocalGraph: suspend (String) -> Boolean = { false },
     /** ロック中のオファーのパネルを押したときに Amazon 連携の画面を開く。 */
     private val navigation: AppNavigation,
+    /** 出品制限の確認に使うコンディション(最後に選んだもの)。 */
+    private val listingSettings: ListingSettingsStore,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SearchUiState())
@@ -178,6 +184,9 @@ class SearchViewModel(
 
     private val lock = Any()
     private var generation = 0
+
+    /** 出品制限の確認の世代。検索を始めるたび・結果を差し替えるたびに進め、古い応答を捨てる。[lock] で守る。 */
+    private var restrictionGeneration = 0
     private var noticeId = 0L
 
     /** 直近の検索の入力元。混雑のあとの再試行で、同じ入力元として数えるために持つ。メインスレッド専用。 */
@@ -296,9 +305,11 @@ class SearchViewModel(
                     hasLocalGraph = false,
                     detailItem = null,
                     profitAlertTriggered = false,
+                    isListingRestricted = false,
                 )
             }
             latestItem = null
+            ++restrictionGeneration
             ++generation
         }
         viewModelScope.launch {
@@ -339,8 +350,10 @@ class SearchViewModel(
                 null
             }
             // 結果の表示を履歴の書き込み(全チャンクの読み直しを伴う)で待たせない。
+            var restrictionTicket: Int? = null
             synchronized(lock) {
                 if (generation == myGeneration) {
+                    restrictionTicket = ++restrictionGeneration
                     latestItem = item
                     // 振動は結果の表示と同時(検索1回につき最大1回)。テストが状態を見た時点で届いているよう、先に出す。
                     if (verdict?.isTriggered == true && alertSettings.hapticsEnabled) _alertHapticEvents.tryEmit(Unit)
@@ -354,7 +367,30 @@ class SearchViewModel(
                     }
                 }
             }
+            // 出品制限の確認は検索の流れとは別に始める(結果・履歴・アラートを待たせない)。
+            val ticket = restrictionTicket
+            val asin = result.asin
+            if (ticket != null && asin != null && item != null) startRestrictionCheck(asin, ticket)
             if (item != null) history.add(item)
+        }
+    }
+
+    /** Pro かつ出品できる状態のときだけ、出品制限を確かめる。失敗は何も出さない(やり直さない)。応答の中身は記録しない。 */
+    private fun startRestrictionCheck(asin: String, ticket: Int) {
+        if (!entitlements.isPro.value || !settings.listingReady.value) return
+        val condition = listingSettings.lastCondition.value ?: ListingConditionType.NEW_NEW
+        viewModelScope.launch {
+            val restricted = try {
+                api.listingRestrictions(asin, condition).restricted
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
+            if (!restricted) return@launch
+            synchronized(lock) {
+                if (restrictionGeneration == ticket) _uiState.update { it.copy(isListingRestricted = true) }
+            }
         }
     }
 

@@ -33,6 +33,8 @@ graph_fail = False
 graph_rich = False
 # GET /debug/rank?value=1234567 で、以後の検索応答の順位(salesRank)を差し替える(桁数の多い行の見た目確認用)。value を付けなければ戻す。
 rank_override = None
+# GET /debug/title?long=1 で、以後の検索応答の商品名を長いものにする(商品名の右のバッジの見た目確認用)。long=0 で戻す。
+title_long = False
 # GET /debug/offers?many=1 で、以後の連携済みの検索応答(search-spapi.json)の新品オファーを8件に増やす(6件以上の「▼」とスクロールの確認用。
 # fixture のファイルは書き換えず、応答を返すときに増やす。同じ内容の行も含む)。many=0 で戻す。
 offers_many = False
@@ -204,7 +206,7 @@ class Handler(BaseHTTPRequestHandler):
         return True
 
     def do_GET(self):
-        global remaining, rank_override, notice_override, billing_mode, billing_fail_next, ads_mode, rewarded_mode, grant_after, offers_many
+        global remaining, rank_override, title_long, notice_override, billing_mode, billing_fail_next, ads_mode, rewarded_mode, grant_after, offers_many
         url = urlparse(self.path)
         query = parse_qs(url.query)
         # 連携の経路は pk・戻りの URL・連携のヘッダーの値を出さない(有無だけ)。
@@ -310,6 +312,8 @@ class Handler(BaseHTTPRequestHandler):
                     data["quota"] = {"unitsRemaining": remaining}
                 if rank_override is not None:
                     data["salesRank"] = rank_override
+                if title_long:
+                    data["title"] = "とても長い商品名のテスト用タイトル " * 6
                 if linked and offers_many and data.get("offers"):
                     base = {"shipping": 0, "condition": "new", "isBuyBox": False, "isAmazon": False}
                     prices = [1500, 1480, 1480, 1620, 1700, 1750, 1800, 1999]
@@ -326,6 +330,9 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/debug/offers":
             offers_many = query.get("many", ["0"])[0] == "1"
             self.reply(200, {"many": offers_many})
+        elif url.path == "/debug/title":
+            title_long = query.get("long", ["0"])[0] == "1"
+            self.reply(200, {"long": title_long})
         elif url.path == "/debug/rank":
             value = query.get("value", [""])[0]
             rank_override = int(value) if value.isdigit() else None
