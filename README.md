@@ -263,7 +263,8 @@ xcodebuild -project ios/BarcodeSedori/BarcodeSedori.xcodeproj \
 cd android
 source scripts/env.sh                  # JAVA_HOME / ANDROID_HOME / PATH を設定(各コマンドの前に必要)
 ./gradlew assembleDebug                # デバッグ版 APK
-./gradlew assembleRelease              # リリース版(R8 で縮小。署名なし)
+./gradlew assembleRelease              # リリース版(R8 で縮小。署名の4項目が local.properties に無ければ署名なし)
+./gradlew bundleRelease                # ストア用の AAB(署名・ID・キーが揃っていないと止まる。手順は「リリース手順」)
 emulator -avd sellerlens_api36 &       # エミュレータを起動
 ./gradlew installDebug                 # 起動中のエミュレータへインストール
 adb shell am start -n jp.sellira.sellerlens/.MainActivity --ei debugTab 3   # 設定タブで起動(デバッグ版のみ有効)
@@ -280,9 +281,10 @@ adb shell am start -n jp.sellira.sellerlens/.MainActivity --ei debugTab 3   # �
 - 偽の Amazon 連携(Chrome の初回画面を通さない手順): 設定 →「連携」→「Amazon連携」の「Amazonでログイン」で Custom Tabs に渡った `/oauth/login?…` の URL を `adb logcat -d` から取り、手元の `curl`(`10.0.2.2` を `127.0.0.1` に直す)で偽サーバーに一度送って公開鍵を渡す → `curl 127.0.0.1:8787/debug/oauth?mode=ok` が返す戻りの URL を `adb shell "am start -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d '<url>'"` で渡す(`-a VIEW` と短く書くと受け口が見つからなかったので、完全な名前と `BROWSABLE` を付ける)。Chrome の初回画面の「Add account to device」「Use without an account」は押さない。
 - 偽サーバーの `/debug/…`(GET。詳細は `fake_server.py` の冒頭コメント): `/debug/graph?fail=1&rich=1`(グラフの失敗・長い履歴)、`/debug/rank?value=N`(順位の差し替え)、`/debug/offers?many=1`(連携済みの検索の新品オファーを8件にする。`many=0` で戻す)、`/debug/notice?level=&id=&url=&long=1&none=1`(告知)、`/debug/billing?mode=ok|expired|429|503|401|notfound&fail_next=N`(課金の応答)、`/debug/ads?mode=custom|empty|unknown|badimage|admob&rewarded=test|none`(広告の設定。`admob` は Google 公式のテスト用バナー、`rewarded=test` で公式のテスト用リワード)、`/debug/quota?units=N`(無料枠の残量)、`/debug/grant?after=N`(リワードの付与。`after` は次の N 回目の `/api/quota` で +5)、`/debug/oauth?mode=ok|tamper|plain|empty_seller`(Amazon 連携の戻りの URL。直近の `/oauth/login` の公開鍵で本物と同じ暗号化をするので Node が要る)、`/debug/listing?fees=ok|unavailable|fail&restricted=0|1&restrictions=ok|fail&submit=ok|invalid|fail|401&delay=N&invalid_asin=<ASIN>`(出品系の応答の切り替え。引数なしで既定に戻す。出品系の 3 本は Pro・連携のトークン・出品者 ID が無いと 403)、`/debug/title?long=1|0`(検索応答の商品名を長くする・戻す。商品名の右のバッジの見た目確認用)。ほかに `GET /oauth/login`・`GET /api/spapi/test`・`GET /api/keepa-test`(`X-Keepa-Key: fake-keepa-key` で成功)、 `POST /api/billing/*`、`POST /api/ads/event`、`POST /api/admin/quota-reset`(`X-Admin-Token` が偽の値のとき)、計測の受け口(`POST /i/v1/analytics/events`)に応答します。
 - AdMob は Google 公式のテスト用 ID(アプリ ID・バナー・リワード)だけで確認します。本番の広告ユニット ID はコードにも偽サーバーにも書きません。テスト広告でも、確認に必要な回数を超えてタップしないでください。
-- `android/local.properties`(git 管理外)に書く項目は次の3つです。どれも無くてもビルドは通ります。値はコミットしないでください。
+- `android/local.properties`(git 管理外)に書く項目は次の7つです。`bundleRelease` 以外は、どれも無くてもビルドは通ります。値はコミットしないでください。
   - `posthog.apiKey`: PostHog のプロジェクトキー。**リリースビルドだけ**に入ります。無いリリースは計測の初期化も送信もしません。デバッグ版は常に送信せず、ログにイベント名だけ出します(`-PposthogDebugHost=http://10.0.2.2:8787` を付けたときだけ、そのホスト=偽サーバーへ送る)。
-  - `admob.appId`: AdMob のアプリ ID。無いデバッグ版は Google 公式のテスト用アプリ ID で動きます。**無いリリース版は AdMob の枠もリワードの案内も出さず**(自社広告は出る)、ビルド時に警告を1行出します(テスト用 ID を本番に黙って出荷しないため)。
+  - `admob.appId`: AdMob のアプリ ID。無いデバッグ版は Google 公式のテスト用アプリ ID で動きます。**無いリリース版は AdMob の枠もリワードの案内も出さず**(自社広告は出る)、ビルド時に警告を1行出します(テスト用 ID を本番に黙って出荷しないため)。ストア用の `bundleRelease` は、`admob.appId`(Google のテスト用 ID のままも不可)・`posthog.apiKey`・署名の4項目が揃っていないと止まります(`assembleRelease` は止まりません)。
+  - `release.storeFile`・`release.storePassword`・`release.keyAlias`・`release.keyPassword`: リリース署名(アップロード鍵)。**`bundleRelease` に必須**。`release.storeFile` は鍵ファイルの**絶対パス**で、鍵はリポジトリの外に置きます(中にあると止まります)。4項目が揃っていれば `assembleRelease` の APK も署名され(`app-release.apk`)、揃っていなければ `app-release-unsigned.apk`。
   - `debug.adminToken`: デバッグ版の「無料枠クォータをリセット」(`POST /api/admin/quota-reset`)用の管理トークン。無いと、そのボタンは薄く表示されて押せません。リリース版には入りません。
 - Gradle のプロパティ: `-PminifyDebug` を付けるとデバッグ版も R8 で縮小する(リリースと同じ規則・資源の縮小)。リリース相当の動作(JSON 変換・画像・カメラ・課金・広告・計測)を偽サーバー相手に確かめるときだけ使い、付けなければ縮小しない通常のデバッグ版。`-PposthogDebugHost=<URL>` はデバッグ版の計測の送り先を差し替える(偽サーバーで送信内容を見るとき)。例: `./gradlew installDebug -PminifyDebug -PposthogDebugHost=http://10.0.2.2:8787`。
 - デバッグ版は起動引数で接続先を変えられ、保存済みの連携トークン・Keepa キーは接続先が変わってもそのまま送られる。本物の Amazon アカウントでの連携はリリース版で行う。
@@ -423,6 +425,14 @@ xcodebuild -exportArchive -archivePath /tmp/SellerLens.xcarchive \
 - **審査への提出は取り消しが効きにくい操作**なので、スクリプトで自動化せず、確認のうえ手動で行います。
 - 却下後の再提出は、API 経由だと 409「not ready」になるため、App Store Connect の画面から行います。Resolution Center のメッセージ送受信と添付ファイルのアップロードも API に無く、Web 画面での操作が必須です。返信文の過去例は `appstore-review-reply/` にあります。
 
+### Android(内部テストまで)
+
+```bash
+cd android && source scripts/env.sh && ./gradlew bundleRelease
+```
+
+成果物は `android/app/build/outputs/bundle/release/app-release.aab`(Google Play Console の内部テストへ上げる)。`local.properties` の項目(`admob.appId`・`posthog.apiKey`・`release.*` の4つ)が欠けていると、項目名を挙げて中止します。詳しい手順は `docs/android-release-guide.md`(段階5 Task 4 で作成予定)を参照。
+
 ### `tools/appstore-connect/` の使い方
 
 依存パッケージなしの Node スクリプトで、鍵のパスだけを扱い鍵の中身は出力しません。環境変数なしで動きます(一時的に別の鍵を使うときだけ `ASC_KEY_PATH` / `ASC_KEY_ID` / `ASC_ISSUER_ID` を指定)。キーのロールは App Manager 以上が必要です。
@@ -519,6 +529,7 @@ LP(sellira.jp、プライバシーポリシー、お知らせページ、お問�
 
 新しいものを上に追記します(日付、1〜2行)。
 
+- 2026-12-11 Android 版にリリース署名の設定を追加: `local.properties` の `release.*` 4項目が揃えば `assembleRelease` が署名付き APK を作り、ストア用の `bundleRelease` は ID・キー・署名が欠けている(テスト用 AdMob ID のまま、鍵がリポジトリの中・相対パス・無いファイルを含む)と項目名だけを挙げて中止する。`local.properties` を UTF-8 で読むよう修正。16KB ページ(arm64-v8a・x86_64 の .so が 16384 整列)を段階3 の SDK 追加後に再確認。
 - 2026-12-11 Android 版の一括出品で、結果が確認できなかった項目に「出品結果未確認」の印を残すようにした(送る直前に保存し、受理・INVALID・届いていない失敗で消す。行に警告表示、編集フォームは SKU を自動で作り直さず注意書き)。SKU が変わって二重出品になるのを防ぐ。iOS と違う点。
 - 2026-12-11 Android 版の段階4b の全体レビューの修正: 仕入れリストの保存をディスクへ確定してから置き換える書き方にし(電源断で全件が消えるのを防ぐ)、読み込みに失敗して空で始まったときは案内を出す。ほかに、履歴からの一括追加の二重押し・CSV 共有の想定外の例外・設定の下位画面から戻ると先頭に戻る・入力欄の復元のずれ・出品済みの項目の SKU 表示(Amazon 上のもの)を直した。
 - 2026-12-11 Android 版の段階4b(出品の設定・仕入れフォーム・仕入れタブ・CSV・出品制限バッジ・一括出品)が完了: 縮小(R8)したデバッグ版を偽サーバー相手に、新しく入れた状態から 検索 → 偽の購入 → 偽の連携 → 仕入れフォーム → 履歴から追加 → 編集 → CSV → 一括出品 → 出品済みタブまで通して確認し、縮小で読めなくなる型は無かった(`proguard-rules.pro` の追加なし)。README の Android の節を実装に合わせた。実機・本番サーバー・本物の Amazon での確認は段階5。

@@ -27,3 +27,7 @@
 #   アプリを終了して開き直しても、仕入れリスト(items.json)・SKU フォーマット(自由文字)・送料のプリセット・仕入先が読め、
 #   出品系の型(手数料見積り・出品制限・出品の要求と応答)も読めた。logcat に FATAL / SerializationException /
 #   ClassNotFoundException / NoSuchMethod は無し。段階4b で追加した keep は無い。
+# 確認記録(2026-12-11、段階5 Task 1)
+# ・段階3 で課金・広告の SDK を足したあとのリリース APK(デバッグ鍵で署名した確認用)で再確認。zipalign -c -P 16 -v 4 は成功。
+#   arm64-v8a と x86_64 の .so 6 本ずつ(objdump -p の LOAD)はすべて align 2**14(16384)。32bit は対象外。
+#   期限: 2027-02-01 以降、16KB に対応していない更新は出せない。
