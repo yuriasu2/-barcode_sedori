@@ -96,6 +96,7 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
+    implementation(libs.androidx.core)
     implementation(libs.androidx.browser)
     implementation(libs.androidx.camera.core)
     implementation(libs.androidx.camera.camera2)

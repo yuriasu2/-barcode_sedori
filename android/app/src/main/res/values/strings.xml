@@ -286,6 +286,13 @@
     <string name="purchase_form_save_failed">保存できませんでした。端末の空き容量を確認して、もう一度お試しください。</string>
     <string name="purchase_button_locked">仕入れリストへ追加(Proで利用できます)</string>
     <string name="purchase_button_added">仕入れリストに追加済み</string>
+    <string name="purchase_csv_export">CSVに書き出す</string>
+    <string name="purchase_csv_confirm_title">CSVファイルの作成</string>
+    <string name="purchase_csv_confirm_message">選択した%1$d件をCSVファイルに書き出します。\nExcelなどの表計算ソフトで開けます。</string>
+    <string name="purchase_csv_create">作成する</string>
+    <string name="purchase_csv_cancel">キャンセル</string>
+    <string name="purchase_csv_failed">CSVファイルの作成に失敗しました。</string>
+    <string name="purchase_csv_no_share_app">共有できるアプリが見つかりませんでした。</string>
     <string name="purchase_empty_title">仕入れリストは空です</string>
     <string name="purchase_empty_hint">検索タブのスキャン結果カードから追加できます(Pro)</string>
     <string name="purchase_segment_unlisted">未出品</string>

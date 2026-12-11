@@ -44,10 +44,12 @@ class PurchaseViewModelTest {
     private lateinit var entitlements: EntitlementStore
     private lateinit var navigation: AppNavigation
     private lateinit var vm: PurchaseViewModel
+    private lateinit var cacheDir: File
 
     @Before fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         dir = File(tmp.root, "purchase_list")
+        cacheDir = File(tmp.root, "cache").also { it.mkdirs() }
         store = newStore(dir)
         settings = SettingsStore(prefs, secure, isDebug = true, io = Dispatchers.Unconfined)
         entitlements = EntitlementStore(initialServerPro = true)
@@ -63,7 +65,7 @@ class PurchaseViewModelTest {
         directory, prefs, Analytics(RecordingSink()), ReviewPromptController(prefs, "1.0"), UnconfinedTestDispatcher(), zone,
     )
 
-    private fun newVm() = PurchaseViewModel(store, settings, entitlements, navigation, zone)
+    private fun newVm() = PurchaseViewModel(store, settings, entitlements, navigation, cacheDir, { 1_800_000_000_000L }, Dispatchers.Unconfined, zone)
 
     private val state get() = vm.uiState.value
 
@@ -269,5 +271,82 @@ class PurchaseViewModelTest {
         vm.toggle("a")
         runBlocking { store.remove(setOf("a")) }
         assertFalse(state.isSelecting)
+    }
+
+    @Test fun csvConfirmNeedsSelection() {
+        seed(draft("a"))
+        vm.enterSelection()
+        vm.requestCsvExport()
+        assertFalse(state.showsCsvConfirm)
+        vm.toggle("a")
+        vm.requestCsvExport()
+        assertTrue(state.showsCsvConfirm)
+        vm.cancelCsvExport()
+        assertFalse(state.showsCsvConfirm)
+    }
+
+    @Test fun csvExportWritesOnlySelectedVisibleInDisplayOrder() {
+        seed(draft("a", "りんご"), draft("b", "みかん"), draft("c", "ぶどう"))
+        vm.enterSelection()
+        vm.toggleSelectAll()
+        vm.toggle("b")
+        vm.requestCsvExport()
+        vm.confirmCsvExport()
+        assertFalse(state.showsCsvConfirm)
+        val file = state.csvShareFile!!
+        val text = String(file.readBytes(), 3, file.length().toInt() - 3, Charsets.UTF_8)
+        val expected = jp.sellira.sellerlens.models.PurchaseListCsv.makeCsv(state.visible.filter { it.id != "b" }, zone)
+        assertEquals(expected, text)
+        assertFalse(text.contains("みかん"))
+        vm.onShareHandled()
+        assertNull(state.csvShareFile)
+        assertTrue(state.isSelecting)
+    }
+
+    @Test fun csvExportFailureIsSurfacedWithoutFile() {
+        seed(draft("a"))
+        File(cacheDir, "exports").writeText("blocking")
+        vm.enterSelection()
+        vm.toggle("a")
+        vm.requestCsvExport()
+        vm.confirmCsvExport()
+        assertTrue(state.csvFailed)
+        assertNull(state.csvShareFile)
+        vm.dismissCsvFailed()
+        assertFalse(state.csvFailed)
+    }
+
+    @Test fun shareUnavailableIsSurfaced() {
+        seed(draft("a"))
+        vm.enterSelection()
+        vm.toggle("a")
+        vm.requestCsvExport()
+        vm.confirmCsvExport()
+        vm.onShareUnavailable()
+        assertNull(state.csvShareFile)
+        assertTrue(state.shareUnavailable)
+        vm.dismissShareUnavailable()
+        assertFalse(state.shareUnavailable)
+    }
+
+    @Test fun backClosesCsvConfirmFirst() {
+        seed(draft("a"))
+        vm.enterSelection()
+        vm.toggle("a")
+        vm.requestCsvExport()
+        assertTrue(vm.onBack())
+        assertFalse(state.showsCsvConfirm)
+        assertTrue(state.isSelecting)
+        assertTrue(vm.onBack())
+        assertFalse(state.isSelecting)
+    }
+
+    @Test fun csvConfirmClosesWhenSelectionBecomesEmpty() {
+        seed(draft("a"))
+        vm.enterSelection()
+        vm.toggle("a")
+        vm.requestCsvExport()
+        runBlocking { store.remove(setOf("a")) }
+        assertFalse(state.showsCsvConfirm)
     }
 }

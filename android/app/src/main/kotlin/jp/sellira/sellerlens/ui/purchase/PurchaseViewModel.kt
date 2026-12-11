@@ -2,6 +2,7 @@ package jp.sellira.sellerlens.ui.purchase
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import java.io.File
 import java.time.ZoneId
 import jp.sellira.sellerlens.models.ListingConditionType
 import jp.sellira.sellerlens.models.PurchaseListItem
@@ -10,6 +11,8 @@ import jp.sellira.sellerlens.store.EntitlementStore
 import jp.sellira.sellerlens.store.PurchaseFormRequest
 import jp.sellira.sellerlens.store.PurchaseListStore
 import jp.sellira.sellerlens.store.SettingsStore
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -31,6 +34,9 @@ class PurchaseViewModel(
     settings: SettingsStore,
     entitlements: EntitlementStore,
     private val navigation: AppNavigation,
+    private val cacheDir: File,
+    private val nowMs: () -> Long = System::currentTimeMillis,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
     private val zone: ZoneId = ZoneId.systemDefault(),
 ) : ViewModel() {
     data class UiState(
@@ -45,6 +51,11 @@ class PurchaseViewModel(
         val linkNotice: LinkNotice?,
         val canBulkList: Boolean,
         val storageFailed: Boolean,
+        val showsCsvConfirm: Boolean,
+        /** 書き出せた CSV。画面が共有の一覧を開いたら [onShareHandled] で空にする。 */
+        val csvShareFile: File?,
+        val csvFailed: Boolean,
+        val shareUnavailable: Boolean,
     ) {
         /** [visible] の順で、選択中のものだけ。 */
         val selectedVisible: List<PurchaseListItem> get() = visible.filter { it.id in selectedIds }
@@ -59,6 +70,10 @@ class PurchaseViewModel(
         val selectedIds: Set<String> = emptySet(),
         val showsDeleteConfirm: Boolean = false,
         val storageFailed: Boolean = false,
+        val showsCsvConfirm: Boolean = false,
+        val csvShareFile: File? = null,
+        val csvFailed: Boolean = false,
+        val shareUnavailable: Boolean = false,
     )
 
     private data class Flags(val isPro: Boolean, val linkUsable: Boolean, val listingReady: Boolean)
@@ -105,6 +120,10 @@ class PurchaseViewModel(
             },
             canBulkList = f.isPro && f.listingReady,
             storageFailed = l.storageFailed,
+            showsCsvConfirm = l.showsCsvConfirm,
+            csvShareFile = l.csvShareFile,
+            csvFailed = l.csvFailed,
+            shareUnavailable = l.shareUnavailable,
         )
     }
 
@@ -114,7 +133,8 @@ class PurchaseViewModel(
         val kept = l.selectedIds.filterTo(LinkedHashSet()) { it in visibleIds }
         val selecting = l.isSelecting && items.isNotEmpty()
         val confirm = l.showsDeleteConfirm && kept.isNotEmpty()
-        return l.copy(selectedIds = kept, isSelecting = selecting, showsDeleteConfirm = confirm)
+        val csvConfirm = l.showsCsvConfirm && kept.isNotEmpty()
+        return l.copy(selectedIds = kept, isSelecting = selecting, showsDeleteConfirm = confirm, showsCsvConfirm = csvConfirm)
     }
 
     private fun visibleNow(l: Local = local.value) =
@@ -126,7 +146,7 @@ class PurchaseViewModel(
 
     fun setSegment(segment: PurchaseSegment) {
         local.update {
-            if (it.segment == segment) it else it.copy(segment = segment, selectedIds = emptySet(), showsDeleteConfirm = false)
+            if (it.segment == segment) it else it.copy(segment = segment, selectedIds = emptySet(), showsDeleteConfirm = false, showsCsvConfirm = false)
         }
     }
 
@@ -135,7 +155,7 @@ class PurchaseViewModel(
     }
 
     fun exitSelection() {
-        local.update { it.copy(isSelecting = false, selectedIds = emptySet(), showsDeleteConfirm = false) }
+        local.update { it.copy(isSelecting = false, selectedIds = emptySet(), showsDeleteConfirm = false, showsCsvConfirm = false) }
     }
 
     fun toggle(id: String) {
@@ -173,6 +193,42 @@ class PurchaseViewModel(
         }
     }
 
+    fun requestCsvExport() {
+        if (uiState.value.selectedVisible.isEmpty()) return
+        local.update { it.copy(showsCsvConfirm = true) }
+    }
+
+    fun cancelCsvExport() {
+        local.update { it.copy(showsCsvConfirm = false) }
+    }
+
+    /** 見えていて選択中の項目を表示順に書き出す。選択は変えない。書けなければ [UiState.csvFailed]。 */
+    fun confirmCsvExport() {
+        val items = uiState.value.selectedVisible
+        local.update { it.copy(showsCsvConfirm = false) }
+        if (items.isEmpty()) return
+        viewModelScope.launch {
+            val file = CsvExport.write(cacheDir, items, nowMs(), zone, io)
+            local.update { if (file != null) it.copy(csvShareFile = file) else it.copy(csvFailed = true) }
+        }
+    }
+
+    fun onShareHandled() {
+        local.update { it.copy(csvShareFile = null) }
+    }
+
+    fun onShareUnavailable() {
+        local.update { it.copy(csvShareFile = null, shareUnavailable = true) }
+    }
+
+    fun dismissCsvFailed() {
+        local.update { it.copy(csvFailed = false) }
+    }
+
+    fun dismissShareUnavailable() {
+        local.update { it.copy(shareUnavailable = false) }
+    }
+
     /** 見えていて選択中の項目だけ。説明文は変えない。 */
     fun changeCondition(condition: ListingConditionType) {
         val ids = uiState.value.selectedVisible.mapTo(HashSet()) { it.id }
@@ -195,7 +251,7 @@ class PurchaseViewModel(
 
     /** 選択だけを空にする(選択モードは続く)。 */
     fun clearSelection() {
-        local.update { it.copy(selectedIds = emptySet(), showsDeleteConfirm = false) }
+        local.update { it.copy(selectedIds = emptySet(), showsDeleteConfirm = false, showsCsvConfirm = false) }
     }
 
     fun dismissStorageError() {
@@ -206,10 +262,11 @@ class PurchaseViewModel(
         local.update { it.copy(storageFailed = true) }
     }
 
-    /** 削除の確認 → 選択モードの順に1段閉じる。何かを閉じたら true。 */
+    /** CSV の確認 → 削除の確認 → 選択モードの順に1段閉じる。何かを閉じたら true。 */
     fun onBack(): Boolean {
         val l = local.value
         when {
+            l.showsCsvConfirm -> cancelCsvExport()
             l.showsDeleteConfirm -> cancelDelete()
             l.isSelecting -> exitSelection()
             else -> return false

@@ -36,6 +36,16 @@
                 <data android:scheme="barcodesedori" android:host="spapi-auth" />
             </intent-filter>
         </activity>
+        <!-- CSV の共有用。共有の対象は file_paths.xml の exports/ だけ。 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
 
 </manifest>

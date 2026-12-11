@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- CSV の共有用。キャッシュの exports/ だけを FileProvider の対象にする。 -->
+<paths>
+    <cache-path name="exports" path="exports/" />
+</paths>

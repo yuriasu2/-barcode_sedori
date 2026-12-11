@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -31,14 +32,17 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import android.content.ActivityNotFoundException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -56,16 +60,20 @@ import jp.sellira.sellerlens.ui.products.SelectionBar
 /** 仕入れタブ。仕入れリストを見る・絞る・選ぶ・消す・コンディションを変える。編集フォームは行を押して開く。 */
 @Composable
 fun PurchaseTab(container: AppContainer, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
     val viewModel: PurchaseViewModel = viewModel(
         factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                PurchaseViewModel(container.purchaseList, container.settings, container.entitlements, container.navigation) as T
+                PurchaseViewModel(
+                    container.purchaseList, container.settings, container.entitlements, container.navigation,
+                    context.applicationContext.cacheDir,
+                ) as T
         },
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
-    BackHandler(enabled = state.showsDeleteConfirm || state.isSelecting) { viewModel.onBack() }
+    BackHandler(enabled = state.showsCsvConfirm || state.showsDeleteConfirm || state.isSelecting) { viewModel.onBack() }
 
     Column(modifier = modifier.fillMaxSize()) {
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -79,6 +87,40 @@ fun PurchaseTab(container: AppContainer, modifier: Modifier = Modifier) {
         AdSlotView(slotId = "purchase_bottom", container = container, fixedHeight = 50.dp)
     }
 
+    // 共有の一覧は、書き出せたファイルごとに1回だけ開く。
+    state.csvShareFile?.let { file ->
+        LaunchedEffect(file) {
+            try {
+                context.startActivity(CsvExport.shareIntent(context, file))
+                viewModel.onShareHandled()
+            } catch (_: ActivityNotFoundException) {
+                viewModel.onShareUnavailable()
+            }
+        }
+    }
+    if (state.showsCsvConfirm) {
+        AlertDialog(
+            onDismissRequest = viewModel::cancelCsvExport,
+            title = { Text(stringResource(R.string.purchase_csv_confirm_title)) },
+            text = { Text(stringResource(R.string.purchase_csv_confirm_message, state.selectedVisible.size)) },
+            confirmButton = { TextButton(onClick = viewModel::confirmCsvExport) { Text(stringResource(R.string.purchase_csv_create)) } },
+            dismissButton = { TextButton(onClick = viewModel::cancelCsvExport) { Text(stringResource(R.string.purchase_csv_cancel)) } },
+        )
+    }
+    if (state.csvFailed) {
+        AlertDialog(
+            onDismissRequest = viewModel::dismissCsvFailed,
+            title = { Text(stringResource(R.string.purchase_csv_failed)) },
+            confirmButton = { TextButton(onClick = viewModel::dismissCsvFailed) { Text(stringResource(R.string.common_close)) } },
+        )
+    }
+    if (state.shareUnavailable) {
+        AlertDialog(
+            onDismissRequest = viewModel::dismissShareUnavailable,
+            title = { Text(stringResource(R.string.purchase_csv_no_share_app)) },
+            confirmButton = { TextButton(onClick = viewModel::dismissShareUnavailable) { Text(stringResource(R.string.common_close)) } },
+        )
+    }
     if (state.showsDeleteConfirm) {
         AlertDialog(
             onDismissRequest = viewModel::cancelDelete,
@@ -138,6 +180,14 @@ private fun PurchaseContent(state: PurchaseViewModel.UiState, viewModel: Purchas
                     onClick = viewModel::requestDelete,
                 )
                 ConditionMenuButton(enabled = canAct, onSelect = viewModel::changeCondition)
+                // CSV は端末内で完結するので、Pro でなくても使える。
+                IconButton(onClick = viewModel::requestCsvExport, enabled = canAct) {
+                    Icon(
+                        Icons.Filled.TableChart,
+                        contentDescription = stringResource(R.string.purchase_csv_export),
+                        tint = if (canAct) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                    )
+                }
             }
         } else {
             SearchRow(
