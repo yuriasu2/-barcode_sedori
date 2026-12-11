@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">セラーレンズ</string>
 
     <string name="tab_search">検索</string>
@@ -27,6 +27,54 @@
     <string name="settings_clear_history_message">履歴データを全て削除します。この操作は取り消せません。実行しますか？</string>
     <string name="settings_clear_history_confirm">削除する</string>
     <string name="settings_cancel">キャンセル</string>
+    <!-- 設定: 出品 -->
+    <string name="settings_section_listing">出品</string>
+    <string name="settings_listing_templates">出品説明文テンプレート</string>
+    <string name="settings_listing_sku_format">SKUフォーマット</string>
+    <string name="settings_listing_use_fba">FBAを利用</string>
+    <string name="settings_listing_subtract_shipping">配送料を引いた最安値自動入力</string>
+    <string name="settings_listing_subtract_shipping_note">出品価格に、最安値から「送料設定」の配送料を引いた額を自動入力します。FBA利用時は配送料を引きません。</string>
+    <string name="settings_listing_shipping">送料設定</string>
+    <string name="settings_listing_suppliers">仕入先</string>
+    <string name="settings_listing_locked">アプリ内出品はProで</string>
+
+    <string name="listing_template_note">出品フォームでコンディションを選ぶと、対応するテンプレートが説明文に自動入力されます(出品ごとに個別編集もできます)。</string>
+
+    <string name="sku_format_section_preview">プレビュー</string>
+    <string name="sku_format_over_limit">40文字を超えています。このまま出品しようとするとサーバーでエラーになります。</string>
+    <string name="sku_format_section_parts">部品</string>
+    <string name="sku_format_text_empty">(未入力)</string>
+    <string name="sku_format_sequence_note">(枝番は日付でリセットされます。重複防止のため日付とセット推薦)</string>
+    <string name="sku_format_add_part">部品を追加</string>
+    <string name="sku_format_section_duplicate">SKU重複防止</string>
+    <string name="sku_format_prevent_duplicate">SKU重複時の出品を防ぐ</string>
+    <string name="sku_format_prevent_duplicate_note">オフの場合、重複していたら上書きされます。</string>
+    <string name="sku_format_move_up">上へ移動</string>
+    <string name="sku_format_move_down">下へ移動</string>
+    <string name="sku_format_delete">削除</string>
+    <string name="sku_format_edit_title">自由文字を編集</string>
+    <string name="sku_format_edit_caption" tools:ignore="TypographyDashes">自由文字(A-Za-z0-9._-のみ、10文字まで)</string>
+    <string name="sku_format_edit_placeholder">例: AMLZ-</string>
+    <string name="sku_format_edit_done">完了</string>
+
+    <string name="shipping_notice">こちらの設定は利益計算や最安値自動計算のために使われます。\n出品の際にこちらの送料が反映されるわけではありません。</string>
+    <string name="shipping_section_income">配送料</string>
+    <string name="shipping_section_cost">発送費用</string>
+    <string name="shipping_income_note">Amazonで設定している配送料を入力してください。(購入者が支払う金額)</string>
+    <string name="shipping_cost_note">発送する際にかかる費用を入力して下さい。(自分が支払う発送コスト)</string>
+    <string name="shipping_add">追加</string>
+    <string name="shipping_add_income_title">配送料を追加</string>
+    <string name="shipping_add_cost_title">発送費用を追加</string>
+    <string name="shipping_name_placeholder">名前</string>
+    <string name="shipping_amount_placeholder">金額</string>
+    <string name="shipping_yen">円</string>
+    <string name="shipping_delete">削除</string>
+
+    <string name="supplier_section">仕入先</string>
+    <string name="supplier_add_placeholder">仕入先を追加</string>
+    <string name="supplier_add">追加</string>
+    <string name="supplier_delete">削除</string>
+
     <string name="settings_section_support">サポート</string>
     <string name="settings_news">お知らせ</string>
     <string name="settings_review">レビューを書く</string>

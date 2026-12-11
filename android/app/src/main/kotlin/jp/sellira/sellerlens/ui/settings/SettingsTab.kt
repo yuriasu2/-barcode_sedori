@@ -14,6 +14,10 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
@@ -85,10 +89,10 @@ fun SettingsTab(container: AppContainer, modifier: Modifier = Modifier) {
     var route by rememberSaveable { mutableStateOf<SettingsRoute?>(null) }
     // 下位の画面は設定タブの中で切り替える。戻る操作で1段ずつ閉じる。
     BackHandler(enabled = route != null) { route = null }
-    // Pro でなくなったら(購入状態の更新など)Pro 限定の画面(Keepa連携・アラート設定)は閉じる。
+    // Pro でなくなったら(購入状態の更新など)Pro 限定の画面(Keepa連携・アラート設定・出品の設定)は閉じる。
     val isPro by container.entitlements.isPro.collectAsStateWithLifecycle()
     LaunchedEffect(isPro) {
-        if (!isPro && (route == SettingsRoute.KEEPA_LINK || route == SettingsRoute.PROFIT_ALERT)) route = null
+        if (!isPro && route?.requiresPro == true) route = null
     }
     when (route) {
         SettingsRoute.LINK_BUTTONS ->
@@ -97,12 +101,25 @@ fun SettingsTab(container: AppContainer, modifier: Modifier = Modifier) {
             KeepaLinkScreen(container, onBack = { route = null }, modifier = modifier)
         SettingsRoute.PROFIT_ALERT ->
             ProfitAlertSettingsScreen(container.settings, onBack = { route = null }, modifier = modifier)
+        SettingsRoute.LISTING_TEMPLATES ->
+            ListingTemplateSettingsScreen(container.listingSettings, onBack = { route = null }, modifier = modifier)
+        SettingsRoute.SKU_FORMAT ->
+            SkuFormatSettingsScreen(container.listingSettings, onBack = { route = null }, modifier = modifier)
+        SettingsRoute.SHIPPING_PRESETS ->
+            ShippingPresetSettingsScreen(container.listingSettings, onBack = { route = null }, modifier = modifier)
+        SettingsRoute.SUPPLIERS ->
+            SupplierSettingsScreen(container.listingSettings, onBack = { route = null }, modifier = modifier)
         null -> SettingsContent(viewModel, container, onOpen = { route = it }, modifier = modifier)
     }
 }
 
 /** 設定タブの下位の画面。null が設定の一覧。 */
-enum class SettingsRoute { LINK_BUTTONS, KEEPA_LINK, PROFIT_ALERT }
+enum class SettingsRoute {
+    LINK_BUTTONS, KEEPA_LINK, PROFIT_ALERT, LISTING_TEMPLATES, SKU_FORMAT, SHIPPING_PRESETS, SUPPLIERS;
+
+    /** Pro でなくなったら閉じる画面か。 */
+    val requiresPro: Boolean get() = this != LINK_BUTTONS
+}
 
 @Composable
 private fun SettingsContent(
@@ -197,6 +214,9 @@ private fun SettingsContent(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp),
             )
+            Spacer(Modifier.height(24.dp))
+
+            ListingSection(container, isPro, onOpen)
             Spacer(Modifier.height(24.dp))
 
             SectionTitle(stringResource(R.string.settings_section_support))
@@ -299,13 +319,66 @@ internal fun SettingsSwitchRow(title: String, checked: Boolean, onCheckedChange:
 }
 
 @Composable
-internal fun SectionTitle(text: String) {
+internal fun SectionTitle(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
         style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(bottom = 8.dp),
+        modifier = modifier.padding(bottom = 8.dp),
     )
+}
+
+/** 設定の下位画面の見出し(戻るボタン + タイトル)。戻る前にフォーカスを外し、入力中の値を確定させる。 */
+@Composable
+internal fun SettingsScreenHeader(title: String, onBack: () -> Unit) {
+    val focus = LocalFocusManager.current
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = {
+            focus.clearFocus()
+            onBack()
+        }) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.products_back))
+        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.weight(1f).padding(end = 48.dp),
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+/** 「出品」節。Pro は 6 行、無料は鍵つきの 1 行(押すとペイウォール)。 */
+@Composable
+private fun ListingSection(container: AppContainer, isPro: Boolean, onOpen: (SettingsRoute) -> Unit) {
+    val store = container.listingSettings
+    SectionTitle(stringResource(R.string.settings_section_listing))
+    if (!isPro) {
+        LockedSettingsRow(
+            stringResource(R.string.settings_listing_locked),
+            onClick = { container.paywall.show(AnalyticsEvent.PaywallTrigger.LISTING_LOCK) },
+        )
+        return
+    }
+    val useFba by store.useFbaDefault.collectAsStateWithLifecycle()
+    val subtract by store.subtractShippingFromLowest.collectAsStateWithLifecycle()
+    @Composable
+    fun Arrow() = Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    SettingsRow(stringResource(R.string.settings_listing_templates), onClick = { onOpen(SettingsRoute.LISTING_TEMPLATES) }) { Arrow() }
+    SettingsRow(stringResource(R.string.settings_listing_sku_format), onClick = { onOpen(SettingsRoute.SKU_FORMAT) }) { Arrow() }
+    SettingsSwitchRow(stringResource(R.string.settings_listing_use_fba), useFba, { store.setUseFbaDefault(it) })
+    SettingsSwitchRow(stringResource(R.string.settings_listing_subtract_shipping), subtract, { store.setSubtractShippingFromLowest(it) })
+    Text(
+        text = stringResource(R.string.settings_listing_subtract_shipping_note),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 4.dp),
+    )
+    SettingsRow(stringResource(R.string.settings_listing_shipping), onClick = { onOpen(SettingsRoute.SHIPPING_PRESETS) }) { Arrow() }
+    SettingsRow(stringResource(R.string.settings_listing_suppliers), onClick = { onOpen(SettingsRoute.SUPPLIERS) }) { Arrow() }
 }
 
 /** デバッグビルドだけ表示する。リリースビルドでは呼ばれない(iOS の `#if DEBUG` に当たる)。 */
