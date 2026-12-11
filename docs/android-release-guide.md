@@ -449,7 +449,7 @@ source scripts/env.sh
 ### 4.2 外へ送らないデータ
 
 - Amazon 連携のトークン、Keepa キー、購入の資格(Pro の判定)は、端末の Android Keystore で暗号化して保存し、バックアップの対象外です(`secure_store.xml`)。
-- 保存したグラフ(`graphs-v2`)、広告 SDK の WebView のデータ(`app_webview`)、端末識別子の予備の保存(`device.xml`)もバックアップから外しています。
+- 保存したグラフ(`graphs-v2`。端末間の移行の設定では除外していないので、移行では運ばれる)、広告 SDK の WebView のデータ(`app_webview`)、端末識別子の予備の保存(`device.xml`)もバックアップから外しています。
 
 ### 4.3 権限の一覧と由来
 
