@@ -7,6 +7,7 @@ import java.time.ZoneId
 import jp.sellira.sellerlens.models.ListingConditionType
 import jp.sellira.sellerlens.models.PurchaseListItem
 import jp.sellira.sellerlens.store.AppNavigation
+import jp.sellira.sellerlens.store.BulkListingCoordinator
 import jp.sellira.sellerlens.store.EntitlementStore
 import jp.sellira.sellerlens.store.PurchaseFormRequest
 import jp.sellira.sellerlens.store.PurchaseListStore
@@ -34,6 +35,7 @@ class PurchaseViewModel(
     settings: SettingsStore,
     entitlements: EntitlementStore,
     private val navigation: AppNavigation,
+    private val bulkListing: BulkListingCoordinator,
     private val cacheDir: File,
     private val nowMs: () -> Long = System::currentTimeMillis,
     private val io: CoroutineDispatcher = Dispatchers.IO,
@@ -48,6 +50,9 @@ class PurchaseViewModel(
         val isSelecting: Boolean,
         val selectedIds: Set<String>,
         val showsDeleteConfirm: Boolean,
+        val showsListConfirm: Boolean,
+        /** 出品できない状態(Pro でない・連携されていない)で出品のボタンを押したときの案内。 */
+        val showsListLocked: Boolean,
         val linkNotice: LinkNotice?,
         val canBulkList: Boolean,
         val storageFailed: Boolean,
@@ -69,6 +74,8 @@ class PurchaseViewModel(
         val isSelecting: Boolean = false,
         val selectedIds: Set<String> = emptySet(),
         val showsDeleteConfirm: Boolean = false,
+        val showsListConfirm: Boolean = false,
+        val showsListLocked: Boolean = false,
         val storageFailed: Boolean = false,
         val showsCsvConfirm: Boolean = false,
         val csvShareFile: File? = null,
@@ -98,6 +105,8 @@ class PurchaseViewModel(
     init {
         // 削除・出品済みへの移動などで一覧が変わったら、見えなくなった項目を選択から外す。
         viewModelScope.launch { purchaseList.items.collect { items -> local.update { normalize(it, items) } } }
+        // 一括出品の結果が出たら、選択を空にする(選択モードは続く)。
+        viewModelScope.launch { bulkListing.result.collect { if (it != null) clearSelection() } }
     }
 
     private fun build(l: Local, items: List<PurchaseListItem>, loaded: Boolean, f: Flags): UiState {
@@ -112,6 +121,8 @@ class PurchaseViewModel(
             isSelecting = l.isSelecting,
             selectedIds = l.selectedIds.filterTo(LinkedHashSet()) { it in visibleIds },
             showsDeleteConfirm = l.showsDeleteConfirm,
+            showsListConfirm = l.showsListConfirm,
+            showsListLocked = l.showsListLocked,
             linkNotice = when {
                 !f.isPro -> null
                 !f.linkUsable -> LinkNotice.NEEDS_LINK
@@ -134,7 +145,11 @@ class PurchaseViewModel(
         val selecting = l.isSelecting && items.isNotEmpty()
         val confirm = l.showsDeleteConfirm && kept.isNotEmpty()
         val csvConfirm = l.showsCsvConfirm && kept.isNotEmpty()
-        return l.copy(selectedIds = kept, isSelecting = selecting, showsDeleteConfirm = confirm, showsCsvConfirm = csvConfirm)
+        val listConfirm = l.showsListConfirm && kept.isNotEmpty()
+        return l.copy(
+            selectedIds = kept, isSelecting = selecting, showsDeleteConfirm = confirm, showsCsvConfirm = csvConfirm,
+            showsListConfirm = listConfirm,
+        )
     }
 
     private fun visibleNow(l: Local = local.value) =
@@ -146,7 +161,7 @@ class PurchaseViewModel(
 
     fun setSegment(segment: PurchaseSegment) {
         local.update {
-            if (it.segment == segment) it else it.copy(segment = segment, selectedIds = emptySet(), showsDeleteConfirm = false, showsCsvConfirm = false)
+            if (it.segment == segment) it else it.copy(segment = segment, selectedIds = emptySet(), showsDeleteConfirm = false, showsCsvConfirm = false, showsListConfirm = false)
         }
     }
 
@@ -155,7 +170,7 @@ class PurchaseViewModel(
     }
 
     fun exitSelection() {
-        local.update { it.copy(isSelecting = false, selectedIds = emptySet(), showsDeleteConfirm = false, showsCsvConfirm = false) }
+        local.update { it.copy(isSelecting = false, selectedIds = emptySet(), showsDeleteConfirm = false, showsCsvConfirm = false, showsListConfirm = false) }
     }
 
     fun toggle(id: String) {
@@ -229,6 +244,36 @@ class PurchaseViewModel(
         local.update { it.copy(shareUnavailable = false) }
     }
 
+    /** 出品のボタン。出品できない状態なら案内を出し、選択が空なら何もしない。 */
+    fun requestBulkList() {
+        if (!uiState.value.canBulkList) {
+            local.update { it.copy(showsListLocked = true) }
+            return
+        }
+        if (uiState.value.selectedVisible.isEmpty()) return
+        local.update { it.copy(showsListConfirm = true) }
+    }
+
+    fun cancelBulkList() {
+        local.update { it.copy(showsListConfirm = false) }
+    }
+
+    fun dismissListLocked() {
+        local.update { it.copy(showsListLocked = false) }
+    }
+
+    /**
+     * 確認の時点の一覧・タブ・検索語・選択から、見えていて選択中の項目の ID を表示順に組み立てて出品を始める
+     * (少し前に作られた画面の状態には頼らない)。実行はアプリ全体のスコープで行うので、このタブを離れても続く。
+     */
+    fun confirmBulkListing() {
+        local.update { it.copy(showsListConfirm = false) }
+        val l = local.value
+        val ids = visibleNow(l).filter { it.id in l.selectedIds }.map { it.id }
+        if (ids.isEmpty()) return
+        bulkListing.start(ids)
+    }
+
     /** 見えていて選択中の項目だけ。説明文は変えない。 */
     fun changeCondition(condition: ListingConditionType) {
         val ids = uiState.value.selectedVisible.mapTo(HashSet()) { it.id }
@@ -251,7 +296,7 @@ class PurchaseViewModel(
 
     /** 選択だけを空にする(選択モードは続く)。 */
     fun clearSelection() {
-        local.update { it.copy(selectedIds = emptySet(), showsDeleteConfirm = false, showsCsvConfirm = false) }
+        local.update { it.copy(selectedIds = emptySet(), showsDeleteConfirm = false, showsCsvConfirm = false, showsListConfirm = false) }
     }
 
     fun dismissStorageError() {
@@ -262,10 +307,11 @@ class PurchaseViewModel(
         local.update { it.copy(storageFailed = true) }
     }
 
-    /** CSV の確認 → 削除の確認 → 選択モードの順に1段閉じる。何かを閉じたら true。 */
+    /** 出品の確認 → CSV の確認 → 削除の確認 → 選択モードの順に1段閉じる。何かを閉じたら true。 */
     fun onBack(): Boolean {
         val l = local.value
         when {
+            l.showsListConfirm -> cancelBulkList()
             l.showsCsvConfirm -> cancelCsvExport()
             l.showsDeleteConfirm -> cancelDelete()
             l.isSelecting -> exitSelection()

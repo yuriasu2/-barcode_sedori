@@ -8,10 +8,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.WorkspacePremium
@@ -66,14 +69,14 @@ fun PurchaseTab(container: AppContainer, modifier: Modifier = Modifier) {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
                 PurchaseViewModel(
-                    container.purchaseList, container.settings, container.entitlements, container.navigation,
+                    container.purchaseList, container.settings, container.entitlements, container.navigation, container.bulkListing,
                     context.applicationContext.cacheDir,
                 ) as T
         },
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
-    BackHandler(enabled = state.showsCsvConfirm || state.showsDeleteConfirm || state.isSelecting) { viewModel.onBack() }
+    BackHandler(enabled = state.showsListConfirm || state.showsCsvConfirm || state.showsDeleteConfirm || state.isSelecting) { viewModel.onBack() }
 
     Column(modifier = modifier.fillMaxSize()) {
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -97,6 +100,22 @@ fun PurchaseTab(container: AppContainer, modifier: Modifier = Modifier) {
                 viewModel.onShareUnavailable()
             }
         }
+    }
+    if (state.showsListConfirm) {
+        AlertDialog(
+            onDismissRequest = viewModel::cancelBulkList,
+            title = { Text(stringResource(R.string.purchase_bulk_list_confirm_title)) },
+            text = { Text(stringResource(R.string.purchase_bulk_list_confirm_message, state.selectedVisible.size)) },
+            confirmButton = { TextButton(onClick = viewModel::confirmBulkListing) { Text(stringResource(R.string.purchase_bulk_list_submit)) } },
+            dismissButton = { TextButton(onClick = viewModel::cancelBulkList) { Text(stringResource(R.string.purchase_bulk_list_cancel)) } },
+        )
+    }
+    if (state.showsListLocked) {
+        AlertDialog(
+            onDismissRequest = viewModel::dismissListLocked,
+            text = { Text(stringResource(R.string.purchase_bulk_list_locked)) },
+            confirmButton = { TextButton(onClick = viewModel::dismissListLocked) { Text(stringResource(R.string.common_close)) } },
+        )
     }
     if (state.showsCsvConfirm) {
         AlertDialog(
@@ -180,6 +199,24 @@ private fun PurchaseContent(state: PurchaseViewModel.UiState, viewModel: Purchas
                     onClick = viewModel::requestDelete,
                 )
                 ConditionMenuButton(enabled = canAct, onSelect = viewModel::changeCondition)
+                // 出品。出品できない状態(Pro でない・連携されていない)では鍵つきで常に押せる(押すと案内)。
+                IconButton(onClick = viewModel::requestBulkList, enabled = !state.canBulkList || canAct) {
+                    Box {
+                        Icon(
+                            Icons.Filled.CloudUpload,
+                            contentDescription = stringResource(R.string.purchase_bulk_list),
+                            tint = if (canAct && state.canBulkList) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                        )
+                        if (!state.canBulkList) {
+                            Icon(
+                                Icons.Filled.Lock,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(12.dp).align(Alignment.TopEnd),
+                            )
+                        }
+                    }
+                }
                 // CSV は端末内で完結するので、Pro でなくても使える。
                 IconButton(onClick = viewModel::requestCsvExport, enabled = canAct) {
                     Icon(

@@ -1,6 +1,7 @@
 package jp.sellira.sellerlens.ui.products
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -281,8 +283,13 @@ internal fun SelectionBar(
         TextButton(onClick = onToggleAll) {
             Text(stringResource(if (allSelected) R.string.products_deselect_all else R.string.products_select_all))
         }
-        Box(Modifier.weight(1f))
-        actions()
+        // 文字を大きくした小さい画面では右の操作が収まらないので、はみ出す分は横にスクロールして届くようにする。
+        Row(
+            modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+            content = actions,
+        )
     }
 }
 

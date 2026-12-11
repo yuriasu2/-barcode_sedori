@@ -306,6 +306,13 @@
     <string name="purchase_delete_selected">選択した項目を削除</string>
     <string name="purchase_change_condition">コンディションを変更</string>
     <string name="purchase_swipe_delete">削除</string>
+    <string name="purchase_bulk_list">Amazonへ出品</string>
+    <string name="purchase_bulk_list_confirm_title">出品の確認</string>
+    <string name="purchase_bulk_list_confirm_message">選択した%1$d件を出品します。\n各商品の仕入れフォームで保存した価格・数量で出品します。</string>
+    <string name="purchase_bulk_list_submit">出品する</string>
+    <string name="purchase_bulk_list_cancel">キャンセル</string>
+    <string name="purchase_bulk_list_locked">Amazon連携されていない、またはProプランでないためご利用できません。</string>
+    <string name="purchase_bulk_list_progress">出品中 %1$d/%2$d</string>
     <string name="purchase_storage_failed_title">保存できませんでした</string>
     <string name="purchase_storage_failed_message">保存できませんでした。端末の空き容量を確認して、もう一度お試しください。</string>
     <string name="products_add_to_purchase">仕入れリストへ追加</string>

@@ -3,18 +3,31 @@ package jp.sellira.sellerlens.ui.purchase
 import java.io.File
 import java.time.ZoneId
 import jp.sellira.sellerlens.analytics.Analytics
+import jp.sellira.sellerlens.api.ApiClient
 import jp.sellira.sellerlens.fakes.InMemoryKeyValueStore
 import jp.sellira.sellerlens.fakes.InMemorySecureStore
 import jp.sellira.sellerlens.fakes.RecordingSink
 import jp.sellira.sellerlens.models.ListingConditionType
 import jp.sellira.sellerlens.models.PurchaseListItem
 import jp.sellira.sellerlens.store.AppNavigation
+import jp.sellira.sellerlens.store.BulkListingCoordinator
+import jp.sellira.sellerlens.store.ListingSettingsStore
 import jp.sellira.sellerlens.store.EntitlementStore
 import jp.sellira.sellerlens.store.PurchaseFormRequest
 import jp.sellira.sellerlens.store.PurchaseListStore
 import jp.sellira.sellerlens.store.ReviewPromptController
 import jp.sellira.sellerlens.store.SettingsStore
 import jp.sellira.sellerlens.testutil.resetMainForTest
+import jp.sellira.sellerlens.testutil.shutdownForTest
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
+import okhttp3.OkHttpClient
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
@@ -58,6 +71,11 @@ class PurchaseViewModelTest {
     }
 
     @After fun tearDown() {
+        http?.shutdownForTest()
+        try {
+            server?.close()
+        } catch (_: Exception) {
+        }
         resetMainForTest()
     }
 
@@ -65,7 +83,34 @@ class PurchaseViewModelTest {
         directory, prefs, Analytics(RecordingSink()), ReviewPromptController(prefs, "1.0"), UnconfinedTestDispatcher(), zone,
     )
 
-    private fun newVm() = PurchaseViewModel(store, settings, entitlements, navigation, cacheDir, { 1_800_000_000_000L }, Dispatchers.Unconfined, zone)
+    private var http: OkHttpClient? = null
+    private var server: MockWebServer? = null
+    private lateinit var bulk: BulkListingCoordinator
+
+    private fun newBulk(): BulkListingCoordinator {
+        // 通信は一括出品の対象が届いたかを確かめるテストだけが使う(そのとき以外は、要求の出ない使い方しかしない)。
+        val client = http ?: ApiClient.defaultHttpClient().also { http = it }
+        bulk = BulkListingCoordinator(
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
+            purchaseList = store, listingSettings = ListingSettingsStore(prefs), settings = settings,
+            isPro = { entitlements.isPro.value },
+            api = ApiClient(settings, deviceId = "test-device", http = client),
+            analytics = Analytics(RecordingSink()), review = ReviewPromptController(prefs, "1.0"),
+            nowMs = { 1_800_000_000_000L }, zone = zone,
+        )
+        return bulk
+    }
+
+    private fun newVm() = PurchaseViewModel(store, settings, entitlements, navigation, newBulk(), cacheDir, { 1_800_000_000_000L }, Dispatchers.Unconfined, zone)
+
+    /** Pro・連携済み(出品者 ID あり)の設定にして、ViewModel を作り直す。 */
+    private fun makeListingReady() {
+        secure.set("spapi.refreshToken", "tok", false)
+        secure.set("spapi.sellerId", "SELLER", false)
+        prefs.put("settings.spapiLinkEnabled", true)
+        settings = SettingsStore(prefs, secure, isDebug = true, io = Dispatchers.Unconfined)
+        vm = newVm()
+    }
 
     private val state get() = vm.uiState.value
 
@@ -348,5 +393,95 @@ class PurchaseViewModelTest {
         vm.requestCsvExport()
         runBlocking { store.remove(setOf("a")) }
         assertFalse(state.showsCsvConfirm)
+    }
+
+    // ---- 一括出品 ----
+
+    @Test fun bulkListNeedsSelectionAndShowsLockedNoticeWhenNotReady() {
+        seed(draft("a"))
+        vm.enterSelection()
+        // 出品できない状態(連携なし): 選択が無くても案内が出る。
+        assertFalse(state.canBulkList)
+        vm.requestBulkList()
+        assertTrue(state.showsListLocked)
+        assertFalse(state.showsListConfirm)
+        vm.dismissListLocked()
+        assertFalse(state.showsListLocked)
+
+        // 出品できる状態: 選択が空なら何も起きない。
+        makeListingReady()
+        vm.enterSelection()
+        vm.requestBulkList()
+        assertFalse(state.showsListConfirm)
+        assertFalse(state.showsListLocked)
+        vm.toggle("a")
+        vm.requestBulkList()
+        assertTrue(state.showsListConfirm)
+        vm.cancelBulkList()
+        assertFalse(state.showsListConfirm)
+        assertTrue(state.selectedIds.contains("a"))
+    }
+
+    @Test fun backClosesBulkListConfirmFirst() {
+        seed(draft("a"))
+        makeListingReady()
+        vm.enterSelection()
+        vm.toggle("a")
+        vm.requestBulkList()
+        assertTrue(vm.onBack())
+        assertFalse(state.showsListConfirm)
+        assertTrue(state.isSelecting)
+        assertTrue(vm.onBack())
+        assertFalse(state.isSelecting)
+    }
+
+    @Test fun bulkListConfirmClosesWhenSelectionBecomesEmpty() {
+        seed(draft("a"))
+        makeListingReady()
+        vm.enterSelection()
+        vm.toggle("a")
+        vm.requestBulkList()
+        runBlocking { store.remove(setOf("a")) }
+        assertFalse(state.showsListConfirm)
+    }
+
+    @Test fun confirmBulkListingSendsVisibleSelectedInDisplayOrder() {
+        val requests = LinkedBlockingQueue<String>()
+        val srv = MockWebServer()
+        srv.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                requests.put(request.url.queryParameter("asin").orEmpty())
+                return MockResponse.Builder().code(200).body("""{"restricted":true,"message":"x"}""").build()
+            }
+        }
+        srv.start()
+        server = srv
+        seed(draft("a"), draft("b"), draft("c"), draft("d", isListed = true))
+        makeListingReady()
+        settings.setServerURLString(srv.url("/").toString())
+        vm.enterSelection()
+        // 選んだ順ではなく表示順(a → c)で送られる。選んでいない b と、見えていない出品済みの d は送られない。
+        vm.toggle("c")
+        vm.toggle("a")
+        vm.requestBulkList()
+        vm.confirmBulkListing()
+        assertFalse(state.showsListConfirm)
+        assertEquals("B0a", requests.poll(5, TimeUnit.SECONDS))
+        assertEquals("B0c", requests.poll(5, TimeUnit.SECONDS))
+        assertNull(requests.poll(300, TimeUnit.MILLISECONDS))
+    }
+
+    @Test fun resultClearsSelectionButKeepsSelectionMode() {
+        seed(draft("a"), draft("b"))
+        makeListingReady()
+        vm.enterSelection()
+        vm.toggle("a")
+        vm.toggle("b")
+        assertEquals(setOf("a", "b"), state.selectedIds)
+        // 一覧に無い ID だけを渡すと、通信なしで結果(成功0件)がすぐに出る。
+        assertTrue(bulk.start(listOf("missing")))
+        assertTrue(bulk.result.value != null)
+        assertTrue(state.selectedIds.isEmpty())
+        assertTrue(state.isSelecting)
     }
 }

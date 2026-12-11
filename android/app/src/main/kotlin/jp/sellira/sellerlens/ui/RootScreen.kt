@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -34,19 +35,25 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import jp.sellira.sellerlens.AppContainer
 import jp.sellira.sellerlens.R
 import jp.sellira.sellerlens.link.AmazonLinkMessages
+import jp.sellira.sellerlens.ui.common.findActivity
+import jp.sellira.sellerlens.ui.common.launchInAppReview
 import jp.sellira.sellerlens.ui.common.openInBrowser
 import jp.sellira.sellerlens.ui.link.AmazonLinkScreen
 import jp.sellira.sellerlens.ui.notice.NoticePopup
 import jp.sellira.sellerlens.ui.paywall.PaywallScreen
 import jp.sellira.sellerlens.ui.products.ProductsTab
+import jp.sellira.sellerlens.ui.purchase.BulkListingProgressOverlay
+import jp.sellira.sellerlens.ui.purchase.BulkListingResultDialog
 import jp.sellira.sellerlens.ui.purchase.PurchaseFormScreen
 import jp.sellira.sellerlens.ui.purchase.PurchaseFormStoreOwner
 import jp.sellira.sellerlens.ui.purchase.PurchaseTab
 import jp.sellira.sellerlens.ui.search.SearchTab
 import jp.sellira.sellerlens.ui.settings.SettingsTab
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private const val FOCUS_RELEASE_DELAY_MS = 150L
+private const val REVIEW_PROMPT_DELAY_MS = 800L
 
 private class TabItem(val labelRes: Int, val icon: ImageVector, val selectedIcon: ImageVector)
 
@@ -70,6 +77,9 @@ fun RootScreen(container: AppContainer) {
     val linkMessage by container.amazonLink.message.collectAsStateWithLifecycle()
     val adsAllowed by container.adsAllowed.collectAsStateWithLifecycle()
     val isPro by container.entitlements.isPro.collectAsStateWithLifecycle()
+    val bulkProgress by container.bulkListing.progress.collectAsStateWithLifecycle()
+    val bulkResult by container.bulkListing.result.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val saveableStateHolder = rememberSaveableStateHolder()
 
@@ -160,6 +170,24 @@ fun RootScreen(container: AppContainer) {
             request = request,
             storeOwner = formStoreOwner,
             onClose = navigation::closePurchaseForm,
+        )
+    }
+
+    // 一括出品の進行と結果。どのタブにいても出す。進行中は閉じられない全画面の重ね(戻るボタン・外側のタップでも閉じない)。
+    bulkProgress?.let { BulkListingProgressOverlay(it) }
+    bulkResult?.let { result ->
+        BulkListingResultDialog(
+            result = result,
+            onOk = {
+                if (container.bulkListing.acknowledgeResult()) {
+                    // 全件成功のときだけ、少し待ってからレビュー依頼を試す(表示するかは Play の判断)。
+                    val activity = context.findActivity()
+                    scope.launch {
+                        delay(REVIEW_PROMPT_DELAY_MS)
+                        if (activity != null && container.review.consumeEligibility()) launchInAppReview(activity)
+                    }
+                }
+            },
         )
     }
 

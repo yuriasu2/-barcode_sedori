@@ -20,6 +20,7 @@ import jp.sellira.sellerlens.billing.PlayBillingGateway
 import jp.sellira.sellerlens.billing.PurchaseCoordinator
 import jp.sellira.sellerlens.link.AmazonLinkCoordinator
 import jp.sellira.sellerlens.store.AppNavigation
+import jp.sellira.sellerlens.store.BulkListingCoordinator
 import jp.sellira.sellerlens.store.DataStoreKeyValueStore
 import jp.sellira.sellerlens.store.DeviceIdentifier
 import jp.sellira.sellerlens.store.EntitlementStore
@@ -170,6 +171,18 @@ class AppContainer(context: Context) {
 
     /** 仕入れリスト。端末内の `purchase_list/items.json` に保存する。 */
     val purchaseList: PurchaseListStore = PurchaseListStore(File(appContext.filesDir, "purchase_list"), prefs, analytics, review)
+
+    /** 仕入れリストの一括出品。アプリ全体のスコープで走るので、タブの切り替えや画面の作り直しで止まらない。 */
+    val bulkListing: BulkListingCoordinator = BulkListingCoordinator(
+        scope = appScope,
+        purchaseList = purchaseList,
+        listingSettings = listingSettings,
+        settings = settings,
+        isPro = { entitlements.isPro.value },
+        api = apiClient,
+        analytics = analytics,
+        review = review,
+    )
 
     /** ペイウォールを出すかどうか。RootScreen が見て、検索・設定などが show する。 */
     val paywall: PaywallController = PaywallController(analytics, review, onShow = { purchases.clearMessages() })

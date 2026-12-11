@@ -1,0 +1,231 @@
+package jp.sellira.sellerlens.store
+
+import java.time.ZoneId
+import java.util.concurrent.atomic.AtomicBoolean
+import jp.sellira.sellerlens.analytics.Analytics
+import jp.sellira.sellerlens.analytics.AnalyticsEvent
+import jp.sellira.sellerlens.api.ApiClient
+import jp.sellira.sellerlens.api.ListingErrorText
+import jp.sellira.sellerlens.models.ListingConditionType
+import jp.sellira.sellerlens.models.ListingSubmissionRequest
+import jp.sellira.sellerlens.models.PurchaseListItem
+import jp.sellira.sellerlens.models.SkuGenerator
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.launch
+
+/**
+ * 仕入れリストの項目を 1 件ずつ順に Amazon へ出品する(iOS の BulkListingViewModel に当たる)。
+ * 実行はアプリ全体の [scope] で行い、画面の切り替えや作り直しで止まらない。入口はメインスレッドから呼ぶ。
+ *
+ * 二重出品を避けるための決まり:
+ * - 自動で作った SKU は、出品の要求を出す前に項目へ保存する(保存できなければその件は出品しない)。やり直しても同じ SKU で送る。
+ * - 出品済みの項目は飛ばす。受理されたら [PurchaseListStore.markListed]。
+ * - 通信の失敗・認証の失敗([ListingErrorText.abortsRun])が出たら、そこで止めて残りは実行しない。
+ *
+ * ASIN・SKU・商品名・価格・失敗の理由は、ログ・計測・例外の文言に出さない(結果の画面にだけ出す)。
+ */
+class BulkListingCoordinator(
+    private val scope: CoroutineScope,
+    private val purchaseList: PurchaseListStore,
+    private val listingSettings: ListingSettingsStore,
+    private val settings: SettingsStore,
+    private val isPro: () -> Boolean,
+    private val api: ApiClient,
+    private val analytics: Analytics,
+    private val review: ReviewPromptController,
+    private val nowMs: () -> Long = System::currentTimeMillis,
+    private val zone: ZoneId = ZoneId.systemDefault(),
+) {
+    data class Progress(val current: Int, val total: Int)
+
+    data class Failure(val title: String, val reason: String) {
+        override fun toString(): String = "BulkListingCoordinator.Failure(redacted)"
+    }
+
+    data class Result(val successCount: Int, val failures: List<Failure>, val notRunCount: Int, val aborted: Boolean) {
+        /** 失敗 0 かつ 中断でない かつ 成功 1 以上。 */
+        val isFullSuccess: Boolean get() = failures.isEmpty() && !aborted && successCount >= 1
+
+        val title: String get() = if (aborted) "出品を中断しました" else "出品が完了しました"
+
+        val summaryText: String
+            get() = buildString {
+                append("成功${successCount}件・失敗${failures.size}件")
+                if (aborted && notRunCount >= 1) append("\n通信または認証のエラーのため、残り${notRunCount}件は実行していません。")
+                if (failures.isNotEmpty()) {
+                    append("\n")
+                    failures.forEach { append("\n").append(it.title).append(": ").append(it.reason) }
+                }
+            }
+
+        override fun toString(): String = "BulkListingCoordinator.Result(redacted)"
+    }
+
+    private sealed interface Outcome {
+        data object Skipped : Outcome
+        data object Success : Outcome
+        class Failed(val failure: Failure) : Outcome
+        class Aborted(val failure: Failure) : Outcome
+    }
+
+    private val _progress = MutableStateFlow<Progress?>(null)
+
+    /** 実行中だけ非 null。 */
+    val progress: StateFlow<Progress?> = _progress.asStateFlow()
+
+    private val _result = MutableStateFlow<Result?>(null)
+
+    /** 終わってから利用者が閉じるまで非 null。 */
+    val result: StateFlow<Result?> = _result.asStateFlow()
+
+    private val running = AtomicBoolean(false)
+
+    /** Pro かつ 出品できる状態 かつ 実行中でない かつ 結果を表示中でない。 */
+    val canStart: Boolean
+        get() = isPro() && settings.isListingReady && !running.get() && _result.value == null
+
+    /** 渡した順に処理する。始められなければ false(同じ ID の重複は 1 回にする)。 */
+    fun start(itemIds: List<String>): Boolean {
+        val ids = itemIds.distinct()
+        if (ids.isEmpty()) return false
+        if (!isPro() || !settings.isListingReady) return false
+        if (_result.value != null) return false
+        if (!running.compareAndSet(false, true)) return false
+        scope.launch {
+            try {
+                run(ids)
+            } finally {
+                _progress.value = null
+                running.set(false)
+            }
+        }
+        return true
+    }
+
+    /** 結果を閉じる。全件成功なら回数の記録と計測を行い true(呼び出し側がしばらく後にレビュー依頼を試す)。 */
+    fun acknowledgeResult(): Boolean {
+        val shown = _result.getAndUpdate { null } ?: return false
+        if (!shown.isFullSuccess) return false
+        review.recordBulkListingSuccess()
+        analytics.capture(AnalyticsEvent.BulkListingSucceeded(shown.successCount))
+        return true
+    }
+
+    private suspend fun run(ids: List<String>) {
+        val failures = ArrayList<Failure>()
+        var successCount = 0
+        var notRunCount = 0
+        var aborted = false
+        val sentSkus = HashSet<String>()
+        for ((index, id) in ids.withIndex()) {
+            _progress.value = Progress(index + 1, ids.size)
+            when (val outcome = process(id, sentSkus)) {
+                Outcome.Skipped -> Unit
+                Outcome.Success -> successCount++
+                is Outcome.Failed -> failures += outcome.failure
+                is Outcome.Aborted -> {
+                    failures += outcome.failure
+                    aborted = true
+                    notRunCount = ids.drop(index + 1).count { remaining ->
+                        purchaseList.items.value.firstOrNull { it.id == remaining }?.isListed == false
+                    }
+                    break
+                }
+            }
+        }
+        _progress.value = null
+        _result.value = Result(successCount, failures, notRunCount, aborted)
+    }
+
+    private suspend fun process(id: String, sentSkus: MutableSet<String>): Outcome {
+        // 0. 一覧に無い・出品済みは黙って飛ばす。
+        val item = purchaseList.items.value.firstOrNull { it.id == id } ?: return Outcome.Skipped
+        if (item.isListed) return Outcome.Skipped
+        // 1.
+        val title = item.title?.takeIf { it.isNotBlank() } ?: item.asin
+        val condition = item.condition ?: ListingConditionType.USED_GOOD
+
+        // 2. 出品制限の確認
+        val restrictions = try {
+            api.listingRestrictions(item.asin, condition)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val reason = ListingErrorText.message(e, false)
+            return if (ListingErrorText.abortsRun(e)) {
+                Outcome.Aborted(Failure(title, reason))
+            } else {
+                Outcome.Failed(Failure(title, "出品制限チェックに失敗しました: $reason"))
+            }
+        }
+        // 3.
+        if (restrictions.restricted) {
+            val reason = restrictions.message?.takeIf { it.isNotEmpty() }?.take(MAX_SERVER_MESSAGE) ?: "出品制限があります。"
+            return fail(title, reason)
+        }
+        // 4.
+        val price = item.price
+        if (price == null || price <= 0) {
+            return fail(title, "価格が未設定です。商品をタップして仕入れフォームで設定してください。")
+        }
+        // 5.
+        val sku = SkuGenerator.forItem(listingSettings.skuFormat.value, item, zone)
+        if (sku.isEmpty()) return fail(title, "SKUが未設定です。商品をタップして仕入れフォームで設定してください。")
+        if (!SkuGenerator.isValidForListing(sku)) {
+            return fail(title, "SKUに使えない文字があるか、40文字を超えています。商品をタップして仕入れフォームで直してください。")
+        }
+        // 6.
+        if (listingSettings.preventDuplicateSku.value) {
+            if (sku in sentSkus) return fail(title, "SKUが重複しています(同時に出品する他の商品と同じSKU)")
+            if (purchaseList.items.value.any { it.id != id && it.isListed && it.listedSku == sku }) {
+                return fail(title, "SKUが重複しています(出品済みの商品と同じSKU)")
+            }
+        }
+        // 7. 自動で作った SKU は、送る前に保存する(保存できなければ送らない。やり直しで別の SKU になると二重出品になりうる)。
+        if (item.sku?.trim().isNullOrEmpty()) {
+            val saved = purchaseList.update(id) { current -> if (current.sku?.isBlank() != false) current.copy(sku = sku) else current }
+            if (!saved) {
+                if (purchaseList.items.value.none { it.id == id }) return Outcome.Skipped
+                return fail(title, "SKUを端末に保存できませんでした。端末の空き容量を確認して、もう一度お試しください。")
+            }
+        }
+        sentSkus += sku
+
+        // 8. 出品
+        val request = ListingSubmissionRequest(
+            asin = item.asin,
+            sku = sku,
+            conditionType = condition.wire,
+            price = price,
+            quantity = item.quantity ?: 1,
+            conditionNote = item.conditionNote ?: listingSettings.template(condition),
+            fulfillmentChannel = if (item.useFba ?: listingSettings.useFbaDefault.value) "AMAZON_JP" else "DEFAULT",
+        )
+        val response = try {
+            api.submitListing(request)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val failure = Failure(title, ListingErrorText.message(e, true))
+            return if (ListingErrorText.abortsRun(e)) Outcome.Aborted(failure) else Outcome.Failed(failure)
+        }
+        // 9. / 10.
+        if (!response.isAccepted) return fail(title, response.issuesText)
+        return if (purchaseList.markListed(id, sku, nowMs())) {
+            Outcome.Success
+        } else {
+            fail(title, "出品は受理されましたが、端末への保存に失敗しました。")
+        }
+    }
+
+    private fun fail(title: String, reason: String): Outcome = Outcome.Failed(Failure(title, reason))
+
+    private companion object {
+        const val MAX_SERVER_MESSAGE = 200
+    }
+}

@@ -183,6 +183,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(raw)))
+        # このサーバーは応答のたびに接続を閉じる(HTTP/1.0)。閉じると伝えないと、クライアントが古い接続を再利用して失敗する(再送しない出品の POST で目立つ)。
+        self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(raw)
 
