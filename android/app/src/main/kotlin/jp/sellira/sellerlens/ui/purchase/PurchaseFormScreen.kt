@@ -94,6 +94,7 @@ import jp.sellira.sellerlens.models.ListingConditionType
 import jp.sellira.sellerlens.models.ProfitAlertInput
 import jp.sellira.sellerlens.store.PurchaseFormRequest
 import jp.sellira.sellerlens.ui.common.Formatters
+import jp.sellira.sellerlens.ui.common.LegacyInitialFocusEffect
 import jp.sellira.sellerlens.ui.common.ProductSummaryHeader
 import jp.sellira.sellerlens.ui.common.openInBrowser
 import jp.sellira.sellerlens.ui.notice.WarningColor
@@ -153,6 +154,8 @@ fun PurchaseFormScreen(
             decorFitsSystemWindows = false,
         ),
     ) {
+        // Android 8・8.1 だけ。開いた時点で入力欄が勝手に入力状態になるのを防ぐ(API 28 以上では何もしない)。
+        LegacyInitialFocusEffect()
         val view = LocalView.current
         val dark = isSystemInDarkTheme()
         SideEffect {

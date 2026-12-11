@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 11 (API 30) 以下。内容は data_extraction_rules.xml と同じ。 -->
+<!-- Android 11 (API 30) 以下。内容は data_extraction_rules.xml と同じ(app_webview を外す理由もそちらに書いた)。 -->
 <full-backup-content>
     <exclude domain="sharedpref" path="secure_store.xml" />
     <exclude domain="sharedpref" path="device.xml" />
     <exclude domain="file" path="graphs-v2" />
+    <exclude domain="root" path="app_webview" />
 </full-backup-content>

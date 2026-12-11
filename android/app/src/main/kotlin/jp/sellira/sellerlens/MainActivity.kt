@@ -6,6 +6,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import jp.sellira.sellerlens.store.isLocalDebugServer
 import jp.sellira.sellerlens.ui.RootScreen
+import jp.sellira.sellerlens.ui.common.LegacyInitialFocus
 import jp.sellira.sellerlens.ui.theme.SellerLensTheme
 
 class MainActivity : ComponentActivity() {
@@ -28,6 +29,8 @@ class MainActivity : ComponentActivity() {
                 RootScreen(container)
             }
         }
+        // Android 8・8.1 だけ(API 28 以上では何もしない)。入力欄が勝手に入力状態になるのを防ぐ。
+        LegacyInitialFocus.install(window)
     }
 
     /**
