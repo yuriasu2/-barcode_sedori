@@ -97,6 +97,8 @@ TestFlight/審査のSandboxも署名検証し、検証済みのSandbox購読はP
 
 ### デプロイ前に必要な作業(いずれも未実施)
 
+公開までの全体の順序と、依頼者が Play Console・AdMob・Google Cloud で行う操作は `docs/android-release-guide.md` にまとめてある(この節の項目はその行8・9・10に当たる)。
+
 - 2つのSecretsを登録する。
 - Play Consoleでサービスアカウントに購読の閲覧と管理に必要な権限を付与し、Google CloudのプロジェクトでGoogle Play Android Developer APIを有効にする(正確な権限名は実際のコンソールで確認していない)。
 - ステージングでライセンステスターの購入を使い、次を確認する: 購入でProになり承認(acknowledge)される / 15分後のrefreshでもProが続く / 支払い失敗後の猶予期間中もProが続く / 解約後に期限が切れたらProでなくなる。

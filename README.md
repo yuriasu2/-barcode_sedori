@@ -2,7 +2,7 @@
 
 Amazonせどり向けの仕入れリサーチiPhoneアプリです。店頭で商品のバーコード(ISBN/JAN)をかざすと、Amazonでの価格一覧・価格とランキングの推移グラフ・見込み利益をその場で確認でき、そのまま仕入れリストへ追加して Amazon へ出品するところまで行えます。
 
-Android 版は段階4b まで実装済みです(検索・バーコードと OCR のスキャン・価格推移グラフ・履歴・設定・お知らせ・Pro 課金・広告・行動計測・レビュー依頼・Amazon 連携・Keepa 連携・オファー一覧・利益アラートに加え、出品の設定・仕入れフォーム・仕入れリスト・CSV 書き出し・出品制限バッジ・一括出品)。残りは段階5(公開準備)で、アプリは未公開です。実機・本番サーバー・本物の Amazon での購入・広告・計測・出品の確認はまだ済んでいません。
+Android 版は段階5 まで実装済みです(検索・バーコードと OCR のスキャン・価格推移グラフ・履歴・設定・お知らせ・Pro 課金・広告・行動計測・レビュー依頼・Amazon 連携・Keepa 連携・オファー一覧・利益アラートに加え、出品の設定・仕入れフォーム・仕入れリスト・CSV 書き出し・出品制限バッジ・一括出品。公開準備として署名付き AAB・アイコン・Android 8 での確認・依頼者向けの公開手順書 `docs/android-release-guide.md` も済み)。アプリは未公開です。実機・本番サーバー・本物の Amazon での購入・広告・計測・出品の確認はまだ済んでいません。
 
 このリポジトリには、iOSアプリ本体、Android アプリ(未公開)、バックエンドAPI(Cloudflare Workers)、App Store Connect 用の補助ツール、デザイン素材、設計・運用ドキュメントが入っています。
 
@@ -78,7 +78,7 @@ Android 版は段階4b まで実装済みです(検索・バーコードと OCR 
 - レビュー依頼(`Store/ReviewPromptController.swift`、詳細は `REVIEW-PROMPT.md`): 累計検索10回かつ起動2日以上、直近5分に失敗・枠切れ・ペイウォール表示・ATT表示が無い、前回依頼から120日以上、直近365日で2回未満、同一バージョンで未依頼、のすべてを満たしたときだけ。起動時トリガーでは無料枠切れの間は依頼しない。
 - 行動計測は PostHog(`Store/Analytics.swift`)。型で許可した列挙値しか送れず、ASIN・価格・出品者 ID などの Amazon 由来データは構造的に送れない。セッションリプレイ無効、匿名 ID のみ。
 
-### Android 版の機能(段階4b まで。`android/`)
+### Android 版の機能(段階5 まで・未公開。`android/`)
 
 iOS 版の仕様に合わせて作っています。違う点は `docs/superpowers/specs/2026-12-09-android-version-design.md` の 8.3 と 8.4 にあります(計画から変えた点は 8.4 が正)。
 
@@ -102,7 +102,7 @@ iOS 版の仕様に合わせて作っています。違う点は `docs/superpowe
 - **CSV 書き出し**: 仕入れタブの選択バーから(Pro 不要)。確認のあと BOM つき UTF-8 で書き、Android の共有の一覧から送り先を選ぶ(`FileProvider`、`cache/exports/`)。
 - **出品制限バッジ(Pro かつ要連携)**: 検索結果カードの商品名の右に、許可申請が必要な商品だけ警告を出す。確認は検索結果の表示を待たせず、失敗しても何も出さない。
 - **一括出品(Pro かつ要連携。段階4b)**: 仕入れタブで未出品の項目を選び、選択バーの出品ボタンから確認を経て 1 件ずつ画面の並び順に出品する(`BulkListingCoordinator`。アプリ全体のスコープで走るので、タブを切り替えても止まらず、進行中は「出品中 i/N」の重ねが戻るボタンも効かず出る)。件ごとに 出品制限の確認 → 価格・SKU の検査 → SKU の重複確認 → 自動生成した SKU を**先に項目へ保存** → 出品、の順で、受理されたら出品済みにする(保存できなければその件は出さない。やり直しても同じ SKU で送るので二重には出品されない)。出品の応答は 60 秒待ち、時間切れは「出品できたか確認できていません」と伝えて未出品のまま残す。**(iOS と違う点)送る直前に項目へ「出品結果未確認」の印(`unconfirmedSubmitSku`)を保存し**、受理(出品済みにすると同時に消す)・`INVALID` の応答・Amazon へ届いていないと言える失敗(400・401・403・429・503、接続できない等)では印を消し、時間切れ・送信後の切断・502・500・解釈できない 200 など届いたかもしれない失敗では残す。印が残った項目は一覧の行に警告つきで「出品結果未確認」と出て(アプリを再起動しても残る)、編集フォームでは数量を変えても SKU を作り直さず「SKUを変えると二重に出品されることがあります」と案内するので、もう一度出品すると同じ SKU で送られる。印と違う SKU では出品せず(「SKUを前回の値に戻してから…」と案内し、印も変えない)、ほかの項目の印と同じ SKU も重複として止める。「送っていない」と扱う 400・401・403・429・503 は、アプリのサーバーの JSON(`error` あり)のときだけで、基盤が返した JSON でない 503 などは届いたかもしれない失敗として印を残す。通信の失敗・401・403・503・429 は**そこで止めて残りを実行しない**(iOS は全件を試し続ける)。終わると結果のダイアログに成功/失敗の件数と失敗の理由(商品名: 理由)が出て、全件成功のときだけ回数を記録して 0.8 秒後にレビュー依頼を試す。計測に送るのは成功の件数だけ。出品に使う価格・数量・説明文・SKU は仕入れフォームで保存した値で、無い値は数量 1・コンディション別テンプレート・「良い」・設定の FBA 既定になる。
-- **まだ無いもの(段階5 の公開準備)**: 段階4b までの画面は、偽サーバー・エミュレータでの確認までで、実機・本番サーバー・本物の Amazon での確認(本物の出品、Custom Tabs からの自動復帰、振動の体感、TalkBack、Android 8 での Keystore の保存、共有先のアプリでの CSV の文字化けなど)、ストア申請の素材、本番サーバーへの反映(Android 用の課金検証が本番に無い間は Pro の機能を本番で確かめられない)は段階5で行う。iOS と同じにした既知の弱点(コンディション変更でテンプレートが説明文を上書きする、履歴・商品詳細から足した項目は手数料率を引き継がない、スワイプ削除に確認が無い、CSV に数式対策が無い、出品済みの再出品の方法が無い、全件スキップでも「成功0件・失敗0件」が出る、新規の仕入れフォームでコンディションを変えると手で入れた出品価格も自動入力の値で上書きされる(求められないと空になる))は直していない。
+- **公開前に残っているもの(依頼者が行う。手順は `docs/android-release-guide.md`)**: 画面は、偽サーバー・エミュレータでの確認までで、実機・本番サーバー・本物の Amazon での確認(本物の出品、Custom Tabs からの自動復帰、振動の体感、TalkBack、Android 8 での Keystore の保存、共有先のアプリでの CSV の文字化けなど)、ストア申請の素材、本番サーバーへの反映(Android 用の課金検証が本番に無い間は Pro の機能を本番で確かめられない)は、手順書の順に行う。iOS と同じにした既知の弱点(コンディション変更でテンプレートが説明文を上書きする、履歴・商品詳細から足した項目は手数料率を引き継がない、スワイプ削除に確認が無い、CSV に数式対策が無い、出品済みの再出品の方法が無い、全件スキップでも「成功0件・失敗0件」が出る、新規の仕入れフォームでコンディションを変えると手で入れた出品価格も自動入力の値で上書きされる(求められないと空になる))は直していない。
 
 ## 料金体系
 
@@ -206,7 +206,7 @@ iOS 版の仕様に合わせて作っています。違う点は `docs/superpowe
 │   │   ├── BarcodeSedori.storekit ローカル StoreKit 構成(通常の実行では None を使用)
 │   │   └── BarcodeSedori.xcodeproj  xcodegen で生成(git 管理外)
 │   └── tests/                     swiftc 単体で実行する Swift テスト
-├── android/                       Android アプリ(Kotlin + Jetpack Compose。段階4b まで実装済み・未公開)
+├── android/                       Android アプリ(Kotlin + Jetpack Compose。段階5 まで実装済み・未公開)
 │   ├── app/src/main/              アプリ本体(`api/` 通信、`billing/` 課金、`ads/` 広告、`analytics/` 計測、`store/` 設定・資格・端末識別子、`ui/` 画面とテーマ)
 │   ├── app/src/test/              JVM 単体テスト(JUnit 4、MockWebServer)
 │   ├── app/src/androidTest/       端末・エミュレータで動かすテスト(Keystore)
@@ -436,7 +436,7 @@ xcodebuild -exportArchive -archivePath /tmp/SellerLens.xcarchive \
 cd android && source scripts/env.sh && ./gradlew bundleRelease
 ```
 
-成果物は `android/app/build/outputs/bundle/release/app-release.aab`(Google Play Console の内部テストへ上げる)。`local.properties` の項目(`admob.appId`・`posthog.apiKey`・`release.*` の4つ)が欠けていると、項目名を挙げて中止します。詳しい手順は `docs/android-release-guide.md`(段階5 Task 4 で作成予定)を参照。
+成果物は `android/app/build/outputs/bundle/release/app-release.aab`(Google Play Console の内部テストへ上げる)。`local.properties` の項目(`admob.appId`・`posthog.apiKey`・`release.*` の4つ)が欠けていると、項目名を挙げて中止します。詳しい手順は `docs/android-release-guide.md` を参照。
 
 ### `tools/appstore-connect/` の使い方
 
@@ -516,6 +516,7 @@ LP(sellira.jp、プライバシーポリシー、お知らせページ、お問�
 | `REVIEW-PROMPT.md` | レビュー依頼の表示条件 | コードと一致 |
 | `APP-STORE-SERVER-VERIFICATION-PLAN.md` | Pro 購入のサーバー検証の企画と実装状況 | 冒頭の「現在の状態」が最新 |
 | `docs/BILLING-OPERATIONS.md` | 購入検証の運用手順、Secrets、鍵更新、復旧 | 有効 |
+| `docs/android-release-guide.md` | Android 版を Google Play の内部テスト → 実機確認 → 本番申請まで進める依頼者向けの手順書(順序、ビルドの準備、実機確認の表、データ セーフティの材料、審査員向けの説明の下書き、決めること) | 2026-12-11 作成。Google 側の事実は確認済み・未確認を区別して記載 |
 | `KEEPA-TOKEN-PLAN.md` | Keepa トークン枯渇対応の旧企画 | 旧版。新版は `docs/superpowers/specs/2026-08-02-keepa-token-depletion-design.md` |
 | `CLOUDFLARE-MIGRATION-PLAN.md` | Render から Cloudflare Workers への移行計画 | 移行済みの記録 |
 | `tools/appstore-connect/README.md` | App Store Connect API クライアントの使い方 | 有効 |
@@ -534,8 +535,9 @@ LP(sellira.jp、プライバシーポリシー、お知らせページ、お問�
 
 新しいものを上に追記します(日付、1〜2行)。
 
+- 2026-12-11 Android 版の依頼者向け公開手順書 `docs/android-release-guide.md` を追加(公開の順序13行、署名鍵と `local.properties` とビルド、実機確認の表、データ セーフティの材料、プライバシーポリシーと審査員向け説明の下書き、依頼者が決めること)。確認済み・未確認を区別し、Google 側の事実は公式ページの URL を根拠に付けた。構成図の Android の注記を段階5 に更新。文言の総点検は iOS 前提の語が 0 件で、コードの変更なし。
 - 2026-12-11 Android 8・8.1 で入力欄が勝手に入力状態になる不具合を直した(API 28 未満だけ、ウィンドウの中身の親を焦点の受け皿にする `LegacyInitialFocus`。API 26 のエミュレータで、キー入力なしの起動直後に検索欄が「キャンセル」になる状態を再現し、直したあとに解けることを確認。API 36 は変化なし)。あわせてバックアップから `app_webview` を除外(API 36 のバックアップが約 5.4MB から約 160KB に。API 26・36 で復元後に履歴・仕入れリスト・設定が残ることを確認)。
-- 2026-12-11 Android 版を Android 8(API 26)のエミュレータで初めて確認し、バックアップからの復元(API 26・36)も実機相当で確認: `connectedDebugAndroidTest` 12 件成功、主な流れ・縮小版・暗い画面と最大文字も起動して通った(コードは変更なし)。復元後は履歴・仕入れリストが残り、秘密値・保存グラフは消えて「再連携が必要です」になる。API 26 だけ、検索欄が自動で入力状態になる現象を確認(詳細は段階5 Task 3 の報告)。
+- 2026-12-11 Android 版を Android 8(API 26)のエミュレータで初めて確認し、バックアップからの復元(API 26・36)もエミュレータで確認(実機ではない。端末間の移行 `<device-transfer>` と実際の Google ドライブ経由のバックアップは未確認): `connectedDebugAndroidTest` 12 件成功、主な流れ・縮小版・暗い画面と最大文字も起動して通った(コードは変更なし)。復元後は履歴・仕入れリストが残り、秘密値・保存グラフは消えて「再連携が必要です」になる。API 26 だけ、検索欄が自動で入力状態になる現象を確認(詳細は段階5 Task 3 の報告)。
 - 2026-12-11 Android 版のアプリアイコンを追加: iOS のアイコン画像の虫眼鏡を円で切り抜いた adaptive icon(前景 PNG 5 密度 + 青のグラデーションの背景)と Play ストア用 512px(`design/android/`)。作り直し用に `android/scripts/make_icon.swift` を追加し、lint の `MissingApplicationIcon` が解消した。
 - 2026-12-11 Android 版にリリース署名の設定を追加: `local.properties` の `release.*` 4項目が揃えば `assembleRelease` が署名付き APK を作り、ストア用の `bundleRelease` は ID・キー・署名が欠けている(テスト用 AdMob ID のまま、鍵がリポジトリの中・相対パス・無いファイルを含む)と項目名だけを挙げて中止する。`local.properties` を UTF-8 で読むよう修正。16KB ページ(arm64-v8a・x86_64 の .so が 16384 整列)を段階3 の SDK 追加後に再確認。
 - 2026-12-11 Android 版の一括出品で、結果が確認できなかった項目に「出品結果未確認」の印を残すようにした(送る直前に保存し、受理・INVALID・届いていない失敗で消す。行に警告表示、編集フォームは SKU を自動で作り直さず注意書き)。SKU が変わって二重出品になるのを防ぐ。iOS と違う点。
