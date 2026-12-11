@@ -68,6 +68,19 @@ class PurchaseFormViewModelTest {
     private val settingsPrefs = InMemoryKeyValueStore()
     private val storePrefs = InMemoryKeyValueStore()
     private val sink = RecordingSink()
+    private val mainDispatches = java.util.concurrent.atomic.AtomicInteger()
+
+    /** Main への切り替えの回数を数える(応答の反映が終わったかを、決まった回数ではなく「もう増えない」で確かめるため)。 */
+    @OptIn(kotlinx.coroutines.InternalCoroutinesApi::class)
+    private class CountingDispatcher(
+        private val inner: kotlinx.coroutines.test.TestDispatcher,
+        private val count: java.util.concurrent.atomic.AtomicInteger,
+    ) : kotlinx.coroutines.CoroutineDispatcher(), kotlinx.coroutines.Delay by (inner as kotlinx.coroutines.Delay) {
+        override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) {
+            count.incrementAndGet()
+            inner.dispatch(context, block)
+        }
+    }
 
     /** パス別の応答。テストごとに差し替える。 */
     @Volatile private var feesHandler: (RecordedRequest) -> MockResponse = { json(FEES_300) }
@@ -81,7 +94,8 @@ class PurchaseFormViewModelTest {
     @Before
     fun setUp() {
         testDispatcher = StandardTestDispatcher()
-        Dispatchers.setMain(testDispatcher)
+        mainDispatches.set(0)
+        Dispatchers.setMain(CountingDispatcher(testDispatcher, mainDispatches))
         server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.url.encodedPath) {
@@ -169,15 +183,21 @@ class PurchaseFormViewModelTest {
         }
     }
 
-    /** 進行中の通信が全部終わるのを待ち、その結果を画面の状態へ反映する。 */
+    /**
+     * 進行中の通信が全部終わるのを待ち、その結果が画面の状態へ反映されるまで進める。
+     * 応答は「Main → Default(解析)→ Main」と渡る。Main への切り替えがもう増えなくなるまで、
+     * Main の作業と Default の作業を交互に空にする(固定回数ではない)。
+     */
     private fun settle() {
         scheduler.runCurrent()
         http.awaitIdle()
-        // 応答は「テスト用の Main → Default(解析)→ Main」と渡るので、両方の側を交互に空にする。
-        repeat(3) {
-            drainBackgroundDispatchers()
+        repeat(50) {
+            val before = mainDispatches.get()
             scheduler.runCurrent()
+            drainBackgroundDispatchers()
+            if (mainDispatches.get() == before) return
         }
+        error("反映が終わらない")
     }
 
     private fun elapse(ms: Long) {
@@ -653,6 +673,30 @@ class PurchaseFormViewModelTest {
         assertEquals(RestrictionState.Checking, vm.ui().restriction)
         pump { restrictionRequests.size == before + 1 && vm.ui().restriction == RestrictionState.Allowed }
         assertEquals("new_new", restrictionRequests.last().url.queryParameter("condition"))
+    }
+
+    @Test
+    fun staleRestrictionResultIsDropped() {
+        val slowArrived = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        restrictionsHandler = { request ->
+            if (request.url.queryParameter("condition") == "used_very_good") {
+                slowArrived.countDown()
+                release.await(10, TimeUnit.SECONDS)
+                json("""{"restricted":false}""")
+            } else {
+                json("""{"restricted":true,"approvalUrl":"https://example.com/approve"}""")
+            }
+        }
+        val vm = readyVm(PurchaseFormRequest.New(draft()))
+        vm.onShown()
+        pump { slowArrived.count == 0L }
+        // 前のコンディションの応答を止めたまま、新しいコンディションの応答(制限あり)が先に届く。
+        vm.setCondition(ListingConditionType.NEW_NEW)
+        pump { vm.ui().restriction == RestrictionState.Restricted("https://example.com/approve") }
+        release.countDown()
+        settle()
+        assertEquals(RestrictionState.Restricted("https://example.com/approve"), vm.ui().restriction)
     }
 
     @Test
