@@ -21,7 +21,7 @@ object ListingErrorText {
         is ApiError.FeesEstimateUnavailable -> error.serverMessage ?: "この商品の手数料情報を取得できませんでした。"
         is ApiError.Http -> httpMessage(error)
         is ApiError.Decoding -> "応答の解析に失敗しました。"
-        is ApiError.RateLimited, is ApiError.QuotaExceeded, is ApiError.KeepaBusy -> error.message.orEmpty()
+        is ApiError.RateLimited, is ApiError.QuotaExceeded, is ApiError.KeepaBusy, is ApiError.InvalidBaseUrl -> error.message.orEmpty()
         else -> "通信に失敗しました。時間を空けてお試しください。"
     }
 

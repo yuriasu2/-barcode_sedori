@@ -141,10 +141,13 @@ class ApiClient(
      */
     suspend fun submitListing(request: ListingSubmissionRequest): ListingSubmissionResult {
         val body = apiJson.encodeToString(ListingSubmissionRequest.serializer(), request)
-        val longClient = http.newBuilder().readTimeout(submitReadTimeoutMs, TimeUnit.MILLISECONDS).build()
-        val raw = exchange("POST", "/api/listings", emptyList(), jsonBody(body), useAuthorizer = true, client = longClient)
+        val raw = exchange("POST", "/api/listings", emptyList(), jsonBody(body), useAuthorizer = true, client = submitHttpClient())
         return withContext(Dispatchers.Default) { interpret(raw, ListingSubmissionResult.serializer()) }
     }
+
+    /** 出品用の派生クライアント(読み取りを長く待つ)。テストで設定を確かめるため internal。 */
+    internal fun submitHttpClient(): OkHttpClient =
+        http.newBuilder().readTimeout(submitReadTimeoutMs, TimeUnit.MILLISECONDS).retryOnConnectionFailure(false).build()
 
     /** POST /api/admin/quota-reset — 開発者向け。トークンは呼び出し側が渡す(ソースに持たない)。 */
     suspend fun resetQuota(adminToken: String): QuotaInfo =

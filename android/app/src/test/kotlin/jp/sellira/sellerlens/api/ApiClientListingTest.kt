@@ -224,13 +224,41 @@ class ApiClientListingTest {
             }).build()
         server.enqueue(ok(feesJson))
         server.enqueue(ok("""{"status":"ACCEPTED"}"""))
-        val c = client(http = http)
+        // submitReadTimeoutMs を渡さない: ApiClient 自身の既定(60 秒)を確かめる。
+        httpClients += http
+        val c = ApiClient(settings, "device-test-1", RecordingAuthorizer(billing), { true }, http)
         runBlocking {
             c.feesEstimate("B00TEST", 1000, 0, false)
             c.submitListing(request())
         }
         assertEquals("/api/fees-estimate" to 10_000, seen[0])
         assertEquals("/api/listings" to 60_000, seen[1])
+    }
+
+    @Test
+    fun submitClientDoesNotRetryOnConnectionFailureButOthersKeepDefault() {
+        val http = ApiClient.defaultHttpClient()
+        httpClients += http
+        val c = ApiClient(settings, "device-test-1", RecordingAuthorizer(billing), { true }, http)
+        val submit = c.submitHttpClient()
+        assertFalse(submit.retryOnConnectionFailure)
+        assertEquals(60_000, submit.readTimeoutMillis)
+        assertTrue(http.retryOnConnectionFailure)
+    }
+
+    @Test
+    fun submitListingIsNotResentWhenConnectionDropsMidRequest() {
+        server.enqueue(MockResponse.Builder().onResponseStart(SocketEffect.CloseSocket()).build())
+        server.enqueue(ok("""{"status":"ACCEPTED"}"""))
+        val e = try {
+            runBlocking { client().submitListing(request()) }
+            null
+        } catch (e: ApiError) {
+            e
+        }
+        assertTrue(e is ApiError.Underlying)
+        next()
+        assertEquals(1, server.requestCount)
     }
 
     @Test

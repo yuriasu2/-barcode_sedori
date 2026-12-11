@@ -98,6 +98,12 @@ class ListingErrorTextTest {
     }
 
     @Test
+    fun invalidBaseUrlUsesDefaultMessage() {
+        assertEquals(ApiError.InvalidBaseUrl.message, ListingErrorText.message(ApiError.InvalidBaseUrl, true))
+        assertEquals("サーバーURLが不正です。設定タブでURLを確認してください。", ListingErrorText.message(ApiError.InvalidBaseUrl, false))
+    }
+
+    @Test
     fun abortsRun() {
         assertTrue(ListingErrorText.abortsRun(ApiError.Underlying(SocketTimeoutException("t"))))
         assertTrue(ListingErrorText.abortsRun(ApiError.Underlying(UnknownHostException("h"))))
