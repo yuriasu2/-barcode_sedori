@@ -597,8 +597,9 @@ class BulkListingCoordinatorTest {
     }
 
     @Test
-    fun itemRemovedAfterSkuSaveIsSkipped() {
-        seed(item("a"), item("b"))
+    fun itemRemovedBeforeRereadIsSkippedWhenSkuAlreadyExists() {
+        // 元から SKU がある項目: SKU の保存(update)は通らず、読み直しの分岐で消えていることに気づく。
+        seed(item("a", sku = "HAS-SKU"), item("b"))
         restrictionsHandler = { asin ->
             if (asin == "B0a") runBlocking { store.remove(setOf("a")) }
             json("""{"restricted":false}""")
@@ -617,7 +618,13 @@ class BulkListingCoordinatorTest {
         val c = newCoordinator(nowMs = { if (++calls == 2) throw IllegalStateException("SECRET-asin-B0b") else NOW })
         val result = runAll(c, "a", "b", "c")
         assertEquals(1, result.successCount)
-        assertEquals(listOf(BulkListingCoordinator.Failure("商品b", "予期しないエラーが発生しました。")), result.failures)
+        // 出品の POST を送ったあと(受理された後の保存の途中)なので、「失敗」ではなく「確認できていません」と伝える。
+        assertEquals(
+            listOf(BulkListingCoordinator.Failure("商品b", UNEXPECTED_AFTER_SEND)),
+            result.failures,
+        )
+        assertFalse(byId("b").isListed)
+        assertNotNull(byId("b").sku)
         assertTrue(result.aborted)
         assertEquals(1, result.notRunCount)
         assertFalse(result.summaryText.contains("SECRET"))
@@ -626,6 +633,30 @@ class BulkListingCoordinatorTest {
         // 結果を閉じれば、次を始められる。
         c.acknowledgeResult()
         assertTrue(c.canStart)
+    }
+
+    /** 武装すると、ディスク書き込み用の切り替えで想定外の例外を投げる(SKU の保存 = 出品の POST の前に起こすため)。 */
+    private class ArmedDispatcher : kotlinx.coroutines.CoroutineDispatcher() {
+        @Volatile var armed = false
+        override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) {
+            if (armed) throw IllegalStateException("SECRET-sku")
+            block.run()
+        }
+    }
+
+    @Test
+    fun unexpectedExceptionBeforeSubmitIsPlainFailureAndAborts() {
+        val io = ArmedDispatcher()
+        store = PurchaseListStore(File(tmp.root, "armed_list"), storePrefs, Analytics(RecordingSink()), review, io, zone)
+        runBlocking { store.load() }
+        seed(item("a"), item("b"))
+        io.armed = true
+        val result = runAll(newCoordinator(), "a", "b")
+        assertEquals(listOf(BulkListingCoordinator.Failure("商品a", "予期しないエラーが発生しました。")), result.failures)
+        assertTrue(result.aborted)
+        assertEquals(1, result.notRunCount)
+        assertFalse(events.any { it.startsWith("S:") })
+        assertFalse(result.summaryText.contains("SECRET"))
     }
 
     // ---- 始める条件 ----
@@ -740,6 +771,8 @@ class BulkListingCoordinatorTest {
 
     private companion object {
         const val NOW = 1_800_000_500_000L
+        const val UNEXPECTED_AFTER_SEND =
+            "予期しないエラーが発生しました。出品できたか確認できていません。時間を空けてもう一度出品してください(同じSKUなら二重には出品されません)。"
         const val ACCEPTED = """{"status":"ACCEPTED","submissionId":"s1"}"""
     }
 }

@@ -124,13 +124,15 @@ class BulkListingCoordinator(
         val sentSkus = HashSet<String>()
         for ((index, id) in ids.withIndex()) {
             _progress.value = Progress(index + 1, ids.size)
+            val sending = BooleanArray(1)
             val outcome = try {
-                process(id, sentSkus)
+                process(id, sentSkus, sending)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 // 想定外の例外。文言は出さない(値が入りうる)。その件を失敗にして中断し、ここまでの結果を残す。
-                Outcome.Aborted(Failure(titleOf(id), "予期しないエラーが発生しました。"))
+                // 出品の POST を始めたあとなら、届いている可能性があるので「失敗」と言い切らない。
+                Outcome.Aborted(Failure(titleOf(id), if (sending[0]) UNEXPECTED_AFTER_SEND else UNEXPECTED))
             }
             when (outcome) {
                 Outcome.Skipped -> Unit
@@ -150,7 +152,8 @@ class BulkListingCoordinator(
         _result.value = Result(successCount, failures, notRunCount, aborted)
     }
 
-    private suspend fun process(id: String, sentSkus: MutableSet<String>): Outcome {
+    /** [sending] は、出品の POST を始める直前に true にする(そのあとの想定外の例外は「出品できたか不明」として扱うため)。 */
+    private suspend fun process(id: String, sentSkus: MutableSet<String>, sending: BooleanArray): Outcome {
         // 0. 一覧に無い・出品済みは黙って飛ばす。
         val item = purchaseList.items.value.firstOrNull { it.id == id } ?: return Outcome.Skipped
         if (item.isListed) return Outcome.Skipped
@@ -217,6 +220,7 @@ class BulkListingCoordinator(
             conditionNote = item.conditionNote ?: listingSettings.template(condition),
             fulfillmentChannel = if (item.useFba ?: listingSettings.useFbaDefault.value) "AMAZON_JP" else "DEFAULT",
         )
+        sending[0] = true
         val response = try {
             api.submitListing(request)
         } catch (e: CancellationException) {
@@ -243,5 +247,8 @@ class BulkListingCoordinator(
 
     private companion object {
         const val MAX_SERVER_MESSAGE = 200
+        const val UNEXPECTED = "予期しないエラーが発生しました。"
+        const val UNEXPECTED_AFTER_SEND =
+            "予期しないエラーが発生しました。出品できたか確認できていません。時間を空けてもう一度出品してください(同じSKUなら二重には出品されません)。"
     }
 }
