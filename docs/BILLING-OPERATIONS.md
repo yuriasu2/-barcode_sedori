@@ -18,6 +18,8 @@
 
 実機ではXcodeのStoreKit ConfigurationをNoneにしてRunし、アプリの「設定 → サーバー設定」（DEBUG限定）に上記URLを入力する。検証WorkerのSecrets登録後にSandbox購入を試す。終了後は `https://api.sellira.jp` へ戻す。
 
+2026-12-11 再デプロイ: `main`(`d9e4c89`)をステージングへ出した(Version `9103759b-fc45-498c-9880-e2018e4a5c30`、前は `f6c648e6-4240-48a6-a88d-23d5da0ccd1b`)。`/health` 200、`/api/ads` は空の設定で200(`platform=android` も同じ)、`/api/billing/session` は iOS の形で200、Android の形は503 `billing_unavailable`。Secrets は5つのまま(課金用のみ)で、Google Play 用は未登録。本番は未デプロイ。
+
 Sandbox通知URL候補: `https://barcode-sedori-api-staging.saastids2025.workers.dev/api/apple/notifications`。App Store Connect側への登録、通知配送、実購入、オンライン証明書確認は未実施。
 
 ## 設定と公開前確認

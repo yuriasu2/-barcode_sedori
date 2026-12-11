@@ -536,6 +536,7 @@ LP(sellira.jp、プライバシーポリシー、お知らせページ、お問�
 
 新しいものを上に追記します(日付、1〜2行)。
 
+- 2026-12-11 サーバーの `main`(`d9e4c89`)をステージングの Worker `barcode-sedori-api-staging` へデプロイ(Version `9103759b-fc45-498c-9880-e2018e4a5c30`、前は `f6c648e6-4240-48a6-a88d-23d5da0ccd1b`)。`/health` 200、`/api/ads` は `platform` なし・`platform=android` とも 200 で空の設定、`/api/billing/session` は iOS の形で 200・Android の形は Google の Secrets 未登録のため 503 `billing_unavailable`(想定どおり)。ステージングの Secrets は課金用5つのみ(Keepa・Amazon 連携・Google Play 用は無い)。本番は未デプロイ。
 - 2026-12-11 Android 版の公開手順書を全体レビューの指摘で直した: 順序をサーバーの本番デプロイ(ステージング → 本番 → `config-android`、出す前後の確認と戻し方つき)を AAB のアップロードより前に組み替え(公開前レポートが古い本番から iOS 用の広告設定を受け取るのを避ける)、購入の既定の確かめ方を内部テストのストア版 + 本番にした。ルートの `.gitignore` に `*.jks`・`*.keystore` を追加、`keytool` の前置き(`source scripts/env.sh`)を追記。`LegacyInitialFocus` で Android 8・8.1 の焦点の受け皿の既定の強調表示を切った(API 26 のエミュレータで、直す前はタッチ以外の操作で画面全体に薄い色がかぶり、直したあとはかぶらないことを確認)。
 - 2026-12-11 Android 版の依頼者向け公開手順書 `docs/android-release-guide.md` を追加(公開の順序13行、署名鍵と `local.properties` とビルド、実機確認の表、データ セーフティの材料、プライバシーポリシーと審査員向け説明の下書き、依頼者が決めること)。確認済み・未確認を区別し、Google 側の事実は公式ページの URL を根拠に付けた。構成図の Android の注記を段階5 に更新。文言の総点検は iOS 前提の語が 0 件で、コードの変更なし。
 - 2026-12-11 Android 8・8.1 で入力欄が勝手に入力状態になる不具合を直した(API 28 未満だけ、ウィンドウの中身の親を焦点の受け皿にする `LegacyInitialFocus`。API 26 のエミュレータで、キー入力なしの起動直後に検索欄が「キャンセル」になる状態を再現し、直したあとに解けることを確認。API 36 は変化なし)。あわせてバックアップから `app_webview` を除外(API 36 のバックアップが約 5.4MB から約 160KB に。API 26・36 で復元後に履歴・仕入れリスト・設定が残ることを確認)。
