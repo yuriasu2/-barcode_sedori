@@ -3,7 +3,12 @@ package jp.sellira.sellerlens.api
 import jp.sellira.sellerlens.models.AdminQuotaResetResult
 import jp.sellira.sellerlens.models.AdsResponse
 import jp.sellira.sellerlens.models.GraphData
+import jp.sellira.sellerlens.models.FeesEstimateResult
 import jp.sellira.sellerlens.models.KeepaTestResult
+import jp.sellira.sellerlens.models.ListingConditionType
+import jp.sellira.sellerlens.models.ListingRestrictionsResult
+import jp.sellira.sellerlens.models.ListingSubmissionRequest
+import jp.sellira.sellerlens.models.ListingSubmissionResult
 import jp.sellira.sellerlens.models.NoticeResponse
 import jp.sellira.sellerlens.models.QuotaInfo
 import jp.sellira.sellerlens.models.SearchResult
@@ -64,6 +69,8 @@ class ApiClient(
     private val authorizer: BillingAuthorizer = NoBillingAuthorizer,
     private val isProCached: () -> Boolean = { false },
     private val http: OkHttpClient = defaultHttpClient(),
+    /** 出品(POST /api/listings)の応答を待つ上限。Amazon 側の再試行で 10 秒を超えることがあるため既定は 60 秒。 */
+    private val submitReadTimeoutMs: Long = 60_000,
 ) {
     /** GET /api/search?code={13桁} */
     suspend fun search(code: String): SearchResult =
@@ -110,6 +117,33 @@ class ApiClient(
     suspend fun testConnection() {
         val raw = exchange("GET", "/health", emptyList(), null, useAuthorizer = false)
         if (raw.status !in 200..299) throw ApiError.Http(raw.status, "")
+    }
+
+    /** GET /api/fees-estimate — Amazon の手数料見積り(Pro・連携が必要)。 */
+    suspend fun feesEstimate(asin: String, price: Int, shipping: Int, fba: Boolean): FeesEstimateResult =
+        perform(
+            "GET", "/api/fees-estimate",
+            listOf("asin" to asin, "price" to price.toString(), "shipping" to shipping.toString(), "fba" to if (fba) "1" else "0"),
+            serializer = FeesEstimateResult.serializer(),
+        )
+
+    /** GET /api/listings/restrictions — 出品制限の確認(Pro・連携が必要)。 */
+    suspend fun listingRestrictions(asin: String, condition: ListingConditionType): ListingRestrictionsResult =
+        perform(
+            "GET", "/api/listings/restrictions",
+            listOf("asin" to asin, "condition" to condition.wire),
+            serializer = ListingRestrictionsResult.serializer(),
+        )
+
+    /**
+     * POST /api/listings — 出品する(Pro・連携が必要)。応答の読み取りは長め(submitReadTimeoutMs)に待つ。
+     * 401 でも送り直さない(出品が Amazon に届いている可能性があるため)。
+     */
+    suspend fun submitListing(request: ListingSubmissionRequest): ListingSubmissionResult {
+        val body = apiJson.encodeToString(ListingSubmissionRequest.serializer(), request)
+        val longClient = http.newBuilder().readTimeout(submitReadTimeoutMs, TimeUnit.MILLISECONDS).build()
+        val raw = exchange("POST", "/api/listings", emptyList(), jsonBody(body), useAuthorizer = true, client = longClient)
+        return withContext(Dispatchers.Default) { interpret(raw, ListingSubmissionResult.serializer()) }
     }
 
     /** POST /api/admin/quota-reset — 開発者向け。トークンは呼び出し側が渡す(ソースに持たない)。 */
@@ -170,15 +204,16 @@ class ApiClient(
         body: RequestBody?,
         useAuthorizer: Boolean,
         extraHeaders: Map<String, String> = emptyMap(),
+        client: OkHttpClient = http,
     ): RawResponse {
         val base = buildRequest(method, path, query, body, extraHeaders)
         try {
             val auth = if (useAuthorizer) authorizer.authorization(force = false) else emptyMap()
-            val first = call(withHeaders(base, auth))
+            val first = call(withHeaders(base, auth), client)
             if (useAuthorizer && first.status == 401 && method == "GET") {
                 // 古い認証ヘッダーは付け直さない(base には元から付いていない)。
                 val forced = authorizer.authorization(force = true)
-                return call(withHeaders(base, forced))
+                return call(withHeaders(base, forced), client)
             }
             return first
         } catch (e: CancellationException) {
@@ -258,8 +293,8 @@ class ApiClient(
         return builder.build()
     }
 
-    private suspend fun call(request: Request): RawResponse {
-        val call = http.newCall(request)
+    private suspend fun call(request: Request, client: OkHttpClient): RawResponse {
+        val call = client.newCall(request)
         return call.awaitRaw()
     }
 

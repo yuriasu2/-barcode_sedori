@@ -1,0 +1,110 @@
+package jp.sellira.sellerlens.api
+
+import jp.sellira.sellerlens.models.QuotaInfo
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.InterruptedIOException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+
+class ListingErrorTextTest {
+    private fun http(status: Int, body: String) = ApiError.Http(status, body)
+    private fun json(message: String) = """{"error":"x","message":"$message"}"""
+
+    @Test
+    fun timeoutOnSubmissionIsResultUnknown() {
+        assertEquals(ListingErrorText.RESULT_UNKNOWN, ListingErrorText.message(ApiError.Underlying(SocketTimeoutException("t")), true))
+        assertEquals(ListingErrorText.RESULT_UNKNOWN, ListingErrorText.message(ApiError.Underlying(InterruptedIOException("t")), true))
+    }
+
+    @Test
+    fun timeoutOnNonSubmissionUsesSearchText() {
+        assertEquals("要求がタイムアウトになりました。", ListingErrorText.message(ApiError.Underlying(SocketTimeoutException("t")), false))
+    }
+
+    @Test
+    fun offlineUsesSearchText() {
+        assertEquals("インターネット接続がオフラインのようです。", ListingErrorText.message(ApiError.Underlying(UnknownHostException("h")), true))
+        assertEquals("インターネット接続がオフラインのようです。", ListingErrorText.message(ApiError.Underlying(UnknownHostException("h")), false))
+    }
+
+    @Test
+    fun feesUnavailable() {
+        assertEquals("サーバー文言", ListingErrorText.message(ApiError.FeesEstimateUnavailable("サーバー文言"), false))
+        assertEquals("この商品の手数料情報を取得できませんでした。", ListingErrorText.message(ApiError.FeesEstimateUnavailable(null), false))
+    }
+
+    @Test
+    fun serverMessageForGateAndValidationStatuses() {
+        assertEquals(
+            "この機能はProプランでご利用いただけます。",
+            ListingErrorText.message(http(403, """{"error":"plan_required","message":"この機能はProプランでご利用いただけます。"}"""), true),
+        )
+        assertEquals("priceは1以上の整数(円)で指定してください", ListingErrorText.message(http(400, json("priceは1以上の整数(円)で指定してください")), true))
+        assertEquals("購入状態", ListingErrorText.message(http(401, json("購入状態")), false))
+        assertEquals("基盤障害", ListingErrorText.message(http(503, json("基盤障害")), false))
+    }
+
+    @Test
+    fun serverMessageIsCutAt200Chars() {
+        val long = "あ".repeat(300)
+        assertEquals("あ".repeat(200), ListingErrorText.message(http(400, json(long)), true))
+    }
+
+    @Test
+    fun amazonFailureWrapsMessage() {
+        val text = ListingErrorText.message(http(502, json("い".repeat(300))), true)
+        assertTrue(text.startsWith("Amazonでの処理に失敗しました("))
+        assertTrue(text.endsWith(")"))
+        assertEquals("い".repeat(200), text.removePrefix("Amazonでの処理に失敗しました(").removeSuffix(")"))
+    }
+
+    @Test
+    fun nonJsonOrEmptyMessageFallsBackToGenericServerError() {
+        assertEquals(
+            "サーバーエラーが発生しました(502)。時間を空けてお試しください。",
+            ListingErrorText.message(http(502, "<html>Bad Gateway</html>"), true),
+        )
+        assertEquals(
+            "サーバーエラーが発生しました(403)。時間を空けてお試しください。",
+            ListingErrorText.message(http(403, """{"error":"x","message":""}"""), true),
+        )
+        assertEquals(
+            "サーバーエラーが発生しました(500)。時間を空けてお試しください。",
+            ListingErrorText.message(http(500, json("内部")), true),
+        )
+    }
+
+    @Test
+    fun decodingAndOthers() {
+        assertEquals("応答の解析に失敗しました。", ListingErrorText.message(ApiError.Decoding(RuntimeException("x")), true))
+        assertEquals("通信に失敗しました。時間を空けてお試しください。", ListingErrorText.message(RuntimeException("x"), true))
+        assertEquals("通信に失敗しました。時間を空けてお試しください。", ListingErrorText.message(ApiError.InvalidResponse, true))
+    }
+
+    @Test
+    fun rateLimitsUseDefaultMessageAndAbort() {
+        val errors = listOf(
+            ApiError.RateLimited(null),
+            ApiError.QuotaExceeded(QuotaInfo(), null),
+            ApiError.KeepaBusy(null),
+        )
+        for (e in errors) {
+            assertEquals(e.message, ListingErrorText.message(e, true))
+            assertTrue(ListingErrorText.abortsRun(e))
+        }
+    }
+
+    @Test
+    fun abortsRun() {
+        assertTrue(ListingErrorText.abortsRun(ApiError.Underlying(SocketTimeoutException("t"))))
+        assertTrue(ListingErrorText.abortsRun(ApiError.Underlying(UnknownHostException("h"))))
+        assertTrue(ListingErrorText.abortsRun(ApiError.InvalidBaseUrl))
+        for (s in listOf(401, 403, 503)) assertTrue("$s", ListingErrorText.abortsRun(http(s, "")))
+        for (s in listOf(400, 502, 404, 500)) assertFalse("$s", ListingErrorText.abortsRun(http(s, "")))
+        assertFalse(ListingErrorText.abortsRun(ApiError.FeesEstimateUnavailable(null)))
+        assertFalse(ListingErrorText.abortsRun(ApiError.Decoding(RuntimeException("x"))))
+    }
+}

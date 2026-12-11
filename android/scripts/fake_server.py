@@ -3,6 +3,11 @@
 
 本番の検索は Keepa のトークンと無料枠を使うので、画面の確認には使えない。エミュレータからは
 http://10.0.2.2:8787 で届く。受け取った要求は標準出力へ1行ずつ出す(確認用の受信記録)。
+
+出品系(GET /api/fees-estimate、GET /api/listings/restrictions、POST /api/listings)は Pro(偽の課金で得た
+トークン)・連携のトークン(fake-refresh-token)・出品者 ID(X-Spapi-Seller-Id が空でない)が無いと 403。
+GET /debug/listing?fees=ok|unavailable|fail&restricted=0|1&restrictions=ok|fail&submit=ok|invalid|fail|401
+&delay=N&invalid_asin=<ASIN> で応答を切り替える(引数なしで既定に戻す)。受信記録はパスと status だけ。
 """
 import base64
 import gzip
@@ -50,6 +55,12 @@ rewarded_mode = "none"
 GRANT_UNITS = 5
 MAX_UNITS = 100
 grant_after = 0
+# 出品系(手数料見積り・出品制限・出品)の切り替え。GET /debug/listing?fees=ok|unavailable|fail&restricted=0|1&restrictions=ok|fail
+# &submit=ok|invalid|fail|401&delay=N(秒)&invalid_asin=<ASIN>。引数なしで全部を既定に戻す。
+# 出品系の受信記録は、パスと status だけを出す(ASIN・SKU・価格・クエリは出さない)。
+listing_opts = {"fees": "ok", "restricted": "0", "restrictions": "ok", "submit": "ok", "delay": "0", "invalid_asin": ""}
+LISTING_CONDITIONS = ("new_new", "used_like_new", "used_very_good", "used_good", "used_acceptable")
+LISTING_PATHS = ("/api/fees-estimate", "/api/listings/restrictions", "/api/listings")
 AD_SLOT_IDS = ("search_ad", "products_bottom", "purchase_bottom", "settings_bottom")
 BILLING_SESSION = "fake-session"
 BILLING_ERRORS = {
@@ -199,6 +210,8 @@ class Handler(BaseHTTPRequestHandler):
         # 連携の経路は pk・戻りの URL・連携のヘッダーの値を出さない(有無だけ)。
         if url.path in ("/oauth/login", "/debug/oauth"):
             print(f"GET {url.path} pk={'yes' if 'pk' in query else 'no'}", flush=True)
+        elif url.path in LISTING_PATHS:
+            pass  # パスと status は reply 側で出す(クエリの ASIN・価格は出さない)
         else:
             has_link = "yes" if self.headers.get("X-Spapi-Refresh-Token") is not None else "no"
             print(f"GET {self.path} auth={'yes' if self.has_auth() else 'no'} link={has_link}", flush=True)
@@ -245,6 +258,12 @@ class Handler(BaseHTTPRequestHandler):
             capped = remaining >= MAX_UNITS
             self.reply(200, {"unitsRemaining": remaining, "baseRemaining": remaining,
                              "adAvailable": not capped, "capReached": capped})
+        elif url.path == "/debug/listing":
+            self.handle_debug_listing(query)
+        elif url.path == "/api/fees-estimate":
+            self.handle_fees_estimate(query, pro)
+        elif url.path == "/api/listings/restrictions":
+            self.handle_restrictions(query, pro)
         elif url.path == "/oauth/login":
             self.handle_oauth_login(query)
         elif url.path == "/debug/oauth":
@@ -346,6 +365,150 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self.reply(404, {"error": "not_found"})
 
+    def listing_reply(self, path, status, body):
+        """出品系の応答。受信記録にはパスと status だけを出す。"""
+        print(f"{self.command} {path} -> {status}", flush=True)
+        self.reply(status, body)
+
+    def listing_gate(self, path, pro):
+        """本物の requireProByoCredentials と同じ順のゲート。通れば true。落ちたら応答を返して false。"""
+        if not pro:
+            self.listing_reply(path, 403, {"error": "plan_required", "message": "この機能はProプランでご利用いただけます。"})
+            return False
+        if self.headers.get("X-Spapi-Refresh-Token") != FAKE_REFRESH_TOKEN:
+            self.listing_reply(path, 403, {"error": "spapi_link_required",
+                                           "message": "出品にはSP-API連携が必要です。設定タブでAmazon連携を行ってください。"})
+            return False
+        if not (self.headers.get("X-Spapi-Seller-Id") or "").strip():
+            self.listing_reply(path, 403, {"error": "seller_id_required",
+                                           "message": "出品にはAmazon連携のやり直しが必要です。設定タブでAmazon連携を行い直してください。"})
+            return False
+        return True
+
+    def handle_debug_listing(self, query):
+        """GET /debug/listing?…。値は列挙済みのものだけ受け付ける。引数なしで既定に戻す。"""
+        global listing_opts
+        allowed = {"fees": ("ok", "unavailable", "fail"), "restricted": ("0", "1"), "restrictions": ("ok", "fail"),
+                   "submit": ("ok", "invalid", "fail", "401")}
+        if not query:
+            listing_opts = {"fees": "ok", "restricted": "0", "restrictions": "ok", "submit": "ok", "delay": "0", "invalid_asin": ""}
+        for key, values in allowed.items():
+            if query.get(key, [""])[0] in values:
+                listing_opts[key] = query[key][0]
+        if query.get("delay", [""])[0].isdigit():
+            listing_opts["delay"] = str(min(120, int(query["delay"][0])))
+        if "invalid_asin" in query:
+            listing_opts["invalid_asin"] = query["invalid_asin"][0][:20]
+        self.reply(200, listing_opts)
+
+    def handle_fees_estimate(self, query, pro):
+        path = "/api/fees-estimate"
+        asin = query.get("asin", [""])[0].strip()
+        price = query.get("price", [""])[0]
+        shipping = query.get("shipping", [""])[0] or "0"
+        fba = query.get("fba", [""])[0] or "0"
+        error = None
+        if not asin:
+            error = "asinは必須です"
+        elif not (re.fullmatch(r"\d+", price) and int(price) > 0):
+            error = "priceは1以上の整数(円)で指定してください"
+        elif not re.fullmatch(r"\d+", shipping):
+            error = "shippingは0以上の整数(円)で指定してください"
+        elif fba not in ("0", "1"):
+            error = "fbaは1または0で指定してください"
+        if error:
+            self.listing_reply(path, 400, {"error": "invalid_request", "message": error})
+            return
+        if not self.listing_gate(path, pro):
+            return
+        mode = listing_opts["fees"]
+        if mode == "unavailable":
+            self.listing_reply(path, 502, {"error": "fees_estimate_unavailable",
+                                           "message": "この商品の手数料情報を取得できませんでした。FBA未登録などの理由で見積りが提供されない場合があります。"})
+            return
+        if mode == "fail":
+            self.listing_reply(path, 502, {"error": "fees_estimate_failed", "message": "SP-API request failed: 500 {}"})
+            return
+        referral = round((int(price) + int(shipping)) * 15 / 100)
+        breakdown = [{"type": "referral", "label": "販売手数料", "amount": referral},
+                     {"type": "closing", "label": "カテゴリ成約料", "amount": 80}]
+        if fba == "1":
+            breakdown.append({"type": "fba", "label": "FBA手数料", "amount": 434})
+        taxable = sum(line["amount"] for line in breakdown)
+        breakdown.append({"type": "tax", "label": "消費税", "amount": round(taxable * 0.10)})
+        self.listing_reply(path, 200, {"total": sum(line["amount"] for line in breakdown), "breakdown": breakdown})
+
+    def handle_restrictions(self, query, pro):
+        path = "/api/listings/restrictions"
+        if not query.get("asin", [""])[0].strip():
+            self.listing_reply(path, 400, {"error": "asin query parameter is required"})
+            return
+        if query.get("condition", [""])[0] not in LISTING_CONDITIONS:
+            self.listing_reply(path, 400, {"error": "invalid_condition", "message":
+                                           "conditionは new_new / used_like_new / used_very_good / used_good / used_acceptable のいずれかを指定してください"})
+            return
+        if not self.listing_gate(path, pro):
+            return
+        if listing_opts["restrictions"] == "fail":
+            self.listing_reply(path, 502, {"error": "restrictions_failed", "message": "SP-API request failed: 500 {}"})
+        elif listing_opts["restricted"] == "1":
+            self.listing_reply(path, 200, {"restricted": True, "message": "この商品は出品するために承認が必要です。",
+                                           "approvalUrl": "https://sellercentral.amazon.co.jp/hz/approvalrequest"})
+        else:
+            self.listing_reply(path, 200, {"restricted": False, "message": None, "approvalUrl": None})
+
+    def handle_submit_listing(self, raw):
+        path = "/api/listings"
+        if self.has_auth() and not self.is_pro_request():
+            self.listing_reply(path, 401, {"error": "billing_unauthorized",
+                                           "message": "購入状態を確認できませんでした。再購入せず、しばらくしてから再度お試しください。"})
+            return
+        if not self.listing_gate(path, self.is_pro_request()):
+            return
+        try:
+            body = json.loads(raw.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+
+        def is_int(v):
+            return isinstance(v, int) and not isinstance(v, bool) and v > 0
+
+        channel = body.get("fulfillmentChannel")
+        error = None
+        if not str(body.get("asin") or "").strip():
+            error = "asinは必須です"
+        elif not (isinstance(body.get("sku"), str) and re.fullmatch(r"[A-Za-z0-9._-]{1,40}", body["sku"])):
+            error = "skuは英数字と-._の1〜40文字で指定してください"
+        elif body.get("conditionType") not in LISTING_CONDITIONS:
+            error = "conditionTypeは new_new / used_like_new / used_very_good / used_good / used_acceptable のいずれかを指定してください"
+        elif not is_int(body.get("price")):
+            error = "priceは1以上の整数(円)で指定してください"
+        elif not is_int(body.get("quantity")):
+            error = "quantityは1以上の整数で指定してください"
+        elif channel not in (None, "", "DEFAULT", "AMAZON_JP"):
+            error = "fulfillmentChannelは DEFAULT / AMAZON_JP のいずれかを指定してください"
+        if error:
+            self.listing_reply(path, 400, {"error": "invalid_request", "message": error})
+            return
+        delay = int(listing_opts["delay"])
+        if delay > 0:
+            time.sleep(delay)
+        mode = listing_opts["submit"]
+        invalid_asin = listing_opts["invalid_asin"]
+        if mode == "401":
+            self.listing_reply(path, 401, {"error": "billing_unauthorized",
+                                           "message": "購入状態を確認できませんでした。再購入せず、しばらくしてから再度お試しください。"})
+        elif mode == "fail":
+            self.listing_reply(path, 502, {"error": "listing_failed", "message": "SP-API request failed: 403 {}"})
+        elif mode == "invalid" or (invalid_asin and body.get("asin") == invalid_asin):
+            self.listing_reply(path, 200, {"status": "INVALID", "submissionId": "fake-1", "issues": [
+                {"code": "90220", "message": "テスト用の指摘1です。", "severity": "ERROR", "attributeNames": ["condition_type"]},
+                {"code": "8541", "message": "テスト用の指摘2です。", "severity": "ERROR", "attributeNames": []}]})
+        else:
+            self.listing_reply(path, 200, {"status": "ACCEPTED", "submissionId": "fake-1", "issues": []})
+
     def handle_oauth_login(self, query):
         """GET /oauth/login?platform=android&pk=…。pk が不正なら 400。正しければ暗号化した戻りの URL へ促すページを返す。"""
         global last_pk
@@ -389,6 +552,9 @@ class Handler(BaseHTTPRequestHandler):
         raw = self.rfile.read(length) if length else b""
         if url.path.startswith("/api/billing/"):
             self.handle_billing(url.path)
+            return
+        if url.path == "/api/listings":
+            self.handle_submit_listing(raw)
             return
         if url.path == "/api/admin/quota-reset":
             # 管理トークンの値は出力しない。偽サーバーは fake-admin だけを正しいものとする。
