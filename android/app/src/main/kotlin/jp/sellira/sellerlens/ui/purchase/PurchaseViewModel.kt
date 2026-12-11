@@ -271,7 +271,8 @@ class PurchaseViewModel(
         val l = local.value
         val ids = visibleNow(l).filter { it.id in l.selectedIds }.map { it.id }
         if (ids.isEmpty()) return
-        bulkListing.start(ids)
+        // 確認を開いている間に Pro が切れた・連携が使えなくなったときは、黙って何もしない代わりに案内を出す。
+        if (!bulkListing.start(ids) && !uiState.value.canBulkList) local.update { it.copy(showsListLocked = true) }
     }
 
     /** 見えていて選択中の項目だけ。説明文は変えない。 */

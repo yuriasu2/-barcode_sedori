@@ -3,6 +3,11 @@ package jp.sellira.sellerlens.api
 import jp.sellira.sellerlens.ui.search.SearchErrorText
 import kotlinx.serialization.Serializable
 import java.io.InterruptedIOException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.UnknownHostException
+import javax.net.ssl.SSLHandshakeException
+import javax.net.ssl.SSLPeerUnverifiedException
 
 @Serializable
 private data class ListingErrorBody(val message: String? = null)
@@ -12,17 +17,44 @@ object ListingErrorText {
     const val RESULT_UNKNOWN =
         "通信がタイムアウトしました。出品できたか確認できていません。時間を空けてもう一度出品してください(同じSKUなら二重には出品されません)。"
 
+    /** 要求を送ったあとに接続が切れた(届いたかどうか分からない)。 */
+    const val RESULT_UNKNOWN_DISCONNECTED =
+        "通信が途切れました。出品できたか確認できていません。時間を空けてもう一度出品してください(同じSKUなら二重には出品されません)。"
+
     private const val MAX_SERVER_MESSAGE = 200
 
     /** 画面に出す文言。秘密値・応答の全文は含めない。 */
     fun message(error: Throwable, isSubmission: Boolean): String = when (error) {
-        is ApiError.Underlying ->
-            if (isSubmission && error.cause is InterruptedIOException) RESULT_UNKNOWN else SearchErrorText.message(error)
+        is ApiError.Underlying -> when {
+            !isSubmission -> SearchErrorText.message(error)
+            // 要求を送っていないと言い切れる失敗は、普通の通信失敗の文言。
+            causes(error).any { it in NOT_SENT } -> SearchErrorText.message(error)
+            causes(error).any { it is InterruptedIOException } -> RESULT_UNKNOWN
+            else -> RESULT_UNKNOWN_DISCONNECTED
+        }
         is ApiError.FeesEstimateUnavailable -> error.serverMessage ?: "この商品の手数料情報を取得できませんでした。"
         is ApiError.Http -> httpMessage(error)
         is ApiError.Decoding -> "応答の解析に失敗しました。"
         is ApiError.RateLimited, is ApiError.QuotaExceeded, is ApiError.KeepaBusy, is ApiError.InvalidBaseUrl -> error.message.orEmpty()
         else -> "通信に失敗しました。時間を空けてお試しください。"
+    }
+
+    private val NOT_SENT = listOf(
+        UnknownHostException::class, ConnectException::class, NoRouteToHostException::class,
+        SSLHandshakeException::class, SSLPeerUnverifiedException::class,
+    )
+
+    private operator fun List<kotlin.reflect.KClass<out Throwable>>.contains(t: Throwable) = any { it.isInstance(t) }
+
+    /** 原因の連なり(循環しても止まる)。 */
+    private fun causes(error: Throwable): List<Throwable> {
+        val result = ArrayList<Throwable>()
+        var current: Throwable? = error.cause
+        while (current != null && result.size < 10 && result.none { it === current }) {
+            result += current
+            current = current.cause
+        }
+        return result
     }
 
     private fun httpMessage(error: ApiError.Http): String {

@@ -1,12 +1,18 @@
 package jp.sellira.sellerlens.api
 
 import jp.sellira.sellerlens.models.QuotaInfo
+import jp.sellira.sellerlens.ui.search.SearchErrorText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.InterruptedIOException
+import java.io.IOException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
 import java.net.SocketTimeoutException
+import javax.net.ssl.SSLHandshakeException
+import javax.net.ssl.SSLPeerUnverifiedException
 import java.net.UnknownHostException
 
 class ListingErrorTextTest {
@@ -17,6 +23,40 @@ class ListingErrorTextTest {
     fun timeoutOnSubmissionIsResultUnknown() {
         assertEquals(ListingErrorText.RESULT_UNKNOWN, ListingErrorText.message(ApiError.Underlying(SocketTimeoutException("t")), true))
         assertEquals(ListingErrorText.RESULT_UNKNOWN, ListingErrorText.message(ApiError.Underlying(InterruptedIOException("t")), true))
+    }
+
+    @Test
+    fun disconnectAfterSendOnSubmissionIsUnknown() {
+        for (e in listOf(IOException("unexpected end of stream"), java.net.SocketException("reset"), java.io.EOFException())) {
+            assertEquals(ListingErrorText.RESULT_UNKNOWN_DISCONNECTED, ListingErrorText.message(ApiError.Underlying(e), true))
+        }
+        assertEquals(
+            "通信が途切れました。出品できたか確認できていません。時間を空けてもう一度出品してください(同じSKUなら二重には出品されません)。",
+            ListingErrorText.RESULT_UNKNOWN_DISCONNECTED,
+        )
+    }
+
+    @Test
+    fun notSentCausesKeepSearchTextEvenWhenWrapped() {
+        val notSent = listOf(
+            ConnectException("c"), UnknownHostException("h"), NoRouteToHostException("r"),
+            SSLHandshakeException("s"), SSLPeerUnverifiedException("p"),
+        )
+        for (cause in notSent) {
+            val error = ApiError.Underlying(cause)
+            assertEquals(SearchErrorText.message(error), ListingErrorText.message(error, true))
+            // 原因の連なりのどこかにあればよい(包まれていても)。
+            val wrapped = ApiError.Underlying(IOException("outer", cause))
+            assertEquals(SearchErrorText.message(wrapped), ListingErrorText.message(wrapped, true))
+        }
+        assertEquals("サーバーに接続できませんでした。", ListingErrorText.message(ApiError.Underlying(ConnectException("c")), true))
+    }
+
+    @Test
+    fun nonSubmissionTextsUnchangedForDisconnects() {
+        val error = ApiError.Underlying(IOException("unexpected end of stream"))
+        assertEquals(SearchErrorText.message(error), ListingErrorText.message(error, false))
+        assertTrue(ListingErrorText.abortsRun(error))
     }
 
     @Test

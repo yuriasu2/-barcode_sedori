@@ -27,6 +27,7 @@ import okhttp3.Callback
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
@@ -145,9 +146,20 @@ class ApiClient(
         return withContext(Dispatchers.Default) { interpret(raw, ListingSubmissionResult.serializer()) }
     }
 
-    /** 出品用の派生クライアント(読み取りを長く待つ)。テストで設定を確かめるため internal。 */
-    internal fun submitHttpClient(): OkHttpClient =
-        http.newBuilder().readTimeout(submitReadTimeoutMs, TimeUnit.MILLISECONDS).retryOnConnectionFailure(false).build()
+    /**
+     * 出品用の派生クライアント(読み取りを長く待つ)。元のクライアントの接続プールを共有しない・待機中の接続を持たない
+     * プールを使う(直前の GET の古い接続を POST が拾い、再送しないために即失敗するのを防ぐ)。
+     * 1 つだけ作って使い回す。テストで設定を確かめるため internal。
+     */
+    internal fun submitHttpClient(): OkHttpClient = submitClient
+
+    private val submitClient: OkHttpClient by lazy {
+        http.newBuilder()
+            .readTimeout(submitReadTimeoutMs, TimeUnit.MILLISECONDS)
+            .retryOnConnectionFailure(false)
+            .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
+            .build()
+    }
 
     /** POST /api/admin/quota-reset — 開発者向け。トークンは呼び出し側が渡す(ソースに持たない)。 */
     suspend fun resetQuota(adminToken: String): QuotaInfo =

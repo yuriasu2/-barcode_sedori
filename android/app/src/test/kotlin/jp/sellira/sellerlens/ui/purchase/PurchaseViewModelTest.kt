@@ -17,6 +17,7 @@ import jp.sellira.sellerlens.store.PurchaseFormRequest
 import jp.sellira.sellerlens.store.PurchaseListStore
 import jp.sellira.sellerlens.store.ReviewPromptController
 import jp.sellira.sellerlens.store.SettingsStore
+import jp.sellira.sellerlens.testutil.awaitIdle
 import jp.sellira.sellerlens.testutil.resetMainForTest
 import jp.sellira.sellerlens.testutil.shutdownForTest
 import kotlinx.coroutines.CoroutineScope
@@ -466,9 +467,14 @@ class PurchaseViewModelTest {
         vm.requestBulkList()
         vm.confirmBulkListing()
         assertFalse(state.showsListConfirm)
-        assertEquals("B0a", requests.poll(5, TimeUnit.SECONDS))
-        assertEquals("B0c", requests.poll(5, TimeUnit.SECONDS))
-        assertNull(requests.poll(300, TimeUnit.MILLISECONDS))
+        // 結果が出る(= 全件の処理が終わる)まで、実時間の上限つきで待つ。
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (bulk.result.value == null) {
+            check(System.nanoTime() < deadline) { "結果が出ない" }
+            http!!.awaitIdle()
+        }
+        assertEquals(listOf("B0a", "B0c"), requests.toList())
+        assertEquals(2, bulk.result.value!!.failures.size)
     }
 
     @Test fun resultClearsSelectionButKeepsSelectionMode() {
@@ -483,5 +489,20 @@ class PurchaseViewModelTest {
         assertTrue(bulk.result.value != null)
         assertTrue(state.selectedIds.isEmpty())
         assertTrue(state.isSelecting)
+    }
+
+    @Test fun confirmShowsLockedNoticeWhenStartIsRefusedBecauseNotReadyAnymore() {
+        seed(draft("a"))
+        makeListingReady()
+        vm.enterSelection()
+        vm.toggle("a")
+        vm.requestBulkList()
+        assertTrue(state.showsListConfirm)
+        // 確認を開いている間に Pro が切れる。
+        entitlements.setServerPro(false)
+        vm.confirmBulkListing()
+        assertFalse(state.showsListConfirm)
+        assertTrue(state.showsListLocked)
+        assertTrue(bulk.progress.value == null && bulk.result.value == null)
     }
 }

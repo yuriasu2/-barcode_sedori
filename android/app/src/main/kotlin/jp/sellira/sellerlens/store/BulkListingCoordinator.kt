@@ -124,7 +124,15 @@ class BulkListingCoordinator(
         val sentSkus = HashSet<String>()
         for ((index, id) in ids.withIndex()) {
             _progress.value = Progress(index + 1, ids.size)
-            when (val outcome = process(id, sentSkus)) {
+            val outcome = try {
+                process(id, sentSkus)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // 想定外の例外。文言は出さない(値が入りうる)。その件を失敗にして中断し、ここまでの結果を残す。
+                Outcome.Aborted(Failure(titleOf(id), "予期しないエラーが発生しました。"))
+            }
+            when (outcome) {
                 Outcome.Skipped -> Unit
                 Outcome.Success -> successCount++
                 is Outcome.Failed -> failures += outcome.failure
@@ -194,6 +202,9 @@ class BulkListingCoordinator(
                 return fail(title, "SKUを端末に保存できませんでした。端末の空き容量を確認して、もう一度お試しください。")
             }
         }
+        // 保存のあと(または既に SKU があったとき)、項目を読み直す。その間に別の操作で SKU が変わっていたら、送らない。
+        val latest = purchaseList.items.value.firstOrNull { it.id == id } ?: return Outcome.Skipped
+        if (latest.sku?.trim() != sku) return fail(title, "商品の内容が変更されました。もう一度出品してください。")
         sentSkus += sku
 
         // 8. 出品
@@ -221,6 +232,11 @@ class BulkListingCoordinator(
         } else {
             fail(title, "出品は受理されましたが、端末への保存に失敗しました。")
         }
+    }
+
+    private fun titleOf(id: String): String {
+        val item = purchaseList.items.value.firstOrNull { it.id == id } ?: return "商品"
+        return item.title?.takeIf { it.isNotBlank() } ?: item.asin
     }
 
     private fun fail(title: String, reason: String): Outcome = Outcome.Failed(Failure(title, reason))

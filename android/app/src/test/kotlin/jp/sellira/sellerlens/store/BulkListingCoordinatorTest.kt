@@ -71,6 +71,7 @@ class BulkListingCoordinatorTest {
     private val restrictionConditions = CopyOnWriteArrayList<String>()
     private val progressAtRestrictions = CopyOnWriteArrayList<BulkListingCoordinator.Progress?>()
     private lateinit var coordinator: BulkListingCoordinator
+    private lateinit var coordinatorSettings: SettingsStore
 
     @Volatile private var restrictionsHandler: (String) -> MockResponse = { json("""{"restricted":false}""") }
     @Volatile private var submitHandler: (String, JsonObject) -> MockResponse = { _, _ -> json(ACCEPTED) }
@@ -122,7 +123,11 @@ class BulkListingCoordinatorTest {
 
     private fun json(body: String, code: Int = 200) = MockResponse.Builder().code(code).body(body).build()
 
-    private fun newCoordinator(submitTimeoutMs: Long = 60_000, proNow: () -> Boolean = { pro }): BulkListingCoordinator {
+    private fun newCoordinator(
+        submitTimeoutMs: Long = 60_000,
+        proNow: () -> Boolean = { pro },
+        nowMs: () -> Long = { NOW },
+    ): BulkListingCoordinator {
         val secure = InMemorySecureStore()
         val prefs = InMemoryKeyValueStore()
         if (linked) {
@@ -132,11 +137,12 @@ class BulkListingCoordinatorTest {
         }
         val settings = SettingsStore(prefs, secure, isDebug = true, io = Dispatchers.Unconfined)
         settings.setServerURLString(server.url("/").toString())
+        coordinatorSettings = settings
         val api = ApiClient(settings, deviceId = "test-device", http = http, submitReadTimeoutMs = submitTimeoutMs)
         coordinator = BulkListingCoordinator(
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
             purchaseList = store, listingSettings = listing, settings = settings, isPro = proNow, api = api,
-            analytics = Analytics(coordSink), review = review, nowMs = { NOW }, zone = zone,
+            analytics = Analytics(coordSink), review = review, nowMs = nowMs, zone = zone,
         )
         return coordinator
     }
@@ -432,6 +438,8 @@ class BulkListingCoordinatorTest {
         assertEquals("商品b", result.failures.single().title)
         assertEquals(1, result.notRunCount)
         assertTrue(result.aborted)
+        // 要求は届いている(応答の途中で切れた)ので、出品できたか分からないと伝える。
+        assertEquals(ListingErrorText.RESULT_UNKNOWN_DISCONNECTED, result.failures.single().reason)
         assertEquals("出品を中断しました", result.title)
         assertFalse(result.isFullSuccess)
         assertFalse(events.any { it.endsWith("B0c") })
@@ -451,6 +459,22 @@ class BulkListingCoordinatorTest {
         assertEquals("出品を中断しました", result.title)
         assertFalse(result.summaryText.contains("残り"))
         assertEquals(1, result.failures.size)
+    }
+
+    @Test
+    fun connectionRefusedOnSubmitKeepsPlainFailureText() {
+        seed(item("a"), item("b"))
+        // 制限の確認を通したあと、出品の前にサーバーへ届かなくする(何も送っていない)。
+        restrictionsHandler = { _ ->
+            coordinatorSettings.setServerURLString("http://127.0.0.1:1/")
+            json("""{"restricted":false}""")
+        }
+        val result = runAll(newCoordinator(), "a", "b")
+        assertTrue(result.aborted)
+        assertEquals(1, result.notRunCount)
+        assertEquals("サーバーに接続できませんでした。", result.failures.single().reason)
+        assertTrue(events.none { it.startsWith("S:") })
+        assertFalse(byId("a").isListed)
     }
 
     @Test
@@ -550,6 +574,58 @@ class BulkListingCoordinatorTest {
             result.failures,
         )
         assertFalse(byId("a").isListed)
+    }
+
+    @Test
+    fun skuChangedAfterSnapshotIsNotSent() {
+        seed(item("a"), item("b"))
+        // 制限の確認の通信中に、別の操作(仕入れフォームなど)で SKU が入る。
+        restrictionsHandler = { asin ->
+            if (asin == "B0a") runBlocking { store.update("a") { it.copy(sku = "CHANGED-1") } }
+            json("""{"restricted":false}""")
+        }
+        val result = runAll(newCoordinator(), "a", "b")
+        assertEquals(1, result.successCount)
+        assertEquals(
+            listOf(BulkListingCoordinator.Failure("商品a", "商品の内容が変更されました。もう一度出品してください。")),
+            result.failures,
+        )
+        assertFalse(result.aborted)
+        assertFalse(events.contains(submitFor("a")))
+        assertEquals("CHANGED-1", byId("a").sku)
+        assertTrue(byId("b").isListed)
+    }
+
+    @Test
+    fun itemRemovedAfterSkuSaveIsSkipped() {
+        seed(item("a"), item("b"))
+        restrictionsHandler = { asin ->
+            if (asin == "B0a") runBlocking { store.remove(setOf("a")) }
+            json("""{"restricted":false}""")
+        }
+        val result = runAll(newCoordinator(), "a", "b")
+        assertEquals(1, result.successCount)
+        assertTrue(result.failures.isEmpty())
+        assertFalse(events.contains(submitFor("a")))
+    }
+
+    @Test
+    fun unexpectedExceptionAbortsWithResultInsteadOfCrashing() {
+        seed(item("a"), item("b"), item("c"))
+        var calls = 0
+        // 保存の時刻を取る呼び出しで想定外の例外を投げさせる(2 件目)。
+        val c = newCoordinator(nowMs = { if (++calls == 2) throw IllegalStateException("SECRET-asin-B0b") else NOW })
+        val result = runAll(c, "a", "b", "c")
+        assertEquals(1, result.successCount)
+        assertEquals(listOf(BulkListingCoordinator.Failure("商品b", "予期しないエラーが発生しました。")), result.failures)
+        assertTrue(result.aborted)
+        assertEquals(1, result.notRunCount)
+        assertFalse(result.summaryText.contains("SECRET"))
+        assertFalse(events.any { it.endsWith("B0c") })
+        assertNull(c.progress.value)
+        // 結果を閉じれば、次を始められる。
+        c.acknowledgeResult()
+        assertTrue(c.canStart)
     }
 
     // ---- 始める条件 ----

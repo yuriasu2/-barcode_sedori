@@ -247,6 +247,39 @@ class ApiClientListingTest {
     }
 
     @Test
+    fun submitClientUsesItsOwnNonReusingPoolAndIsCreatedOnce() {
+        val http = ApiClient.defaultHttpClient()
+        val poolBefore = http.connectionPool
+        val c = client(http = http)
+        val submit = c.submitHttpClient()
+        assertTrue(submit.connectionPool !== http.connectionPool)
+        assertTrue(http.connectionPool === poolBefore)
+        assertTrue(http.retryOnConnectionFailure)
+        assertFalse(submit.retryOnConnectionFailure)
+        assertEquals(60_000, submit.readTimeoutMillis)
+        // 出品のたびに作り直さない。
+        assertTrue(c.submitHttpClient() === submit)
+        assertTrue(c.submitHttpClient().connectionPool === submit.connectionPool)
+    }
+
+    @Test
+    fun submitAfterGetUsesNewConnection() {
+        server.enqueue(ok("""{"restricted":false}"""))
+        server.enqueue(ok("""{"status":"ACCEPTED"}"""))
+        val c = client()
+        runBlocking {
+            c.listingRestrictions("B00TEST", ListingConditionType.USED_GOOD)
+            c.submitListing(request())
+        }
+        val get = next()
+        val post = next()
+        assertEquals("POST", post.method)
+        // GET の接続を POST が拾わない(接続の番号が違う。新しい接続の最初のやり取りになる)。
+        assertTrue(get.connectionIndex != post.connectionIndex)
+        assertEquals(0, post.exchangeIndex)
+    }
+
+    @Test
     fun submitListingIsNotResentWhenConnectionDropsMidRequest() {
         server.enqueue(MockResponse.Builder().onResponseStart(SocketEffect.CloseSocket()).build())
         server.enqueue(ok("""{"status":"ACCEPTED"}"""))
