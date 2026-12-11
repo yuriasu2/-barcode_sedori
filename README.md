@@ -209,7 +209,7 @@ iOS 版の仕様に合わせて作っています。違う点は `docs/superpowe
 │   ├── app/src/main/              アプリ本体(`api/` 通信、`billing/` 課金、`ads/` 広告、`analytics/` 計測、`store/` 設定・資格・端末識別子、`ui/` 画面とテーマ)
 │   ├── app/src/test/              JVM 単体テスト(JUnit 4、MockWebServer)
 │   ├── app/src/androidTest/       端末・エミュレータで動かすテスト(Keystore)
-│   └── scripts/                   `env.sh`(ビルド用の環境変数)、`fake_server.py`(開発用の偽サーバー)
+│   └── scripts/                   `env.sh`(ビルド用の環境変数)、`fake_server.py`(開発用の偽サーバー)、`make_icon.swift`(アイコン画像の生成)
 ├── server/                        Cloudflare Workers の API
 │   ├── src/                       routes.js、keepa/、spapi/、billing/、各 Durable Object、oauth.js ほか
 │   ├── test/                      node:test のテスト(`worker/` は workerd での Apple 署名検証の互換性試験)
@@ -218,7 +218,7 @@ iOS 版の仕様に合わせて作っています。違う点は `docs/superpowe
 │   ├── wrangler.jsonc             本番設定
 │   └── wrangler.staging.jsonc     ステージング設定
 ├── tools/appstore-connect/        App Store Connect API クライアント(審査状況の確認、メタデータ更新)
-├── design/                        ロゴ、アプリアイコン、App Store スクリーンショット、課金画面案、Amazon 掲載用ロゴ
+├── design/                        ロゴ、アプリアイコン、App Store スクリーンショット、課金画面案、Amazon 掲載用ロゴ、`android/`(Play ストア用の 512px アイコン)
 ├── docs/
 │   ├── BILLING-OPERATIONS.md      購入検証の運用手順
 │   ├── infra.drawio               構成図(SP-API 認可、Pro 購入検証の2図。Android の認可の経路と、課金・広告・計測の線を含む)
@@ -354,7 +354,9 @@ cd android && source scripts/env.sh
 ./gradlew connectedDebugAndroidTest  # Keystore の暗号化テスト。エミュレータ(または実機)が起動している必要がある
 ```
 
-単体テストは 1000 件(2026-12-11 時点でそのコミットではすべて成功)。コミット前は `./gradlew testDebugUnitTest assembleDebug assembleRelease lint -q` で、リリースビルドも通します(lint の既知の指摘は 2 件: アプリアイコン未設定の `MissingApplicationIcon`(アイコンは段階5)と、androidx.core の新しい版がある `GradleDependency`(版は上げていない))。
+単体テストは 1000 件(2026-12-11 時点でそのコミットではすべて成功)。コミット前は `./gradlew testDebugUnitTest assembleDebug assembleRelease lint -q` で、リリースビルドも通します(lint の既知の指摘は 1 件: androidx.core の新しい版がある `GradleDependency`(版は上げていない))。
+
+アプリのアイコン(adaptive icon の前景 PNG と Play ストア用 512px)は、iOS のアイコン画像から次のコマンドで作り直せます(追加の導入は不要。背景のグラデーションの2色が標準出力に出るので、`res/drawable/ic_launcher_background.xml` の色と合わせます。最後の引数は確認用の見本の出力先で、リポジトリの外のフォルダを指定します): `xcrun swift android/scripts/make_icon.swift ios/BarcodeSedori/Assets.xcassets/AppIcon.appiconset/AppIcon1024.png android/app/src/main/res design/android <見本の出力先>`
 
 `connectedDebugAndroidTest` は、エミュレータに入っているアプリの保存済みの秘密値(Amazon 連携のトークンなど)を消します(テストが本物の Keystore の鍵を作り直すため)。
 
@@ -529,6 +531,7 @@ LP(sellira.jp、プライバシーポリシー、お知らせページ、お問�
 
 新しいものを上に追記します(日付、1〜2行)。
 
+- 2026-12-11 Android 版のアプリアイコンを追加: iOS のアイコン画像の虫眼鏡を円で切り抜いた adaptive icon(前景 PNG 5 密度 + 青のグラデーションの背景)と Play ストア用 512px(`design/android/`)。作り直し用に `android/scripts/make_icon.swift` を追加し、lint の `MissingApplicationIcon` が解消した。
 - 2026-12-11 Android 版にリリース署名の設定を追加: `local.properties` の `release.*` 4項目が揃えば `assembleRelease` が署名付き APK を作り、ストア用の `bundleRelease` は ID・キー・署名が欠けている(テスト用 AdMob ID のまま、鍵がリポジトリの中・相対パス・無いファイルを含む)と項目名だけを挙げて中止する。`local.properties` を UTF-8 で読むよう修正。16KB ページ(arm64-v8a・x86_64 の .so が 16384 整列)を段階3 の SDK 追加後に再確認。
 - 2026-12-11 Android 版の一括出品で、結果が確認できなかった項目に「出品結果未確認」の印を残すようにした(送る直前に保存し、受理・INVALID・届いていない失敗で消す。行に警告表示、編集フォームは SKU を自動で作り直さず注意書き)。SKU が変わって二重出品になるのを防ぐ。iOS と違う点。
 - 2026-12-11 Android 版の段階4b の全体レビューの修正: 仕入れリストの保存をディスクへ確定してから置き換える書き方にし(電源断で全件が消えるのを防ぐ)、読み込みに失敗して空で始まったときは案内を出す。ほかに、履歴からの一括追加の二重押し・CSV 共有の想定外の例外・設定の下位画面から戻ると先頭に戻る・入力欄の復元のずれ・出品済みの項目の SKU 表示(Amazon 上のもの)を直した。
