@@ -74,9 +74,9 @@ TestFlight/審査のSandboxも署名検証し、検証済みのSandbox購読はP
 - 認証401時の自動再送はGETだけ1回。Amazonへの出品POSTは自動再送しない。
 - ロールバック時は購読DOを削除しない。旧サーバーコードへ戻すと自己申告Proの脆弱性が再開するため、通常の障害フォールバックとしては行わない。
 
-## Google Play(Android版・2026-12-09追加、未デプロイ)
+## Google Play(Android版・2026-12-09追加、2026-12-11 本番デプロイ済み・Secrets 未登録)
 
-状態: サーバーのコードとテストのみ追加済み。デプロイ、Secrets登録、本物のGoogle Play APIでの検証はいずれも未実施。`subscriptionState` のうち `ACTIVE` 以外(`IN_GRACE_PERIOD`、`CANCELED` など)の列挙名は公式リファレンスで完全には確認できていない。公開前にライセンステスターで実購入し、Proが付与されることを確認すること。
+状態: 2026-12-11 に本番の Worker へデプロイ済み(Version `0c352d95-cd21-41f8-b14c-7619457161ab`、前は `a2f47f16-f55b-4f9d-a195-42bcd0559c69`)。Secrets 2つの登録、KV `config-android` の作成、本物のGoogle Play APIでの検証はいずれも未実施(Secrets が無いため、Android の形のセッション作成は503 `billing_unavailable`)。`subscriptionState` のうち `ACTIVE` 以外(`IN_GRACE_PERIOD`、`CANCELED` など)の列挙名は公式リファレンスで完全には確認できていない。公開前にライセンステスターで実購入し、Proが付与されることを確認すること。
 
 - API: `POST /api/billing/session`(本文 `{"platform":"android"}`)、`POST /api/billing/google/verify`(`X-Billing-Session`、JSON `purchaseToken`)。更新は共通の `POST /api/billing/refresh`。購読DOのキーは `subscription:google:<purchaseTokenのSHA-256>`。purchaseToken(1〜2,000文字)はDOに保存し、更新時の再照会に使う。
 - 必要なSecrets(名前のみ。値はGit・チャット・ログへ載せない): `GOOGLE_PLAY_SERVICE_ACCOUNT_EMAIL`(サービスアカウントのJSON鍵ファイルの `client_email` の値)、`GOOGLE_PLAY_SERVICE_ACCOUNT_KEY`(同じJSON鍵ファイルの `private_key` の値、つまりPEM本文。JSONファイル全体ではない。JSON全体を貼ると `billing_not_configured` になる)。`wrangler secret put NAME` の標準入力で登録する。どちらかが未設定だと `platform: android` のセッション作成は503(Appleの鍵の有無は見ない)。

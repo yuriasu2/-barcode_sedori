@@ -17,7 +17,7 @@ Play Console・AdMob・Google Cloud の画面の文言は確かめていませ�
 ### 0.1 いまの状態
 
 - アプリ(`android/`)は段階5まで実装済みで、**未公開**です。Google Play には一度も上げていません。
-- サーバー(`server/`)の Google Play 検証は**未デプロイ**です(`docs/BILLING-OPERATIONS.md`「Google Play」の節の記載。2026-12-11 時点の文書上の状態で、本番を直接調べたわけではありません)。サーバーにはまだ Secrets も登録していません。本番のサーバーは、Android 向けの変更が入る前の版のはずです(本番は直接調べていません)。その古い版は、`GET /api/ads` の `platform` を見ずに iOS 用の広告設定を返すため、**公開の順序は、サーバーの本番デプロイを AAB のアップロードより前に置いています**(1章)。
+- サーバー(`server/`)は、2026-12-11 に本番へ**デプロイ済み**です(Version `0c352d95-cd21-41f8-b14c-7619457161ab`。Google Play の購入検証など Android 向けの変更が入っています)。ただし Google Play 用の Secrets 2つと、KV の `config-android` は**まだ作っていません**(Secrets が無いので、Android の購入の入口は 503 `billing_unavailable`、`platform=android` の広告設定は空です)。iOS 実機での確認(検索・Pro・広告・Amazon 連携)も未実施です。古い版は `GET /api/ads` の `platform` を見ずに iOS 用の広告設定を返すため、**公開の順序は、サーバーの本番デプロイを AAB のアップロードより前に置いています**(1章)。この順序の根拠は変わりません。
 - 「動作確認済み」と言えるのは、この文書の **3章の実機確認がすべて済んだあと**です。それまでは「エミュレータと偽サーバーで確認済み」までです。
 
 ### 0.2 用語

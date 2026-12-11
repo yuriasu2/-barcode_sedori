@@ -126,7 +126,7 @@ iOS 版の仕様に合わせて作っています。違う点は `docs/superpowe
   - サーバーは匿名セッション(1年)と、最長15分の署名付き利用資格を発行します。Pro 判定はこの検証済み資格だけを見ます。旧来の自己申告ヘッダー `X-App-Plan` は信用しません。
   - App Store Server Notifications V2 は `POST /api/apple/notifications` で受信します(Production / Sandbox とも登録済み)。
   - 購読状態は `BillingDO` に保存し、購読終了から90日後に削除します。Apple 側の障害時は検証済みの状態を最終照会から最大24時間まで再利用します。
-  - Android 版向けに Google Play の購入検証ルートをサーバーへ追加済み(未デプロイ)。`POST /api/billing/session` に `{ "platform": "android" }` を送ってセッションを作り、`POST /api/billing/google/verify`(本文 `purchaseToken`)で Google Play Developer API の購読状態を確認します。返す資格の形は `/api/billing/verify` と同じで、更新は共通の `/api/billing/refresh` です。Apple 向けの挙動・資格の中身は変えていません。
+  - Android 版向けに Google Play の購入検証ルートをサーバーへ追加済み(2026-12-11 に本番へデプロイ済み。Google Play の Secrets は未登録のため、Android の形のセッション作成は 503 `billing_unavailable`)。`POST /api/billing/session` に `{ "platform": "android" }` を送ってセッションを作り、`POST /api/billing/google/verify`(本文 `purchaseToken`)で Google Play Developer API の購読状態を確認します。返す資格の形は `/api/billing/verify` と同じで、更新は共通の `/api/billing/refresh` です。Apple 向けの挙動・資格の中身は変えていません。
   - 運用の詳細は `docs/BILLING-OPERATIONS.md` を参照してください。
 
 ## アーキテクチャ
@@ -149,7 +149,7 @@ iOS 版の仕様に合わせて作っています。違う点は `docs/superpowe
      |--> Keepa API ................ 未連携ユーザーの検索・グラフ(共有キー or 利用者の自前キー)
      |--> Amazon SP-API (LWA OAuth) .. 連携済みユーザーの検索・手数料見積り・出品制限・出品
      |--> App Store Server API ..... 購読状態の照会(Apple からの通知 V2 も受信)
-     |--> Google Play (oauth2.googleapis.com / Play Developer API) .. Android の購読照会(未デプロイ)
+     |--> Google Play (oauth2.googleapis.com / Play Developer API) .. Android の購読照会(本番デプロイ済み・Secrets 未登録)
      `--> Google (gstatic) .......... AdMob SSV 検証用の公開鍵取得
 ```
 
@@ -180,11 +180,11 @@ iOS 版の仕様に合わせて作っています。違う点は `docs/superpowe
 
 | 要素 | 役割 |
 |---|---|
-| エンドポイント | `GET /health`、`GET /api/search`、`GET /api/graph-data`、`GET /api/quota`、`GET /api/fees-estimate`、`GET /api/listings/restrictions`、`POST /api/listings`、`GET /api/ads`、`POST /api/ads/event`、`GET /api/notice`、`GET /api/admob/ssv`、`POST /api/billing/{session,verify,refresh}`、`POST /api/billing/google/verify`(Android 用・未デプロイ)、`POST /api/apple/notifications`、`GET /oauth/login`、`GET /oauth/callback`。ほかに検証用の `/api/spapi/test`、`/api/keepa-test`、`/api/keepa-throttle-demo/*`、管理用の `POST /api/admin/quota-reset`(`ADMIN_TOKEN` 必須)、旧仕様の `/api/graph` |
+| エンドポイント | `GET /health`、`GET /api/search`、`GET /api/graph-data`、`GET /api/quota`、`GET /api/fees-estimate`、`GET /api/listings/restrictions`、`POST /api/listings`、`GET /api/ads`、`POST /api/ads/event`、`GET /api/notice`、`GET /api/admob/ssv`、`POST /api/billing/{session,verify,refresh}`、`POST /api/billing/google/verify`(Android 用・本番デプロイ済み・Secrets 未登録)、`POST /api/apple/notifications`、`GET /oauth/login`、`GET /oauth/callback`。ほかに検証用の `/api/spapi/test`、`/api/keepa-test`、`/api/keepa-throttle-demo/*`、管理用の `POST /api/admin/quota-reset`(`ADMIN_TOKEN` 必須)、旧仕様の `/api/graph` |
 | 検索の経路 | リクエストに SP-API 認証情報(利用者の refresh token)があれば SP-API 経路(自分の Amazon 枠で取得、無料枠消費なし、オファー一覧と `profitInputs` を同梱)。無ければ Keepa 経路(共有キーまたは `X-Keepa-Key` の自前キー、`history=1` でグラフ用データを先入れ) |
 | コード判定 | `server/src/instore/convert.js`。978/979 始まりは ISBN、チェックデジットが正しい13桁は JAN、191/192 始まり(書籍 JAN 2段目)と不正コードは未解決として扱う |
 | 認可 | `server/src/billing/service.js` が入口で署名を検証し、Pro 判定を提供。出品系は Pro + SP-API 連携 + 出品者 ID が必須 |
-| OAuth | `server/src/oauth.js`。state は HMAC-SHA256 署名付きの自己完結トークン(サーバー側に状態を持たない)。完了後は `barcodesedori://spapi-auth` のディープリンクでアプリへ渡し、アプリは `ASWebAuthenticationSession` で受け取って検証後に Keychain へ保存。refresh token はサーバーに保存しない。Android 向け(`/oauth/login?platform=android&pk=<アプリの公開鍵>`)は公開鍵つきの4要素 state を使い、戻りは ECDH(P-256)+HKDF-SHA256+AES-256-GCM で暗号化した `barcodesedori://spapi-auth?v=2&epk=&iv=&ct=` で返す(平文のトークンを URL に載せない。**未デプロイ**) |
+| OAuth | `server/src/oauth.js`。state は HMAC-SHA256 署名付きの自己完結トークン(サーバー側に状態を持たない)。完了後は `barcodesedori://spapi-auth` のディープリンクでアプリへ渡し、アプリは `ASWebAuthenticationSession` で受け取って検証後に Keychain へ保存。refresh token はサーバーに保存しない。Android 向け(`/oauth/login?platform=android&pk=<アプリの公開鍵>`)は公開鍵つきの4要素 state を使い、戻りは ECDH(P-256)+HKDF-SHA256+AES-256-GCM で暗号化した `barcodesedori://spapi-auth?v=2&epk=&iv=&ct=` で返す(平文のトークンを URL に載せない。2026-12-11 に本番へデプロイ済み) |
 | キャッシュ | L1 は isolate 内の LRU、L2 は Cloudflare Cache API(`server/src/sharedCache.js`)。L2 に載せるのは Keepa 経路の検索結果とグラフ生データのみ。TTL は Keepa 経路の検索30分、グラフ生データ6時間(`GRAPH_CACHE_TTL_MS`)。広告設定・告知・無料枠設定は KV を60秒キャッシュ。ローカルの `wrangler dev` では Cache API が働かない |
 | コアレッシング | `server/src/keepaCoalesce.js`。同一商品への同時リクエストを1回の Keepa 取得にまとめる(isolate 内のベストエフォート) |
 | Keepa スロットル | `server/src/keepaThrottle.js`。補充レート `KEEPA_REFILL_PER_MIN`(wrangler.jsonc では5)に基づきトークン残量を推定し、枯渇時は待たせず即 `keepa_busy` を返す。枯渇に向かうときは適応ブレーキで無料側を先に遅くする。Keepa プランを上げたら `wrangler.jsonc` の値も更新して再デプロイが必要 |
@@ -535,6 +535,8 @@ LP(sellira.jp、プライバシーポリシー、お知らせページ、お問�
 ## 実装履歴
 
 新しいものを上に追記します(日付、1〜2行)。
+
+- 2026-12-11 サーバーの `main`(`d9e4c89` と同じ `server/`)を本番の Worker `barcode-sedori-api`(`api.sellira.jp`)へデプロイ(Version `0c352d95-cd21-41f8-b14c-7619457161ab`、前は `a2f47f16-f55b-4f9d-a195-42bcd0559c69`)。Android 向けのサーバー変更(Google Play の購入検証・プラットフォーム別の広告設定・Amazon 連携の戻りの暗号化・Google 検証の回数制限)が本番に入った。`/health` 200、`/api/ads`(iOS)は出す前と同一、`platform=android` は空の設定、`/api/billing/session` は iOS の形で 200・Android の形で 503 `billing_unavailable`。Google Play の Secrets 2つと KV `config-android` は未作成、iOS 実機の確認も未実施。
 
 - 2026-12-11 サーバーの `main`(`d9e4c89`)をステージングの Worker `barcode-sedori-api-staging` へデプロイ(Version `9103759b-fc45-498c-9880-e2018e4a5c30`、前は `f6c648e6-4240-48a6-a88d-23d5da0ccd1b`)。`/health` 200、`/api/ads` は `platform` なし・`platform=android` とも 200 で空の設定、`/api/billing/session` は iOS の形で 200・Android の形は Google の Secrets 未登録のため 503 `billing_unavailable`(想定どおり)。ステージングの Secrets は課金用5つのみ(Keepa・Amazon 連携・Google Play 用は無い)。本番は未デプロイ。
 - 2026-12-11 Android 版の公開手順書を全体レビューの指摘で直した: 順序をサーバーの本番デプロイ(ステージング → 本番 → `config-android`、出す前後の確認と戻し方つき)を AAB のアップロードより前に組み替え(公開前レポートが古い本番から iOS 用の広告設定を受け取るのを避ける)、購入の既定の確かめ方を内部テストのストア版 + 本番にした。ルートの `.gitignore` に `*.jks`・`*.keystore` を追加、`keytool` の前置き(`source scripts/env.sh`)を追記。`LegacyInitialFocus` で Android 8・8.1 の焦点の受け皿の既定の強調表示を切った(API 26 のエミュレータで、直す前はタッチ以外の操作で画面全体に薄い色がかぶり、直したあとはかぶらないことを確認)。
