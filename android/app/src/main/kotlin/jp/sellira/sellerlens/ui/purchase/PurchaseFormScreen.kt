@@ -51,6 +51,7 @@ import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -89,6 +90,7 @@ import java.time.format.DateTimeFormatter
 import jp.sellira.sellerlens.AppContainer
 import jp.sellira.sellerlens.R
 import jp.sellira.sellerlens.models.ListingConditionType
+import jp.sellira.sellerlens.models.ProfitAlertInput
 import jp.sellira.sellerlens.store.PurchaseFormRequest
 import jp.sellira.sellerlens.ui.common.Formatters
 import jp.sellira.sellerlens.ui.common.ProductSummaryHeader
@@ -397,15 +399,23 @@ private fun yen(value: Long) = Formatters.amount(value) + "円"
 
 private fun yenOrDash(value: Long?) = value?.let(::yen) ?: "—"
 
-/** ラベル・数字の入力欄・「円」の 1 行。数字だけなので、入力をそのまま ViewModel の値に結び付ける。 */
+/** ラベル・数字の入力欄・「円」の 1 行。数字以外を除いたものを表示して ViewModel へ渡す(追従は [SyncedTextField] と同じ [TextSyncState])。 */
 @Composable
-private fun MoneyRow(label: String, text: String, onChange: (String) -> Unit) {
+private fun MoneyRow(label: String, value: String, onChange: (String) -> Unit) {
     val focus = LocalFocusManager.current
+    var text by rememberSaveable { mutableStateOf(value) }
+    val sync = remember { TextSyncState(value) }
+    LaunchedEffect(value) { sync.onModelValue(value)?.let { text = it } }
     Row(modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
         OutlinedTextField(
             value = text,
-            onValueChange = onChange,
+            onValueChange = { raw ->
+                val digits = ProfitAlertInput.sanitize(raw)
+                text = digits
+                sync.onUserEdit(digits)
+                onChange(digits)
+            },
             singleLine = true,
             placeholder = { Text(label) },
             textStyle = TextStyle.Default.merge(MaterialTheme.typography.bodyLarge).copy(textAlign = TextAlign.End),
@@ -436,12 +446,15 @@ private fun SyncedTextField(
     textStyle: TextStyle = MaterialTheme.typography.bodyLarge,
 ) {
     var text by rememberSaveable { mutableStateOf(value) }
-    LaunchedEffect(value) { if (text != value) text = value }
+    val sync = remember { TextSyncState(value) }
+    // 自分が渡した値が遅れて届いても書き戻さない(変換中の文字が途切れるため)。ViewModel が書き換えたときだけ追従する。
+    LaunchedEffect(value) { sync.onModelValue(value)?.let { text = it } }
     OutlinedTextField(
         value = text,
         onValueChange = { raw ->
             val cleaned = if (noNewline) raw.replace("\n", "") else raw
             text = cleaned
+            sync.onUserEdit(cleaned)
             onChange(cleaned)
         },
         label = { Text(label) },

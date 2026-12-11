@@ -21,9 +21,9 @@ class PurchaseEntry(
     private val newId: () -> String = { UUID.randomUUID().toString() },
     private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
-    /** ASIN が無い(空文字も)なら出さない。Pro でなければ鍵、同じ ASIN が一覧にあれば追加済み(出品済みも)。 */
+    /** ASIN が無い(空文字・空白だけも)なら出さない。Pro でなければ鍵、同じ ASIN が一覧にあれば追加済み(出品済みも)。 */
     fun buttonState(asin: String?, isPro: Boolean, items: List<PurchaseListItem>): PurchaseButtonState = when {
-        asin.isNullOrEmpty() -> PurchaseButtonState.HIDDEN
+        asin.isNullOrBlank() -> PurchaseButtonState.HIDDEN
         !isPro -> PurchaseButtonState.LOCKED
         items.any { it.asin == asin } -> PurchaseButtonState.ADDED
         else -> PurchaseButtonState.AVAILABLE

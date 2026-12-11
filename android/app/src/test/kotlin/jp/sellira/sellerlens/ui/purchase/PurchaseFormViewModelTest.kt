@@ -889,6 +889,17 @@ class PurchaseFormViewModelTest {
     }
 
     @Test
+    fun grossProfitIsNullWhenItOverflows() {
+        val vm = newVm(PurchaseFormRequest.New(draft()))
+        vm.setPriceText("999999999")
+        vm.setPurchasePriceText("1")
+        vm.setQuantity(99)
+        vm.onShown() // 未連携なので、手数料は通信せずに概算が入る
+        assertTrue(vm.ui().fees is FeesState.Loaded)
+        assertNull(vm.ui().grossProfit)
+    }
+
+    @Test
     fun requestKeys() {
         assertEquals("new:d1", PurchaseFormRequest.New(draft()).key)
         assertEquals("edit:x", PurchaseFormRequest.Edit("x").key)

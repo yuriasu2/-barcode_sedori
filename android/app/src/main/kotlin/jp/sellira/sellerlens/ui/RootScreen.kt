@@ -21,6 +21,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -88,12 +89,19 @@ fun RootScreen(container: AppContainer) {
     // 入力欄にフォーカスがあるままフォームを閉じると、下の検索タブの入力欄にフォーカスとキーボードが移るので、閉じたあとに外す。
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
+    // 「フォームが開いていて、閉じた」ときだけ外す(起動直後や画面の作り直しでは、検索欄の入力を邪魔しない)。
+    val formWasOpen = remember { booleanArrayOf(false) }
     LaunchedEffect(purchaseForm == null) {
         if (purchaseForm == null) {
             formStoreOwner.clearForm()
-            delay(FOCUS_RELEASE_DELAY_MS)
-            focusManager.clearFocus(force = true)
-            keyboard?.hide()
+            if (formWasOpen[0]) {
+                formWasOpen[0] = false
+                delay(FOCUS_RELEASE_DELAY_MS)
+                focusManager.clearFocus(force = true)
+                keyboard?.hide()
+            }
+        } else {
+            formWasOpen[0] = true
         }
     }
 

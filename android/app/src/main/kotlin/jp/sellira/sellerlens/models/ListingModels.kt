@@ -158,7 +158,7 @@ object ListingMath {
 
     /**
      * 粗利益 = (出品価格 + 配送料 - 仕入れ価格 - 手数料 - 発送費用) × 数量。
-     * 価格・仕入れ価格・手数料のどれかが null なら null。配送料・発送費用の null は 0。
+     * 価格・仕入れ価格・手数料のどれかが null、または結果が Int に収まらないとき null。配送料・発送費用の null は 0。
      */
     fun grossProfit(
         price: Int?,
@@ -169,6 +169,8 @@ object ListingMath {
         quantity: Int,
     ): Int? {
         if (price == null || purchasePrice == null || feeTotal == null) return null
-        return (price + (shippingIncome ?: 0) - purchasePrice - feeTotal - (shippingCost ?: 0)) * quantity
+        val perItem = price.toLong() + (shippingIncome ?: 0) - purchasePrice - feeTotal - (shippingCost ?: 0)
+        val total = perItem * quantity
+        return if (total in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()) total.toInt() else null
     }
 }

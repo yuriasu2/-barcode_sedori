@@ -64,6 +64,8 @@ class PurchaseEntryTest {
         val items = listOf(item("B000TEST01"))
         assertEquals(PurchaseButtonState.HIDDEN, e.buttonState(null, true, items))
         assertEquals(PurchaseButtonState.HIDDEN, e.buttonState("", true, items))
+        assertEquals(PurchaseButtonState.HIDDEN, e.buttonState("  ", true, items))
+        assertEquals(PurchaseButtonState.HIDDEN, e.buttonState("  ", false, items))
         assertEquals(PurchaseButtonState.LOCKED, e.buttonState("B000TEST02", false, items))
         assertEquals(PurchaseButtonState.ADDED, e.buttonState("B000TEST01", true, items))
         assertEquals(PurchaseButtonState.AVAILABLE, e.buttonState("B000TEST02", true, items))

@@ -86,4 +86,10 @@ class ListingMathTest {
         assertNull(ListingMath.grossProfit(2000, 300, 800, null, 200, 3))
         assertEquals(1000 - 800 - 253, ListingMath.grossProfit(1000, null, 800, 253, null, 1))
     }
+
+    @Test fun grossProfitIsNullWhenItDoesNotFitInInt() {
+        assertNull(ListingMath.grossProfit(999_999_999, 0, 1, 1, 0, 99))
+        assertEquals(-2_000_000_000 + 0, ListingMath.grossProfit(0, 0, 2_000_000_000, 0, 0, 1))
+        assertEquals(3141, ListingMath.grossProfit(2000, 300, 800, 253, 200, 3))
+    }
 }
