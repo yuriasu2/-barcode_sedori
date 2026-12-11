@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -17,9 +18,11 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AddShoppingCart
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -61,11 +64,14 @@ fun ProductsTab(container: AppContainer, modifier: Modifier = Modifier) {
     val viewModel: ProductsViewModel = viewModel(
         factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T = ProductsViewModel(container.history) as T
+            override fun <T : ViewModel> create(modelClass: Class<T>): T = ProductsViewModel(
+                container.history, container.purchaseList, container.entitlements, container.paywall,
+            ) as T
         },
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val history by viewModel.historyState.collectAsStateWithLifecycle()
+    val isPro by viewModel.isPro.collectAsStateWithLifecycle()
 
     BackHandler(enabled = state.showsDeleteConfirm || state.detailItem != null || state.isSelecting) {
         viewModel.onBack()
@@ -87,11 +93,34 @@ fun ProductsTab(container: AppContainer, modifier: Modifier = Modifier) {
                         if (state.isSelecting) {
                             SelectionBar(
                                 allSelected = displayed != null && displayed.isNotEmpty() && displayed.all { it.id in state.selectedIds },
-                                canDelete = state.selectedIds.isNotEmpty(),
                                 onBack = viewModel::exitSelection,
                                 onToggleAll = viewModel::toggleSelectAll,
-                                onDelete = viewModel::requestDelete,
-                            )
+                            ) {
+                                DeleteSelectedButton(
+                                    enabled = state.selectedIds.isNotEmpty(),
+                                    description = stringResource(R.string.products_delete_selected),
+                                    onClick = viewModel::requestDelete,
+                                )
+                                // 仕入れリストへの一括追加。Pro でなければ鍵つきで常に押せる(押すとペイウォール)。
+                                val canAdd = state.selectedIds.isNotEmpty()
+                                IconButton(onClick = viewModel::addSelectedToPurchaseList, enabled = !isPro || canAdd) {
+                                    Box {
+                                        Icon(
+                                            Icons.Filled.AddShoppingCart,
+                                            contentDescription = stringResource(R.string.products_add_to_purchase),
+                                            tint = if (canAdd) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                                        )
+                                        if (!isPro) {
+                                            Icon(
+                                                Icons.Filled.Lock,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(12.dp).align(Alignment.TopEnd),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         } else {
                             SearchRow(
                                 query = state.query,
@@ -118,6 +147,24 @@ fun ProductsTab(container: AppContainer, modifier: Modifier = Modifier) {
             }
         }
         AdSlotView(slotId = "products_bottom", container = container, fixedHeight = 50.dp)
+    }
+
+    state.bulkAddResult?.let { result ->
+        AlertDialog(
+            onDismissRequest = viewModel::dismissBulkAddResult,
+            title = { if (!result.failed) Text(stringResource(R.string.products_add_result_title)) },
+            text = {
+                Text(
+                    if (result.failed) {
+                        stringResource(R.string.products_add_result_failed)
+                    } else {
+                        stringResource(R.string.products_add_result_message, result.added) +
+                            if (result.skipped > 0) "\n" + stringResource(R.string.products_add_result_skipped, result.skipped) else ""
+                    },
+                )
+            },
+            confirmButton = { TextButton(onClick = viewModel::dismissBulkAddResult) { Text(stringResource(R.string.common_ok)) } },
+        )
     }
 
     if (state.showsDeleteConfirm) {
@@ -160,7 +207,7 @@ private fun HistoryList(
 }
 
 @Composable
-private fun EmptyState(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, modifier: Modifier) {
+internal fun EmptyState(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, modifier: Modifier) {
     Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(44.dp))
@@ -170,7 +217,7 @@ private fun EmptyState(icon: androidx.compose.ui.graphics.vector.ImageVector, te
 }
 
 @Composable
-private fun SearchRow(query: String, onQueryChange: (String) -> Unit, showsSelect: Boolean, onSelect: () -> Unit) {
+internal fun SearchRow(query: String, onQueryChange: (String) -> Unit, showsSelect: Boolean, onSelect: () -> Unit) {
     val focusManager = LocalFocusManager.current
     var focused by remember { mutableStateOf(false) }
     Row(
@@ -216,13 +263,13 @@ private fun SearchRow(query: String, onQueryChange: (String) -> Unit, showsSelec
     }
 }
 
+/** 選択モードの上の行。左に戻る・すべて選択/全解除、右に [actions](削除など)を並べる。 */
 @Composable
-private fun SelectionBar(
+internal fun SelectionBar(
     allSelected: Boolean,
-    canDelete: Boolean,
     onBack: () -> Unit,
     onToggleAll: () -> Unit,
-    onDelete: () -> Unit,
+    actions: @Composable RowScope.() -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
@@ -235,12 +282,17 @@ private fun SelectionBar(
             Text(stringResource(if (allSelected) R.string.products_deselect_all else R.string.products_select_all))
         }
         Box(Modifier.weight(1f))
-        IconButton(onClick = onDelete, enabled = canDelete) {
-            Icon(
-                Icons.Filled.Delete,
-                contentDescription = stringResource(R.string.products_delete_selected),
-                tint = if (canDelete) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
-            )
-        }
+        actions()
+    }
+}
+
+@Composable
+internal fun DeleteSelectedButton(enabled: Boolean, description: String, onClick: () -> Unit) {
+    IconButton(onClick = onClick, enabled = enabled) {
+        Icon(
+            Icons.Filled.Delete,
+            contentDescription = description,
+            tint = if (enabled) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+        )
     }
 }

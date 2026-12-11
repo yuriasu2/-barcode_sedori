@@ -1,5 +1,14 @@
 package jp.sellira.sellerlens.ui.products
 
+import jp.sellira.sellerlens.analytics.Analytics
+import jp.sellira.sellerlens.analytics.AnalyticsEvent
+import jp.sellira.sellerlens.fakes.InMemoryKeyValueStore
+import jp.sellira.sellerlens.fakes.RecordingSink
+import jp.sellira.sellerlens.models.PurchaseListItem
+import jp.sellira.sellerlens.store.EntitlementStore
+import jp.sellira.sellerlens.store.PaywallController
+import jp.sellira.sellerlens.store.PurchaseListStore
+import jp.sellira.sellerlens.store.ReviewPromptController
 import jp.sellira.sellerlens.testutil.resetMainForTest
 import jp.sellira.sellerlens.models.CodeType
 import jp.sellira.sellerlens.models.ScanHistoryItem
@@ -35,6 +44,20 @@ class ProductsViewModelTest {
     private lateinit var history: ScanHistoryStore
     private lateinit var vm: ProductsViewModel
 
+    private val prefs = InMemoryKeyValueStore()
+    private val sink = RecordingSink()
+    private val analytics = Analytics(sink)
+    private val review = ReviewPromptController(prefs, "1.0")
+    private val paywall = PaywallController(analytics, review)
+    private val entitlements = EntitlementStore(initialServerPro = true)
+    private var idCounter = 0
+    private lateinit var purchaseList: PurchaseListStore
+
+    private fun newVm(store: ScanHistoryStore) = ProductsViewModel(
+        store, purchaseList, entitlements, paywall,
+        newId = { "new-${idCounter++}" }, nowMs = { 1_800_000_000_000L },
+    )
+
     private fun storage() = HistoryChunkStorage(File(tmp.root, "scan_history"), 5000, ZoneId.of("Asia/Tokyo"))
 
     private fun makeItem(index: Int) = ScanHistoryItem(
@@ -59,7 +82,11 @@ class ProductsViewModelTest {
         seed(30)
         history = ScanHistoryStore(storage(), UnconfinedTestDispatcher(scheduler))
         runBlocking { history.load() }
-        vm = ProductsViewModel(history)
+        purchaseList = PurchaseListStore(
+            File(tmp.root, "purchase_list"), prefs, analytics, review, UnconfinedTestDispatcher(scheduler), ZoneId.of("Asia/Tokyo"),
+        )
+        runBlocking { purchaseList.load() }
+        vm = newVm(history)
     }
 
     @After
@@ -83,7 +110,7 @@ class ProductsViewModelTest {
         val slowHistory = ScanHistoryStore(storage(), StandardTestDispatcher(scheduler))
         CoroutineScope(Dispatchers.Main).launch { slowHistory.load() }
         scheduler.advanceUntilIdle()
-        val slowVm = ProductsViewModel(slowHistory)
+        val slowVm = newVm(slowHistory)
 
         slowVm.setQuery("商品 1")
         slowVm.setQuery("needle")
@@ -194,7 +221,7 @@ class ProductsViewModelTest {
         (0 until 250).forEach { s.append(makeItem(it)) }
         val store = ScanHistoryStore(s, UnconfinedTestDispatcher(scheduler))
         runBlocking { store.load() }
-        val bigVm = ProductsViewModel(store)
+        val bigVm = newVm(store)
         assertEquals(100, store.state.value.items.size)
 
         bigVm.onRowBecameVisible(10)
@@ -248,5 +275,82 @@ class ProductsViewModelTest {
         runBlocking { history.remove(setOf("id-3")) }
         assertEquals(setOf("id-4"), state.selectedIds)
         assertTrue(state.isSelecting)
+    }
+
+    private fun displayedOrder(ids: Set<String>) = history.state.value.items.map { it.id }.filter { it in ids }
+
+    @Test fun bulkAddByNonProOpensPaywallAndAddsNothing() {
+        entitlements.setServerPro(false)
+        vm.enterSelection()
+        vm.toggle("id-3")
+        vm.addSelectedToPurchaseList()
+        assertEquals(AnalyticsEvent.PaywallTrigger.BULK_ADD_TO_PURCHASE_LIST_LOCK, paywall.trigger.value)
+        assertTrue(purchaseList.items.value.isEmpty())
+        assertNull(state.bulkAddResult)
+        assertTrue(state.isSelecting)
+    }
+
+    @Test fun bulkAddWithNothingSelectedDoesNothing() {
+        vm.enterSelection()
+        vm.addSelectedToPurchaseList()
+        assertNull(state.bulkAddResult)
+        assertNull(paywall.trigger.value)
+    }
+
+    @Test fun bulkAddSkipsNoAsinAlreadyListedAndRepeatedAsin() {
+        // id-5 は ASIN なし、id-7 は追加済み、id-9 と dup-9 は同じ ASIN。
+        runBlocking {
+            purchaseList.add(PurchaseListItem(id = "p7", addedAt = 1L, asin = "ASIN000007"))
+            history.add(makeItem(9).copy(id = "dup-9"))
+        }
+        vm.enterSelection()
+        listOf("id-5", "id-7", "id-9", "dup-9").forEach(vm::toggle)
+        vm.addSelectedToPurchaseList()
+        assertEquals(BulkAddResult(added = 1, skipped = 3, failed = false), state.bulkAddResult)
+        assertEquals(listOf("ASIN000009"), purchaseList.items.value.filter { it.id != "p7" }.map { it.asin })
+        assertFalse(state.isSelecting)
+        assertTrue(state.selectedIds.isEmpty())
+        vm.dismissBulkAddResult()
+        assertNull(state.bulkAddResult)
+    }
+
+    @Test fun bulkAddKeepsDisplayOrderAndLeavesOptionsUnset() {
+        val chosen = setOf("id-12", "id-11", "id-13")
+        vm.enterSelection()
+        chosen.forEach(vm::toggle)
+        vm.addSelectedToPurchaseList()
+        assertEquals(BulkAddResult(3, 0, false), state.bulkAddResult)
+        val expected = displayedOrder(chosen).map { id -> "ASIN%06d".format(id.removePrefix("id-").toInt()) }
+        assertEquals(expected, purchaseList.items.value.map { it.asin })
+        purchaseList.items.value.forEach {
+            assertNull(it.condition)
+            assertNull(it.price)
+            assertNull(it.sku)
+            assertFalse(it.isListed)
+        }
+        assertTrue(purchaseList.items.value.all { it.id.startsWith("new-") && it.addedAt == 1_800_000_000_000L })
+    }
+
+    @Test fun bulkAddCapturesOneEventPerAddedItem() {
+        vm.enterSelection()
+        listOf("id-1", "id-2", "id-5").forEach(vm::toggle)
+        vm.addSelectedToPurchaseList()
+        assertEquals(BulkAddResult(2, 1, false), state.bulkAddResult)
+        assertEquals(2, sink.events.count { it.first == "purchase_list_added" })
+    }
+
+    @Test fun bulkAddReportsStorageFailure() {
+        val dir = File(tmp.root, "blocked_list").also { it.writeText("x") }
+        purchaseList = PurchaseListStore(dir, prefs, analytics, review, UnconfinedTestDispatcher(scheduler), ZoneId.of("Asia/Tokyo"))
+        runBlocking { purchaseList.load() }
+        vm = newVm(history)
+        vm.enterSelection()
+        listOf("id-1", "id-2").forEach(vm::toggle)
+        vm.addSelectedToPurchaseList()
+        assertEquals(BulkAddResult(added = 0, skipped = 0, failed = true), state.bulkAddResult)
+        assertTrue(purchaseList.items.value.isEmpty())
+        assertEquals(0, sink.events.count { it.first == "purchase_list_added" })
+        assertTrue(state.isSelecting)
+        assertEquals(setOf("id-1", "id-2"), state.selectedIds)
     }
 }

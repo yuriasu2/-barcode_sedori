@@ -1,0 +1,273 @@
+package jp.sellira.sellerlens.ui.purchase
+
+import java.io.File
+import java.time.ZoneId
+import jp.sellira.sellerlens.analytics.Analytics
+import jp.sellira.sellerlens.fakes.InMemoryKeyValueStore
+import jp.sellira.sellerlens.fakes.InMemorySecureStore
+import jp.sellira.sellerlens.fakes.RecordingSink
+import jp.sellira.sellerlens.models.ListingConditionType
+import jp.sellira.sellerlens.models.PurchaseListItem
+import jp.sellira.sellerlens.store.AppNavigation
+import jp.sellira.sellerlens.store.EntitlementStore
+import jp.sellira.sellerlens.store.PurchaseFormRequest
+import jp.sellira.sellerlens.store.PurchaseListStore
+import jp.sellira.sellerlens.store.ReviewPromptController
+import jp.sellira.sellerlens.store.SettingsStore
+import jp.sellira.sellerlens.testutil.resetMainForTest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class PurchaseViewModelTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    private val zone = ZoneId.of("Asia/Tokyo")
+    private val prefs = InMemoryKeyValueStore()
+    private val secure = InMemorySecureStore()
+    private lateinit var dir: File
+    private lateinit var store: PurchaseListStore
+    private lateinit var settings: SettingsStore
+    private lateinit var entitlements: EntitlementStore
+    private lateinit var navigation: AppNavigation
+    private lateinit var vm: PurchaseViewModel
+
+    @Before fun setUp() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        dir = File(tmp.root, "purchase_list")
+        store = newStore(dir)
+        settings = SettingsStore(prefs, secure, isDebug = true, io = Dispatchers.Unconfined)
+        entitlements = EntitlementStore(initialServerPro = true)
+        navigation = AppNavigation()
+        vm = newVm()
+    }
+
+    @After fun tearDown() {
+        resetMainForTest()
+    }
+
+    private fun newStore(directory: File) = PurchaseListStore(
+        directory, prefs, Analytics(RecordingSink()), ReviewPromptController(prefs, "1.0"), UnconfinedTestDispatcher(), zone,
+    )
+
+    private fun newVm() = PurchaseViewModel(store, settings, entitlements, navigation, zone)
+
+    private val state get() = vm.uiState.value
+
+    private fun draft(id: String, title: String = "商品$id", isListed: Boolean = false) =
+        PurchaseListItem(id = id, addedAt = 1_800_000_000_000L, asin = "B0$id", title = title, isListed = isListed)
+
+    /** 渡した順が上から並ぶように入れて、読み込みも済ませる。 */
+    private fun seed(vararg items: PurchaseListItem) = runBlocking {
+        store.load()
+        store.addAll(items.toList())
+    }
+
+    private fun visibleIds() = state.visible.map { it.id }
+
+    @Test fun emptyAndLoadedFlags() {
+        assertFalse(state.isLoaded)
+        runBlocking { store.load() }
+        assertTrue(state.isLoaded)
+        assertTrue(state.isListEmpty)
+        runBlocking { store.add(draft("a")) }
+        assertFalse(state.isListEmpty)
+    }
+
+    @Test fun segmentSwitchClearsSelectionAndKeepsSelecting() {
+        seed(draft("a"), draft("b", isListed = true))
+        vm.enterSelection()
+        vm.toggle("a")
+        assertEquals(setOf("a"), state.selectedIds)
+        vm.setSegment(PurchaseSegment.LISTED)
+        assertTrue(state.selectedIds.isEmpty())
+        assertTrue(state.isSelecting)
+        assertEquals(listOf("b"), visibleIds())
+    }
+
+    @Test fun queryChangeDropsHiddenSelection() {
+        seed(draft("a", "りんご"), draft("b", "みかん"), draft("c", "ぶどう"))
+        vm.enterSelection()
+        vm.toggleSelectAll()
+        assertEquals(setOf("a", "b", "c"), state.selectedIds)
+        vm.setQuery("みかん")
+        assertEquals(setOf("b"), state.selectedIds)
+        vm.setQuery("")
+        assertEquals(setOf("b"), state.selectedIds)
+        assertEquals(listOf("b"), state.selectedVisible.map { it.id })
+    }
+
+    @Test fun selectAllCoversOnlyVisible() {
+        seed(draft("a", "りんご"), draft("b", "みかん"), draft("c", "みかんゼリー"))
+        vm.enterSelection()
+        vm.setQuery("みかん")
+        vm.toggleSelectAll()
+        assertEquals(setOf("b", "c"), state.selectedIds)
+        vm.toggleSelectAll()
+        assertTrue(state.selectedIds.isEmpty())
+    }
+
+    @Test fun deleteRemovesOnlySelectedVisibleAndExitsSelection() {
+        seed(draft("a", "りんご"), draft("b", "みかん"), draft("c", "ぶどう"))
+        vm.enterSelection()
+        vm.toggleSelectAll()
+        vm.setQuery("みかん")
+        vm.requestDelete()
+        assertTrue(state.showsDeleteConfirm)
+        vm.confirmDelete()
+        assertEquals(listOf("a", "c"), store.items.value.map { it.id })
+        assertFalse(state.isSelecting)
+        assertTrue(state.selectedIds.isEmpty())
+        assertFalse(state.showsDeleteConfirm)
+    }
+
+    @Test fun requestDeleteNeedsSelection() {
+        seed(draft("a"))
+        vm.enterSelection()
+        vm.requestDelete()
+        assertFalse(state.showsDeleteConfirm)
+    }
+
+    @Test fun changeConditionAffectsOnlySelectedVisible() {
+        seed(draft("a", "りんご").copy(conditionNote = "メモA"), draft("b", "みかん").copy(conditionNote = "メモB"), draft("c", "ぶどう"))
+        vm.enterSelection()
+        vm.toggleSelectAll()
+        vm.setQuery("りんご")
+        vm.changeCondition(ListingConditionType.NEW_NEW)
+        val byId = store.items.value.associateBy { it.id }
+        assertEquals(ListingConditionType.NEW_NEW, byId.getValue("a").condition)
+        assertNull(byId.getValue("b").condition)
+        assertNull(byId.getValue("c").condition)
+        assertEquals("メモA", byId.getValue("a").conditionNote)
+        assertEquals("メモB", byId.getValue("b").conditionNote)
+        assertTrue(state.isSelecting)
+    }
+
+    @Test fun listedItemsLeaveSelection() {
+        seed(draft("a"), draft("b"))
+        vm.enterSelection()
+        vm.toggleSelectAll()
+        runBlocking { store.markListed("a", "SKU-A", 1L) }
+        assertEquals(listOf("b"), visibleIds())
+        assertEquals(setOf("b"), state.selectedIds)
+        vm.setSegment(PurchaseSegment.LISTED)
+        assertEquals(listOf("a"), visibleIds())
+    }
+
+    @Test fun rowTapOpensEditOnlyWhenNotSelecting() {
+        seed(draft("a"), draft("b"))
+        val a = state.visible.first { it.id == "a" }
+        vm.onRowTap(a)
+        assertEquals(PurchaseFormRequest.Edit("a"), navigation.purchaseForm.value)
+        navigation.closePurchaseForm()
+        vm.enterSelection()
+        vm.onRowTap(a)
+        assertNull(navigation.purchaseForm.value)
+        assertEquals(setOf("a"), state.selectedIds)
+        vm.onRowTap(a)
+        assertTrue(state.selectedIds.isEmpty())
+    }
+
+    @Test fun rowTapOpensEditForListedItemsAndForNonPro() {
+        seed(draft("a", isListed = true))
+        entitlements.setServerPro(false)
+        vm.setSegment(PurchaseSegment.LISTED)
+        vm.onRowTap(state.visible.single())
+        assertEquals(PurchaseFormRequest.Edit("a"), navigation.purchaseForm.value)
+    }
+
+    @Test fun linkNoticeAndCanBulkList() {
+        entitlements.setServerPro(false)
+        assertNull(state.linkNotice)
+        assertFalse(state.canBulkList)
+
+        entitlements.setServerPro(true)
+        assertEquals(LinkNotice.NEEDS_LINK, state.linkNotice)
+        assertFalse(state.canBulkList)
+
+        // トークンだけあって出品者 ID が無い
+        secure.set("spapi.refreshToken", "tok", false)
+        prefs.put("settings.spapiLinkEnabled", true)
+        settings = SettingsStore(prefs, secure, isDebug = true, io = Dispatchers.Unconfined)
+        vm = newVm()
+        assertEquals(LinkNotice.NEEDS_RELINK, state.linkNotice)
+        assertFalse(state.canBulkList)
+
+        secure.set("spapi.sellerId", "SELLER", false)
+        settings = SettingsStore(prefs, secure, isDebug = true, io = Dispatchers.Unconfined)
+        vm = newVm()
+        assertNull(state.linkNotice)
+        assertTrue(state.canBulkList)
+    }
+
+    @Test fun storageFailureIsSurfaced() {
+        assumeFalse("root では書き込み禁止が効かない", System.getProperty("user.name") == "root")
+        seed(draft("a"), draft("b"))
+        vm.enterSelection()
+        vm.toggle("a")
+        // 保存先を、同名のファイルに置き換えて書けなくする。
+        dir.deleteRecursively()
+        dir.writeText("x")
+        vm.requestDelete()
+        vm.confirmDelete()
+        assertTrue(state.storageFailed)
+        assertEquals(listOf("a", "b"), store.items.value.map { it.id })
+        assertEquals(setOf("a"), state.selectedIds)
+        vm.dismissStorageError()
+        assertFalse(state.storageFailed)
+        vm.removeOne("b")
+        assertTrue(state.storageFailed)
+        assertEquals(listOf("a", "b"), store.items.value.map { it.id })
+    }
+
+    @Test fun removeOneRemovesWithoutConfirm() {
+        seed(draft("a"), draft("b"))
+        vm.removeOne("a")
+        assertEquals(listOf("b"), store.items.value.map { it.id })
+        assertFalse(state.storageFailed)
+    }
+
+    @Test fun onBackOrder() {
+        seed(draft("a"))
+        vm.enterSelection()
+        vm.toggle("a")
+        vm.requestDelete()
+        assertTrue(vm.onBack())
+        assertFalse(state.showsDeleteConfirm)
+        assertTrue(state.isSelecting)
+        assertTrue(vm.onBack())
+        assertFalse(state.isSelecting)
+        assertTrue(state.selectedIds.isEmpty())
+        assertFalse(vm.onBack())
+    }
+
+    @Test fun clearSelectionKeepsSelectingMode() {
+        seed(draft("a"))
+        vm.enterSelection()
+        vm.toggle("a")
+        vm.clearSelection()
+        assertTrue(state.selectedIds.isEmpty())
+        assertTrue(state.isSelecting)
+    }
+
+    @Test fun deletingEverythingLeavesSelectionMode() {
+        seed(draft("a"))
+        vm.enterSelection()
+        vm.toggle("a")
+        runBlocking { store.remove(setOf("a")) }
+        assertFalse(state.isSelecting)
+    }
+}

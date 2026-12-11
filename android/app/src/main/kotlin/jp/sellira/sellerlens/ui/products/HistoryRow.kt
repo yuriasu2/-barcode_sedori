@@ -139,7 +139,7 @@ fun HistoryRow(
     }
 }
 
-private data class FitItem(val text: String, val icon: ImageVector? = null)
+internal data class FitItem(val text: String, val icon: ImageVector? = null)
 
 private const val CaptionSizeSp = 11f
 private const val IconSizeDp = 12f
@@ -152,7 +152,7 @@ private val ShrinkScales = (0..6).map { 1f - 0.05f * it }
  * 幅は [rememberTextMeasurer] で先に測るので、縮める過程で表示がちらつかない。
  */
 @Composable
-private fun FitFlow(items: List<FitItem>, color: Color, spacing: Dp, modifier: Modifier = Modifier) {
+internal fun FitFlow(items: List<FitItem>, color: Color, spacing: Dp, modifier: Modifier = Modifier) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     // Text が使うのと同じ書体・字間で測る(字間の違いで実際より狭く見積もらないため)。

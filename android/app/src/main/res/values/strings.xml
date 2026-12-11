@@ -286,4 +286,22 @@
     <string name="purchase_form_save_failed">保存できませんでした。端末の空き容量を確認して、もう一度お試しください。</string>
     <string name="purchase_button_locked">仕入れリストへ追加(Proで利用できます)</string>
     <string name="purchase_button_added">仕入れリストに追加済み</string>
+    <string name="purchase_empty_title">仕入れリストは空です</string>
+    <string name="purchase_empty_hint">検索タブのスキャン結果カードから追加できます(Pro)</string>
+    <string name="purchase_segment_unlisted">未出品</string>
+    <string name="purchase_segment_listed">出品済み</string>
+    <string name="purchase_notice_needs_link">出品するには設定タブでAmazon連携(SP-API)が必要です。</string>
+    <string name="purchase_notice_needs_relink">出品にはAmazon連携のやり直しが必要です(設定タブ→Amazon連携)</string>
+    <string name="purchase_no_unlisted">未出品の商品はありません</string>
+    <string name="purchase_no_listed">出品済みの商品はありません</string>
+    <string name="purchase_delete_selected">選択した項目を削除</string>
+    <string name="purchase_change_condition">コンディションを変更</string>
+    <string name="purchase_swipe_delete">削除</string>
+    <string name="purchase_storage_failed_title">保存できませんでした</string>
+    <string name="purchase_storage_failed_message">保存できませんでした。端末の空き容量を確認して、もう一度お試しください。</string>
+    <string name="products_add_to_purchase">仕入れリストへ追加</string>
+    <string name="products_add_result_title">追加が完了しました</string>
+    <string name="products_add_result_message">%1$d件を仕入れリストへ追加しました</string>
+    <string name="products_add_result_skipped">(%1$d件は追加済み/ASINなしのためスキップ)</string>
+    <string name="products_add_result_failed">仕入れリストへ保存できませんでした。</string>
 </resources>
