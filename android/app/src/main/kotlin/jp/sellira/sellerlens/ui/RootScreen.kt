@@ -25,8 +25,11 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import jp.sellira.sellerlens.AppContainer
 import jp.sellira.sellerlens.R
 import jp.sellira.sellerlens.link.AmazonLinkMessages
@@ -35,9 +38,14 @@ import jp.sellira.sellerlens.ui.link.AmazonLinkScreen
 import jp.sellira.sellerlens.ui.notice.NoticePopup
 import jp.sellira.sellerlens.ui.paywall.PaywallScreen
 import jp.sellira.sellerlens.ui.products.ProductsTab
+import jp.sellira.sellerlens.ui.purchase.PurchaseFormScreen
+import jp.sellira.sellerlens.ui.purchase.PurchaseFormStoreOwner
 import jp.sellira.sellerlens.ui.purchase.PurchaseTab
 import jp.sellira.sellerlens.ui.search.SearchTab
 import jp.sellira.sellerlens.ui.settings.SettingsTab
+import kotlinx.coroutines.delay
+
+private const val FOCUS_RELEASE_DELAY_MS = 150L
 
 private class TabItem(val labelRes: Int, val icon: ImageVector, val selectedIcon: ImageVector)
 
@@ -56,6 +64,8 @@ fun RootScreen(container: AppContainer) {
     val notice by container.notices.pending.collectAsStateWithLifecycle()
     val paywallTrigger by container.paywall.trigger.collectAsStateWithLifecycle()
     val opensAmazonLink by navigation.opensAmazonLink.collectAsStateWithLifecycle()
+    val purchaseForm by navigation.purchaseForm.collectAsStateWithLifecycle()
+    val formStoreOwner: PurchaseFormStoreOwner = viewModel()
     val linkMessage by container.amazonLink.message.collectAsStateWithLifecycle()
     val adsAllowed by container.adsAllowed.collectAsStateWithLifecycle()
     val isPro by container.entitlements.isPro.collectAsStateWithLifecycle()
@@ -73,6 +83,19 @@ fun RootScreen(container: AppContainer) {
     LaunchedEffect(adsAllowed) { if (adsAllowed) container.adsRuntime.ensureInitialized() }
     // Pro になったら、開いているペイウォール(承認待ちの支払いの完了、Play ストア側での契約)を閉じる。
     LaunchedEffect(isPro) { if (isPro) container.paywall.dismiss() }
+
+    // フォームが閉じたら、その ViewModel(入力・通信)を捨てる。画面の作り直し(回転・暗い画面など)では閉じないので残る。
+    // 入力欄にフォーカスがあるままフォームを閉じると、下の検索タブの入力欄にフォーカスとキーボードが移るので、閉じたあとに外す。
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(purchaseForm == null) {
+        if (purchaseForm == null) {
+            formStoreOwner.clearForm()
+            delay(FOCUS_RELEASE_DELAY_MS)
+            focusManager.clearFocus(force = true)
+            keyboard?.hide()
+        }
+    }
 
     Scaffold(
         bottomBar = {
@@ -119,6 +142,16 @@ fun RootScreen(container: AppContainer) {
                 container.amazonLink.cancel()
                 navigation.setOpensAmazonLink(false)
             },
+        )
+    }
+
+    // 仕入れ内容のフォームも画面全体を覆う別ウィンドウ(検索タブのカメラは止まる)。
+    purchaseForm?.let { request ->
+        PurchaseFormScreen(
+            container = container,
+            request = request,
+            storeOwner = formStoreOwner,
+            onClose = navigation::closePurchaseForm,
         )
     }
 

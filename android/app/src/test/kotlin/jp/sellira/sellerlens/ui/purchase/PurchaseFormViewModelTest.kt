@@ -1,5 +1,8 @@
 package jp.sellira.sellerlens.ui.purchase
 
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import java.io.File
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -868,11 +871,17 @@ class PurchaseFormViewModelTest {
     }
 
     @Test
-    fun onClosedCancelsPendingWork() {
+    fun clearingViewModelStoreCancelsPendingWork() {
         val vm = readyVm(PurchaseFormRequest.New(draft()))
+        val vmStore = ViewModelStore()
+        val factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T = vm as T
+        }
+        ViewModelProvider.create(vmStore, factory)["k", PurchaseFormViewModel::class]
         vm.onShown()
         vm.setPriceText("1500")
-        vm.onClosed()
+        vmStore.clear() // onCleared
         elapse(5_000)
         settle()
         assertEquals(0, feesRequests.size)

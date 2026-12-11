@@ -15,6 +15,9 @@ object Formatters {
     private fun grouped(value: Long): String =
         NumberFormat.getIntegerInstance(Locale.JAPAN).format(value)
 
+    /** 桁区切りの整数。"1,200" / "-1,200"。 */
+    fun amount(value: Long): String = grouped(value)
+
     /** "¥1,500"(小数は四捨五入)。 */
     fun yen(value: Double): String = "¥" + grouped(value.roundToLong())
 

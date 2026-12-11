@@ -22,7 +22,6 @@ import jp.sellira.sellerlens.store.ShippingKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -268,12 +267,7 @@ class PurchaseFormViewModel(
 
     fun dismissSaveError() = change { it.copy(saveFailed = false) }
 
-    /** 進行中の通信と待ちを取り消す。 */
-    fun onClosed() {
-        debounceJob = null
-        workJob.cancelChildren()
-    }
-
+    /** フォームが閉じて ViewModel の保存場所が clear されたとき(通信と待ちを止める)。 */
     override fun onCleared() {
         workJob.cancel()
     }

@@ -29,6 +29,7 @@ import jp.sellira.sellerlens.store.SearchPolicy
 import jp.sellira.sellerlens.store.HistoryChunkStorage
 import jp.sellira.sellerlens.store.KeystoreSecureStore
 import jp.sellira.sellerlens.store.ListingSettingsStore
+import jp.sellira.sellerlens.store.PurchaseEntry
 import jp.sellira.sellerlens.store.PurchaseListStore
 import jp.sellira.sellerlens.store.NoticeStore
 import jp.sellira.sellerlens.store.PaywallController
@@ -172,6 +173,9 @@ class AppContainer(context: Context) {
 
     /** ペイウォールを出すかどうか。RootScreen が見て、検索・設定などが show する。 */
     val paywall: PaywallController = PaywallController(analytics, review, onShow = { purchases.clearMessages() })
+
+    /** 「仕」ボタンの状態の判定と、押したときの動き(ペイウォール・仕入れフォーム)。 */
+    val purchaseEntry: PurchaseEntry = PurchaseEntry(purchaseList, navigation, paywall, isPro = { entitlements.isPro.value })
 
     val notices: NoticeStore = NoticeStore(apiClient, prefs, appScope, onNoticeFetched = review::recordNegativeEvent)
 

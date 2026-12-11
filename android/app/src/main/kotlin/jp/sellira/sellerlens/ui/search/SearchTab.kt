@@ -72,6 +72,7 @@ import jp.sellira.sellerlens.AppContainer
 import jp.sellira.sellerlens.BuildConfig
 import jp.sellira.sellerlens.R
 import jp.sellira.sellerlens.store.BusyGuidance
+import jp.sellira.sellerlens.store.PurchaseButtonState
 import jp.sellira.sellerlens.billing.PurchaseHost
 import androidx.compose.runtime.DisposableEffect
 import jp.sellira.sellerlens.ui.ads.AdSlotView
@@ -130,6 +131,8 @@ fun SearchTab(
     val isPro by container.entitlements.isPro.collectAsStateWithLifecycle()
     val paywallTrigger by container.paywall.trigger.collectAsStateWithLifecycle()
     val opensAmazonLink by container.navigation.opensAmazonLink.collectAsStateWithLifecycle()
+    val purchaseForm by container.navigation.purchaseForm.collectAsStateWithLifecycle()
+    val purchaseItems by container.purchaseList.items.collectAsStateWithLifecycle()
     val linkKinds by container.settings.linkButtons.collectAsStateWithLifecycle()
     val searchByModelNumber by container.settings.linkSearchByModelNumber.collectAsStateWithLifecycle()
     val pendingDebugCode by container.navigation.pendingDebugSearchCode.collectAsStateWithLifecycle()
@@ -231,7 +234,7 @@ fun SearchTab(
 
                 Box(modifier = Modifier.fillMaxWidth().height(cameraHeight)) {
                     ScannerView(
-                        isActive = hasCameraPermission && !isQuotaExhausted && paywallTrigger == null && !opensAmazonLink && detail == null,
+                        isActive = hasCameraPermission && !isQuotaExhausted && paywallTrigger == null && !opensAmazonLink && purchaseForm == null && detail == null,
                         isOcrMode = state.scanMode == ScanMode.OCR,
                         onDetected = viewModel::onDetected,
                         modifier = Modifier.fillMaxSize(),
@@ -310,6 +313,8 @@ fun SearchTab(
                         onOpenAmazonLink = { container.navigation.setOpensAmazonLink(true) },
                         onOpenSettingsTab = { container.navigation.selectTab(3) },
                         onOpenLink = { openInBrowser(context, it) },
+                        purchaseState = container.purchaseEntry.buttonState(state.latestResult?.asin, isPro, purchaseItems),
+                        onPurchaseTap = { state.latestResult?.let { container.purchaseEntry.onTap(it, state.latestScannedCode ?: "") } },
                     )
                     // 結果カードの下・グラフの上。連携済みなら全オファー、未連携なら見本つきのロック表示。
                     state.latestResult?.let { result ->
@@ -409,6 +414,8 @@ private fun ResultArea(
     onOpenAmazonLink: () -> Unit,
     onOpenSettingsTab: () -> Unit,
     onOpenLink: (String) -> Unit,
+    purchaseState: PurchaseButtonState,
+    onPurchaseTap: () -> Unit,
 ) {
     val result = state.latestResult
     val busy = state.keepaBusyMessage
@@ -432,6 +439,8 @@ private fun ResultArea(
             searchByModelNumber = searchByModelNumber,
             onOpenLink = onOpenLink,
             profitAlertTriggered = state.profitAlertTriggered,
+            purchaseState = purchaseState,
+            onPurchaseTap = onPurchaseTap,
         )
         busy != null -> KeepaBusyCard(
             message = busy,

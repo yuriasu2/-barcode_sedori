@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import jp.sellira.sellerlens.AppContainer
 import jp.sellira.sellerlens.R
 import jp.sellira.sellerlens.models.LinkButtonKind
@@ -101,12 +102,15 @@ fun ProductDetailScreen(
                 isActionable = locked,
             )
             // 詳細では設定に関わらず全種類(型番検索の設定も効かず、検索語は常にタイトル)。
-            // 仕入れボタンは仕入れリストを作る段階まで出さない。
+            val isPro by container.entitlements.isPro.collectAsStateWithLifecycle()
+            val purchaseItems by container.purchaseList.items.collectAsStateWithLifecycle()
             LinkButtonsRow(
                 kinds = LinkButtonKind.entries,
                 asin = asin,
                 keyword = LinkUrlBuilder.searchKeyword(item.title, null, false),
                 onOpenLink = { openInBrowser(context, it) },
+                purchaseState = container.purchaseEntry.buttonState(asin, isPro, purchaseItems),
+                onPurchaseTap = { container.purchaseEntry.onTap(item) },
             )
             GraphSection(asin, container)
         }

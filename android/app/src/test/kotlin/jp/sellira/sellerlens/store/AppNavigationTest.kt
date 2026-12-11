@@ -45,4 +45,18 @@ class AppNavigationTest {
         nav.setPendingDebugSearchCode(null)
         assertNull(nav.pendingDebugSearchCode.value)
     }
+
+    @Test
+    fun purchaseFormOpensOnceAndCloses() {
+        assertNull(nav.purchaseForm.value)
+        val first = PurchaseFormRequest.Edit("a")
+        nav.openPurchaseForm(first)
+        assertEquals(first, nav.purchaseForm.value)
+        nav.openPurchaseForm(PurchaseFormRequest.Edit("b"))
+        assertEquals(first, nav.purchaseForm.value)
+        nav.closePurchaseForm()
+        assertNull(nav.purchaseForm.value)
+        nav.openPurchaseForm(PurchaseFormRequest.Edit("b"))
+        assertEquals(PurchaseFormRequest.Edit("b"), nav.purchaseForm.value)
+    }
 }

@@ -247,4 +247,43 @@
     <string name="amazon_link_feature_restriction">出品可否(出品制限)の表示</string>
     <string name="amazon_link_feature_listing">アプリからの出品登録</string>
     <string name="amazon_link_feature_offers">出品者ごとの価格一覧</string>
+
+    <!-- 仕入れフォーム・「仕」ボタン -->
+    <string name="purchase_form_title">仕入れ内容</string>
+    <string name="purchase_form_cancel">キャンセル</string>
+    <string name="purchase_form_save">保存</string>
+    <string name="purchase_form_back">戻る</string>
+    <string name="purchase_form_section_listing">出品内容</string>
+    <string name="purchase_form_section_info">仕入れ情報</string>
+    <string name="purchase_form_price">出品価格</string>
+    <string name="purchase_form_shipping">配送料</string>
+    <string name="purchase_form_purchase_price">仕入れ価格</string>
+    <string name="purchase_form_profit">粗利益</string>
+    <string name="purchase_form_condition">コンディション</string>
+    <string name="purchase_form_condition_note">コンディション説明</string>
+    <string name="purchase_form_sku">SKU</string>
+    <string name="purchase_form_quantity">数量: %1$d</string>
+    <string name="purchase_form_quantity_down">数量を減らす</string>
+    <string name="purchase_form_quantity_up">数量を増やす</string>
+    <string name="purchase_form_fba">FBAを利用</string>
+    <string name="purchase_form_date">仕入れ日</string>
+    <string name="purchase_form_supplier">仕入先</string>
+    <string name="purchase_form_supplier_none">未選択</string>
+    <string name="purchase_form_memo">メモ</string>
+    <string name="purchase_form_yen">円</string>
+    <string name="purchase_form_ok">OK</string>
+    <string name="purchase_form_detail_shipping_cost">発送費用</string>
+    <string name="purchase_form_detail_fees">手数料</string>
+    <string name="purchase_form_estimate">(概算)</string>
+    <string name="purchase_form_fba_fee">FBA手数料</string>
+    <string name="purchase_form_fba_needs_link">連携が必要</string>
+    <string name="purchase_form_restriction_checking">出品制限を確認中…</string>
+    <string name="purchase_form_restriction_allowed">✅出品可能です</string>
+    <string name="purchase_form_restriction_restricted">⚠️出品制限により出品不可</string>
+    <string name="purchase_form_restriction_apply">許可を申請</string>
+    <string name="purchase_form_restriction_failed">⚠️出品制限を確認できませんでした</string>
+    <string name="purchase_form_restriction_retry">再確認</string>
+    <string name="purchase_form_save_failed">保存できませんでした。端末の空き容量を確認して、もう一度お試しください。</string>
+    <string name="purchase_button_locked">仕入れリストへ追加(Proで利用できます)</string>
+    <string name="purchase_button_added">仕入れリストに追加済み</string>
 </resources>

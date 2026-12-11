@@ -1,5 +1,8 @@
 package jp.sellira.sellerlens.ui.search
 
+import jp.sellira.sellerlens.models.LinkButtonKind
+import jp.sellira.sellerlens.store.PurchaseButtonState
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -29,5 +32,14 @@ class LinksFitBesideTest {
         assertFalse(fits(0, 3))
         assertFalse(fits(-20, 4))
         assertFalse(fits(100, 4))
+    }
+
+    @Test
+    fun 仕が出るときはボタン数に数える() {
+        val kinds = LinkButtonKind.DEFAULT // 仕・a・m・R
+        assertEquals(4, visibleLinkCount(kinds, "B000TEST01", "kw", PurchaseButtonState.AVAILABLE))
+        assertEquals(4, visibleLinkCount(kinds, "B000TEST01", "kw", PurchaseButtonState.LOCKED))
+        assertEquals(4, visibleLinkCount(kinds, "B000TEST01", "kw", PurchaseButtonState.ADDED))
+        assertEquals(3, visibleLinkCount(kinds, "B000TEST01", "kw", PurchaseButtonState.HIDDEN))
     }
 }

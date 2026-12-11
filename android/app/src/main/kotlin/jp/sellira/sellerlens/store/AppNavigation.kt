@@ -20,6 +20,20 @@ class AppNavigation {
     /** デバッグ起動引数 debugSearchCode の受け渡し(iOS の pendingDebugSearchCode に当たる)。検索タブが受け取って null に戻す。 */
     val pendingDebugSearchCode: StateFlow<String?> = _pendingDebugSearchCode.asStateFlow()
 
+    private val _purchaseForm = MutableStateFlow<PurchaseFormRequest?>(null)
+
+    /** 開いている「仕入れ内容」フォームの要求。null なら閉じている。 */
+    val purchaseForm: StateFlow<PurchaseFormRequest?> = _purchaseForm.asStateFlow()
+
+    /** すでに開いていれば無視する。 */
+    fun openPurchaseForm(request: PurchaseFormRequest) {
+        _purchaseForm.compareAndSet(null, request)
+    }
+
+    fun closePurchaseForm() {
+        _purchaseForm.value = null
+    }
+
     /** 0〜3 以外は無視する。 */
     fun selectTab(index: Int) {
         if (index in TAB_RANGE) _selectedTab.value = index

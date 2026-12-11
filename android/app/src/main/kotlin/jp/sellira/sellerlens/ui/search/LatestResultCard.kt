@@ -25,6 +25,7 @@ import jp.sellira.sellerlens.R
 import jp.sellira.sellerlens.models.CodeType
 import jp.sellira.sellerlens.models.LinkButtonKind
 import jp.sellira.sellerlens.models.SearchResult
+import jp.sellira.sellerlens.store.PurchaseButtonState
 import jp.sellira.sellerlens.ui.common.Formatters
 import jp.sellira.sellerlens.ui.common.ProductImage
 import jp.sellira.sellerlens.ui.links.LinkButtonsRow
@@ -48,6 +49,9 @@ fun LatestResultCard(
     modifier: Modifier = Modifier,
     /** 利益アラートが発火したとき、カードを緑の枠で囲む(文言やアイコンは出さない)。 */
     profitAlertTriggered: Boolean = false,
+    /** 「仕」ボタンの状態と、押したときの動き。HIDDEN なら「仕」は出さない。 */
+    purchaseState: PurchaseButtonState = PurchaseButtonState.HIDDEN,
+    onPurchaseTap: () -> Unit = {},
 ) {
     val unresolved = result.codeType == CodeType.UNRESOLVED
     Row(
@@ -69,7 +73,7 @@ fun LatestResultCard(
                 )
             }
             val keyword = if (unresolved) null else LinkUrlBuilder.searchKeyword(result.title, result.modelNumber, searchByModelNumber)
-            val buttonCount = if (unresolved) 0 else linkKinds.count { LinkUrlBuilder.isVisible(it, result.asin, keyword, false) }
+            val buttonCount = if (unresolved) 0 else visibleLinkCount(linkKinds, result.asin, keyword, purchaseState)
             CaptionAndLinks(buttonCount = buttonCount) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     CaptionLine(Icons.Filled.QrCodeScanner, scannedCode)
@@ -81,6 +85,8 @@ fun LatestResultCard(
                         asin = result.asin,
                         keyword = keyword,
                         onOpenLink = onOpenLink,
+                        purchaseState = purchaseState,
+                        onPurchaseTap = onPurchaseTap,
                         alignEnd = true,
                     )
                 }
@@ -88,6 +94,10 @@ fun LatestResultCard(
         }
     }
 }
+
+/** 表示されるリンクボタンの数(「仕」は [purchaseState] が HIDDEN でなければ数える)。 */
+internal fun visibleLinkCount(kinds: List<LinkButtonKind>, asin: String?, keyword: String?, purchaseState: PurchaseButtonState): Int =
+    kinds.count { LinkUrlBuilder.isVisible(it, asin, keyword, purchaseState != PurchaseButtonState.HIDDEN) }
 
 /** リンクボタン1つの最小の幅。これを下回るなら、ボタンの列を情報の下の行へ回す。 */
 private val MinButtonWidth = 34.dp
