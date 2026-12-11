@@ -21,3 +21,9 @@
 #   リンクボタン設定・告知・カメラ(ScanAnalyzer のログが流れる)を確認。上の ML Kit の keep はこの確認で見つかった。
 # ・16KB ページ: arm64-v8a と x86_64 の .so は LOAD セグメントが 16384 揃い、zipalign -c -P 16 -v 4 も成功。
 #   32bit(armeabi-v7a・x86)の libbarhopper_v3.so と libmlkit_google_ocr_pipeline.so は LOAD が 4096 整列(32bit は 16KB ページの端末の対象外)。
+# 確認記録(2026-12-11、段階4b の仕上げ)
+# ・縮小したデバッグ版(-PminifyDebug)を偽サーバーに向け、新しく入れた状態から、偽の購入 → 偽の連携 → 検索の出品制限バッジ
+#   → 仕入れフォーム(手数料見積り・出品制限)→ 保存 → 履歴から追加 → 編集 → CSV → 一括出品 → 出品済みタブまで通した。
+#   アプリを終了して開き直しても、仕入れリスト(items.json)・SKU フォーマット(自由文字)・送料のプリセット・仕入先が読め、
+#   出品系の型(手数料見積り・出品制限・出品の要求と応答)も読めた。logcat に FATAL / SerializationException /
+#   ClassNotFoundException / NoSuchMethod は無し。段階4b で追加した keep は無い。

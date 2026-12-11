@@ -2,7 +2,7 @@
 
 Amazonせどり向けの仕入れリサーチiPhoneアプリです。店頭で商品のバーコード(ISBN/JAN)をかざすと、Amazonでの価格一覧・価格とランキングの推移グラフ・見込み利益をその場で確認でき、そのまま仕入れリストへ追加して Amazon へ出品するところまで行えます。
 
-Android 版は段階4a まで実装済みです(検索・バーコードと OCR のスキャン・価格推移グラフ・履歴・設定・お知らせ・Pro 課金・広告・行動計測・レビュー依頼に加え、Amazon 連携・Keepa 連携・オファー一覧・利益アラート)。仕入れリスト・出品は未実装(段階4b)で、アプリは未公開です。実機・本番での購入・広告・計測の確認も済んでいません。
+Android 版は段階4b まで実装済みです(検索・バーコードと OCR のスキャン・価格推移グラフ・履歴・設定・お知らせ・Pro 課金・広告・行動計測・レビュー依頼・Amazon 連携・Keepa 連携・オファー一覧・利益アラートに加え、出品の設定・仕入れフォーム・仕入れリスト・CSV 書き出し・出品制限バッジ・一括出品)。残りは段階5(公開準備)で、アプリは未公開です。実機・本番サーバー・本物の Amazon での購入・広告・計測・出品の確認はまだ済んでいません。
 
 このリポジトリには、iOSアプリ本体、Android アプリ(未公開)、バックエンドAPI(Cloudflare Workers)、App Store Connect 用の補助ツール、デザイン素材、設計・運用ドキュメントが入っています。
 
@@ -78,7 +78,7 @@ Android 版は段階4a まで実装済みです(検索・バーコードと OCR 
 - レビュー依頼(`Store/ReviewPromptController.swift`、詳細は `REVIEW-PROMPT.md`): 累計検索10回かつ起動2日以上、直近5分に失敗・枠切れ・ペイウォール表示・ATT表示が無い、前回依頼から120日以上、直近365日で2回未満、同一バージョンで未依頼、のすべてを満たしたときだけ。起動時トリガーでは無料枠切れの間は依頼しない。
 - 行動計測は PostHog(`Store/Analytics.swift`)。型で許可した列挙値しか送れず、ASIN・価格・出品者 ID などの Amazon 由来データは構造的に送れない。セッションリプレイ無効、匿名 ID のみ。
 
-### Android 版の機能(段階4a まで。`android/`)
+### Android 版の機能(段階4b まで。`android/`)
 
 iOS 版の仕様に合わせて作っています。違う点は `docs/superpowers/specs/2026-12-09-android-version-design.md` の 8.3 と 8.4 にあります(計画から変えた点は 8.4 が正)。
 
@@ -95,8 +95,13 @@ iOS 版の仕様に合わせて作っています。違う点は `docs/superpowe
   - 未連携のとき: 無料枠切れの表示に「Amazon連携でスキャン無制限」、待ち時間の注記に連携の案内、混雑カードに連携の案内を出す(連携済みの Pro でキー未設定のときの混雑カードは Keepa キー設定の案内)。
 - **オファー一覧**: 検索結果と商品詳細に、新品・中古の2枚のパネル。連携済みなら出品者ごとの価格を送料込みの安い順に全件(5行を超える分はパネル内でスクロール、押すと商品詳細へ)。未連携なら簡易価格とぼかした見本と「価格一覧はAmazon連携で表示」(押すと連携画面)。履歴にもオファーを保存する(古い履歴はロック表示)。
 - **利益アラート(Pro)**: 設定 →「アラート設定」。ランキング・粗利益(仕入れ額と粗利額)・出品者数(新品・中古)・定価超えの条件を決め、すべて満たしたとき、検索結果のカードと履歴の行を緑の枠で囲み、振動(0.5秒を2回)で知らせる。判定は iOS と同じ(`ProfitAlertEvaluator`)で検索1回につき1回。無料は判定しない。振動はスキャン成功の「バイブレーション」とは別の設定(権限は `VIBRATE` が増えた)。
+- **出品の設定(Pro のみ。段階4b)**: 設定タブの「出品」節。出品説明文テンプレート(コンディション別)、SKU フォーマット(部品の「上へ」「下へ」「削除」ボタンで並べ替え、プレビュー、重複防止)、FBA の既定、配送料を引いた最安値の自動入力、送料設定(配送料・発送費用のプリセット)、仕入先。無料のときは「アプリ内出品はProで」の鍵つき 1 行だけで、Pro でなくなると開いていた下位画面も閉じる。保存は端末内のファイルと設定で、SKU の自由文字・プリセット・仕入先も再起動で残る。
+- **仕入れフォーム(Pro のみ)**: 検索結果カードと商品詳細の「仕」ボタンから開く全画面。出品価格・配送料・仕入れ価格・粗利益の明細(手数料の内訳つき)・コンディションと説明・SKU(形式が合わないと注意を出す。保存は止めない)・数量・FBA・仕入れ日・仕入先・メモ。連携済みなら出品制限と手数料の実額(`GET /api/listings/restrictions`、`GET /api/fees-estimate`)を表示し、未連携は「(概算)」と付けた概算の手数料。無料は「仕」に鍵がつきペイウォールへ、追加済みは灰色のチェック。開くたびに新しいフォームで、閉じると通信を止める。
+- **仕入れタブ(Pro のみ)**: 未出品/出品済みの 2 つの一覧。タイトル・月/日・JAN で検索でき、選択して削除・コンディション変更・CSV・一括出品、横スワイプで 1 件削除、行を押すと編集フォーム。選択・一括操作の対象は**見えていて選択中**の項目だけ(iOS と違う点)。履歴の選択バーからの「仕入れリストへ追加」(Pro、ASIN なし・追加済みは飛ばす)もある。保存は `files/purchase_list/items.json` で、読めないファイルは別名に退避して空で始め、保存に失敗したら画面に伝える。Pro でなくなっても中身は残り、編集と CSV は使える(出品と追加は鍵)。
+- **CSV 書き出し**: 仕入れタブの選択バーから(Pro 不要)。確認のあと BOM つき UTF-8 で書き、Android の共有の一覧から送り先を選ぶ(`FileProvider`、`cache/exports/`)。
+- **出品制限バッジ(Pro かつ要連携)**: 検索結果カードの商品名の右に、許可申請が必要な商品だけ警告を出す。確認は検索結果の表示を待たせず、失敗しても何も出さない。
 - **一括出品(Pro かつ要連携。段階4b)**: 仕入れタブで未出品の項目を選び、選択バーの出品ボタンから確認を経て 1 件ずつ画面の並び順に出品する(`BulkListingCoordinator`。アプリ全体のスコープで走るので、タブを切り替えても止まらず、進行中は「出品中 i/N」の重ねが戻るボタンも効かず出る)。件ごとに 出品制限の確認 → 価格・SKU の検査 → SKU の重複確認 → 自動生成した SKU を**先に項目へ保存** → 出品、の順で、受理されたら出品済みにする(保存できなければその件は出さない。やり直しても同じ SKU で送るので二重には出品されない)。出品の応答は 60 秒待ち、時間切れは「出品できたか確認できていません」と伝えて未出品のまま残す。通信の失敗・401・403・503・429 は**そこで止めて残りを実行しない**(iOS は全件を試し続ける)。終わると結果のダイアログに成功/失敗の件数と失敗の理由(商品名: 理由)が出て、全件成功のときだけ回数を記録して 0.8 秒後にレビュー依頼を試す。計測に送るのは成功の件数だけ。出品に使う価格・数量・説明文・SKU は仕入れフォームで保存した値で、無い値は数量 1・コンディション別テンプレート・「良い」・設定の FBA 既定になる。
-- 段階4a で**まだ無いもの**(段階4b): 出品制限の表示・手数料見積り・出品、仕入れリスト・仕入れフォーム・CSV。段階4a の画面は、偽サーバー・エミュレータでの確認までで、実機・本番サーバー・本物の Amazon 認可画面での確認(Custom Tabs からの自動復帰、振動の体感、TalkBack、Android 8 での Keystore の保存など)は段階5で行う。
+- **まだ無いもの(段階5 の公開準備)**: 段階4b までの画面は、偽サーバー・エミュレータでの確認までで、実機・本番サーバー・本物の Amazon での確認(本物の出品、Custom Tabs からの自動復帰、振動の体感、TalkBack、Android 8 での Keystore の保存、共有先のアプリでの CSV の文字化けなど)、ストア申請の素材、本番サーバーへの反映(Android 用の課金検証が本番に無い間は Pro の機能を本番で確かめられない)は段階5で行う。iOS と同じにした既知の弱点(コンディション変更でテンプレートが説明文を上書きする、履歴・商品詳細から足した項目は手数料率を引き継がない、スワイプ削除に確認が無い、CSV に数式対策が無い、出品済みの再出品の方法が無い、全件スキップでも「成功0件・失敗0件」が出る)は直していない。
 
 ## 料金体系
 
@@ -200,7 +205,7 @@ iOS 版の仕様に合わせて作っています。違う点は `docs/superpowe
 │   │   ├── BarcodeSedori.storekit ローカル StoreKit 構成(通常の実行では None を使用)
 │   │   └── BarcodeSedori.xcodeproj  xcodegen で生成(git 管理外)
 │   └── tests/                     swiftc 単体で実行する Swift テスト
-├── android/                       Android アプリ(Kotlin + Jetpack Compose。段階4a まで実装済み・未公開)
+├── android/                       Android アプリ(Kotlin + Jetpack Compose。段階4b まで実装済み・未公開)
 │   ├── app/src/main/              アプリ本体(`api/` 通信、`billing/` 課金、`ads/` 広告、`analytics/` 計測、`store/` 設定・資格・端末識別子、`ui/` 画面とテーマ)
 │   ├── app/src/test/              JVM 単体テスト(JUnit 4、MockWebServer)
 │   ├── app/src/androidTest/       端末・エミュレータで動かすテスト(Keystore)
@@ -272,7 +277,8 @@ adb shell am start -n jp.sellira.sellerlens/.MainActivity --ei debugTab 3   # �
   - `--es debugSearchCode <コード>` 検索タブでそのコードを検索(接続先が開発機のときだけ有効)。`--ei debugTab 0〜3` タブ。
   - `--es debugFakeBilling trial|notrial|unavailable|pending|cancel|off` 偽の Google Play Billing(`DebugFakeBillingGateway`)。接続先が開発機のときだけ値を返し、「購入あり」はプロセスのメモリにだけ持つ(アプリを起動し直すと購入なしに戻る)。選んだ値は保存され、**反映は次の起動から**(1回目の起動で保存し、もう一度起動する)。
   - `--ez debugForcePro true|false` 画面だけ Pro にする(サーバーは無料利用者として扱う。設定の「【開発用】Proとして扱う」と同じ)。確認後は `--ez debugForcePro false` で戻す。
-- 偽サーバーの `/debug/…`(GET。詳細は `fake_server.py` の冒頭コメント): `/debug/graph?fail=1&rich=1`(グラフの失敗・長い履歴)、`/debug/rank?value=N`(順位の差し替え)、`/debug/offers?many=1`(連携済みの検索の新品オファーを8件にする。`many=0` で戻す)、`/debug/notice?level=&id=&url=&long=1&none=1`(告知)、`/debug/billing?mode=ok|expired|429|503|401|notfound&fail_next=N`(課金の応答)、`/debug/ads?mode=custom|empty|unknown|badimage|admob&rewarded=test|none`(広告の設定。`admob` は Google 公式のテスト用バナー、`rewarded=test` で公式のテスト用リワード)、`/debug/quota?units=N`(無料枠の残量)、`/debug/grant?after=N`(リワードの付与。`after` は次の N 回目の `/api/quota` で +5)、`/debug/oauth?mode=ok|tamper|plain|empty_seller`(Amazon 連携の戻りの URL。直近の `/oauth/login` の公開鍵で本物と同じ暗号化をするので Node が要る)。ほかに `GET /oauth/login`・`GET /api/spapi/test`・`GET /api/keepa-test`(`X-Keepa-Key: fake-keepa-key` で成功)、 `POST /api/billing/*`、`POST /api/ads/event`、`POST /api/admin/quota-reset`(`X-Admin-Token` が偽の値のとき)、計測の受け口(`POST /i/v1/analytics/events`)に応答します。
+- 偽の Amazon 連携(Chrome の初回画面を通さない手順): 設定 →「連携」→「Amazon連携」の「Amazonでログイン」で Custom Tabs に渡った `/oauth/login?…` の URL を `adb logcat -d` から取り、手元の `curl`(`10.0.2.2` を `127.0.0.1` に直す)で偽サーバーに一度送って公開鍵を渡す → `curl 127.0.0.1:8787/debug/oauth?mode=ok` が返す戻りの URL を `adb shell "am start -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d '<url>'"` で渡す(`-a VIEW` と短く書くと受け口が見つからなかったので、完全な名前と `BROWSABLE` を付ける)。Chrome の初回画面の「Add account to device」「Use without an account」は押さない。
+- 偽サーバーの `/debug/…`(GET。詳細は `fake_server.py` の冒頭コメント): `/debug/graph?fail=1&rich=1`(グラフの失敗・長い履歴)、`/debug/rank?value=N`(順位の差し替え)、`/debug/offers?many=1`(連携済みの検索の新品オファーを8件にする。`many=0` で戻す)、`/debug/notice?level=&id=&url=&long=1&none=1`(告知)、`/debug/billing?mode=ok|expired|429|503|401|notfound&fail_next=N`(課金の応答)、`/debug/ads?mode=custom|empty|unknown|badimage|admob&rewarded=test|none`(広告の設定。`admob` は Google 公式のテスト用バナー、`rewarded=test` で公式のテスト用リワード)、`/debug/quota?units=N`(無料枠の残量)、`/debug/grant?after=N`(リワードの付与。`after` は次の N 回目の `/api/quota` で +5)、`/debug/oauth?mode=ok|tamper|plain|empty_seller`(Amazon 連携の戻りの URL。直近の `/oauth/login` の公開鍵で本物と同じ暗号化をするので Node が要る)、`/debug/listing?fees=ok|unavailable|fail&restricted=0|1&restrictions=ok|fail&submit=ok|invalid|fail|401&delay=N&invalid_asin=<ASIN>`(出品系の応答の切り替え。引数なしで既定に戻す。出品系の 3 本は Pro・連携のトークン・出品者 ID が無いと 403)、`/debug/title?long=1|0`(検索応答の商品名を長くする・戻す。商品名の右のバッジの見た目確認用)。ほかに `GET /oauth/login`・`GET /api/spapi/test`・`GET /api/keepa-test`(`X-Keepa-Key: fake-keepa-key` で成功)、 `POST /api/billing/*`、`POST /api/ads/event`、`POST /api/admin/quota-reset`(`X-Admin-Token` が偽の値のとき)、計測の受け口(`POST /i/v1/analytics/events`)に応答します。
 - AdMob は Google 公式のテスト用 ID(アプリ ID・バナー・リワード)だけで確認します。本番の広告ユニット ID はコードにも偽サーバーにも書きません。テスト広告でも、確認に必要な回数を超えてタップしないでください。
 - `android/local.properties`(git 管理外)に書く項目は次の3つです。どれも無くてもビルドは通ります。値はコミットしないでください。
   - `posthog.apiKey`: PostHog のプロジェクトキー。**リリースビルドだけ**に入ります。無いリリースは計測の初期化も送信もしません。デバッグ版は常に送信せず、ログにイベント名だけ出します(`-PposthogDebugHost=http://10.0.2.2:8787` を付けたときだけ、そのホスト=偽サーバーへ送る)。
@@ -346,7 +352,7 @@ cd android && source scripts/env.sh
 ./gradlew connectedDebugAndroidTest  # Keystore の暗号化テスト。エミュレータ(または実機)が起動している必要がある
 ```
 
-単体テストは 681 件(2026-12-11 時点でそのコミットではすべて成功)。コミット前は `./gradlew testDebugUnitTest assembleDebug assembleRelease lint -q` で、リリースビルドも通します(lint の指摘は、アプリアイコン未設定の `MissingApplicationIcon` 1件だけが既知。アイコンは段階5)。
+単体テストは 964 件(2026-12-11 時点でそのコミットではすべて成功)。コミット前は `./gradlew testDebugUnitTest assembleDebug assembleRelease lint -q` で、リリースビルドも通します(lint の既知の指摘は 2 件: アプリアイコン未設定の `MissingApplicationIcon`(アイコンは段階5)と、androidx.core の新しい版がある `GradleDependency`(版は上げていない))。
 
 `connectedDebugAndroidTest` は、エミュレータに入っているアプリの保存済みの秘密値(Amazon 連携のトークンなど)を消します(テストが本物の Keystore の鍵を作り直すため)。
 
@@ -513,6 +519,7 @@ LP(sellira.jp、プライバシーポリシー、お知らせページ、お問�
 
 新しいものを上に追記します(日付、1〜2行)。
 
+- 2026-12-11 Android 版の段階4b(出品の設定・仕入れフォーム・仕入れタブ・CSV・出品制限バッジ・一括出品)が完了: 縮小(R8)したデバッグ版を偽サーバー相手に、新しく入れた状態から 検索 → 偽の購入 → 偽の連携 → 仕入れフォーム → 履歴から追加 → 編集 → CSV → 一括出品 → 出品済みタブまで通して確認し、縮小で読めなくなる型は無かった(`proguard-rules.pro` の追加なし)。README の Android の節を実装に合わせた。実機・本番サーバー・本物の Amazon での確認は段階5。
 - 2026-12-11 Android 版に Amazon への一括出品を追加(仕入れタブの選択バーから、選んだ未出品の項目を表示順に 1 件ずつ出品。SKU は送る前に保存して二重出品を防ぎ、通信・認証の失敗では残りを実行せず中断し、結果のダイアログで成功・失敗の件数と理由を表示。出品中は戻るボタンも効かない全画面の進行表示)。
 - 2026-12-11 Android 版の検索結果カードに「出品制限」バッジを追加(Pro かつ Amazon 連携済み・出品者 ID ありのときだけ確認し、許可申請が必要な商品に商品名の右へ警告を表示。確認は検索結果の表示を待たせず、失敗しても何も出さない)。
 - 2026-12-11 Android 版の仕入れタブに、選択した項目の CSV 書き出しと共有を追加(Pro 不要。確認のあと BOM つき UTF-8 で書き、共有の一覧から送り先を選ぶ。対象は見えていて選択中の項目だけ)。
