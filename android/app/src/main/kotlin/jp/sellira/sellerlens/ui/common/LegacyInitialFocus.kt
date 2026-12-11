@@ -20,6 +20,8 @@ object LegacyInitialFocus {
         content.isFocusable = true
         content.isFocusableInTouchMode = true
         content.descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
+        // Android 8 以降は、タッチ以外(外付けキーボード・バーコードリーダー)で焦点を持った View に既定の強調表示を描く。受け皿の画面全体に色がかぶらないよう切る。
+        content.defaultFocusHighlightEnabled = false
         content.requestFocus()
     }
 }

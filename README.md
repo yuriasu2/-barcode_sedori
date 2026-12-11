@@ -260,7 +260,7 @@ xcodebuild -project ios/BarcodeSedori/BarcodeSedori.xcodeproj \
 
 必要なもの(この Mac には次を導入済み): Homebrew の `openjdk@17`、`gradle`、cask `android-commandlinetools`。Android SDK は `sdkmanager` で次を入れています: `platform-tools`、`platforms;android-36`、`platforms;android-37.1`、`build-tools;36.1.0`、`emulator`、システムイメージ `system-images;android-36;google_apis;arm64-v8a` と `system-images;android-26;google_apis;arm64-v8a`(対応下限の Android 8 の確認用。展開後 約 3.2GB)。エミュレータ(AVD)の名前は `sellerlens_api36`(Android 16)と `sellerlens_api26`(Android 8)です。
 
-バックアップ・復元の確認(`data_extraction_rules.xml`・`full_backup_content.xml`): アプリを起動した状態で `adb shell bmgr enable true` → `adb shell bmgr transport <local transport>`(API 36 は `com.android.localtransport/.LocalTransport`、API 26 は `android/com.android.internal.backup.LocalTransport`。`bmgr list transports` で確認)→ `adb shell bmgr backupnow jp.sellira.sellerlens` → `adb uninstall` → `adb install` → `adb shell bmgr restore 1 jp.sellira.sellerlens`(`bmgr list sets` が示す番号)。アプリが停止状態(`force-stop` 直後)だと API 26 は「Backup is not allowed」を返すので、先に起動しておく。終わったら `bmgr enable false` と元の transport(`bmgr list transports` の `*`。API 36 は `com.google.android.gms/.backup.BackupTransportService`)へ戻す。復元後は履歴・仕入れリスト・設定が残り、`secure_store.xml`・`graphs-v2`・`app_webview`(広告 SDK の WebView のデータ。自動バックアップの上限 25MB を超えて全体が止まるのを防ぐため除外)は無く、注意: 復元した直後、アプリを一度も起動しないうちに `adb install -r` で入れ直すと API 26 のエミュレータでは `files/` が空になった(通常の状態では起きない)ので、復元の確認では入れ直さずそのまま起動する。Amazon 連携は「再連携が必要です」になる。
+バックアップ・復元の確認(`data_extraction_rules.xml`・`full_backup_content.xml`): アプリを起動した状態で `adb shell bmgr enable true` → `adb shell bmgr transport <local transport>`(API 36 は `com.android.localtransport/.LocalTransport`、API 26 は `android/com.android.internal.backup.LocalTransport`。`bmgr list transports` で確認)→ `adb shell bmgr backupnow jp.sellira.sellerlens` → `adb uninstall` → `adb install` → `adb shell bmgr restore 1 jp.sellira.sellerlens`(`bmgr list sets` が示す番号)。アプリが停止状態(`force-stop` 直後)だと API 26 は「Backup is not allowed」を返すので、先に起動しておく。終わったら `bmgr enable false` と元の transport(`bmgr list transports` の `*`。API 36 は `com.google.android.gms/.backup.BackupTransportService`)へ戻す。復元後は履歴・仕入れリスト・設定が残り、`secure_store.xml`・`graphs-v2`・`app_webview`(広告 SDK の WebView のデータ。自動バックアップの上限 25MB を超えて全体が止まるのを防ぐため除外)は復元されない。Amazon 連携は「再連携が必要です」になる。注意: 復元した直後、アプリを一度も起動しないうちに `adb install -r` で入れ直すと、API 26 のエミュレータでは `files/` が空になった(通常の状態では起きない)ので、復元の確認では入れ直さずそのまま起動する。
 
 ```bash
 cd android
@@ -291,7 +291,8 @@ adb shell am start -n jp.sellira.sellerlens/.MainActivity --ei debugTab 3   # �
   - `debug.adminToken`: デバッグ版の「無料枠クォータをリセット」(`POST /api/admin/quota-reset`)用の管理トークン。無いと、そのボタンは薄く表示されて押せません。リリース版には入りません。
 - Gradle のプロパティ: `-PminifyDebug` を付けるとデバッグ版も R8 で縮小する(リリースと同じ規則・資源の縮小)。リリース相当の動作(JSON 変換・画像・カメラ・課金・広告・計測)を偽サーバー相手に確かめるときだけ使い、付けなければ縮小しない通常のデバッグ版。`-PposthogDebugHost=<URL>` はデバッグ版の計測の送り先を差し替える(偽サーバーで送信内容を見るとき)。例: `./gradlew installDebug -PminifyDebug -PposthogDebugHost=http://10.0.2.2:8787`。
 - デバッグ版は起動引数で接続先を変えられ、保存済みの連携トークン・Keepa キーは接続先が変わってもそのまま送られる。本物の Amazon アカウントでの連携はリリース版で行う。
-- `android/local.properties`、`*.jks`、`*.keystore` は git 管理外です。署名鍵や SDK のパスをコミットしないでください。
+- `local.properties` は `\` をエスケープ文字として読みます。パスワードに `\` が入っているときは `\\` と書いてください(そのまま書くと黙って別の値になり、署名で「パスワードが違う」と出ます)。
+- `android/local.properties` は git 管理外です。`*.jks` と `*.keystore` は、リポジトリのルートの `.gitignore` と `android/.gitignore` の両方で無視します(リポジトリ直下や `server/` に置いても入りません)。ただし、サービスアカウントの JSON 鍵は名前の型が決まっておらず `.gitignore` では防げないので、**リポジトリのフォルダに置かないでください**(変更のたびに自動でコミット・push する運用のため、置くと GitHub に載ります)。署名鍵や SDK のパスをコミットしないでください。
 
 ### サーバー
 
@@ -436,7 +437,7 @@ xcodebuild -exportArchive -archivePath /tmp/SellerLens.xcarchive \
 cd android && source scripts/env.sh && ./gradlew bundleRelease
 ```
 
-成果物は `android/app/build/outputs/bundle/release/app-release.aab`(Google Play Console の内部テストへ上げる)。`local.properties` の項目(`admob.appId`・`posthog.apiKey`・`release.*` の4つ)が欠けていると、項目名を挙げて中止します。詳しい手順は `docs/android-release-guide.md` を参照。
+成果物は `android/app/build/outputs/bundle/release/app-release.aab`(Google Play Console の内部テストへ上げる)。`local.properties` の項目(`admob.appId`・`posthog.apiKey`・`release.*` の4つ)が欠けていると、項目名を挙げて中止します。`keytool` は `source scripts/env.sh` したシェルで実行してください(しないと「Unable to locate a Java Runtime」と出ます)。**公開の順序は、サーバーの本番デプロイと `config-android` を、AAB の Play へのアップロードより先に行います**(古い本番は `platform` を見ずに iOS 用の広告設定を返すため。AAB を上げると Google の公開前レポートがアプリを本番につないで起動する)。詳しい手順は `docs/android-release-guide.md` を参照。
 
 ### `tools/appstore-connect/` の使い方
 
@@ -535,6 +536,7 @@ LP(sellira.jp、プライバシーポリシー、お知らせページ、お問�
 
 新しいものを上に追記します(日付、1〜2行)。
 
+- 2026-12-11 Android 版の公開手順書を全体レビューの指摘で直した: 順序をサーバーの本番デプロイ(ステージング → 本番 → `config-android`、出す前後の確認と戻し方つき)を AAB のアップロードより前に組み替え(公開前レポートが古い本番から iOS 用の広告設定を受け取るのを避ける)、購入の既定の確かめ方を内部テストのストア版 + 本番にした。ルートの `.gitignore` に `*.jks`・`*.keystore` を追加、`keytool` の前置き(`source scripts/env.sh`)を追記。`LegacyInitialFocus` で Android 8・8.1 の焦点の受け皿の既定の強調表示を切った(API 26 のエミュレータで、直す前はタッチ以外の操作で画面全体に薄い色がかぶり、直したあとはかぶらないことを確認)。
 - 2026-12-11 Android 版の依頼者向け公開手順書 `docs/android-release-guide.md` を追加(公開の順序13行、署名鍵と `local.properties` とビルド、実機確認の表、データ セーフティの材料、プライバシーポリシーと審査員向け説明の下書き、依頼者が決めること)。確認済み・未確認を区別し、Google 側の事実は公式ページの URL を根拠に付けた。構成図の Android の注記を段階5 に更新。文言の総点検は iOS 前提の語が 0 件で、コードの変更なし。
 - 2026-12-11 Android 8・8.1 で入力欄が勝手に入力状態になる不具合を直した(API 28 未満だけ、ウィンドウの中身の親を焦点の受け皿にする `LegacyInitialFocus`。API 26 のエミュレータで、キー入力なしの起動直後に検索欄が「キャンセル」になる状態を再現し、直したあとに解けることを確認。API 36 は変化なし)。あわせてバックアップから `app_webview` を除外(API 36 のバックアップが約 5.4MB から約 160KB に。API 26・36 で復元後に履歴・仕入れリスト・設定が残ることを確認)。
 - 2026-12-11 Android 版を Android 8(API 26)のエミュレータで初めて確認し、バックアップからの復元(API 26・36)もエミュレータで確認(実機ではない。端末間の移行 `<device-transfer>` と実際の Google ドライブ経由のバックアップは未確認): `connectedDebugAndroidTest` 12 件成功、主な流れ・縮小版・暗い画面と最大文字も起動して通った(コードは変更なし)。復元後は履歴・仕入れリストが残り、秘密値・保存グラフは消えて「再連携が必要です」になる。API 26 だけ、検索欄が自動で入力状態になる現象を確認(詳細は段階5 Task 3 の報告)。

@@ -97,7 +97,7 @@ TestFlight/審査のSandboxも署名検証し、検証済みのSandbox購読はP
 
 ### デプロイ前に必要な作業(いずれも未実施)
 
-公開までの全体の順序と、依頼者が Play Console・AdMob・Google Cloud で行う操作は `docs/android-release-guide.md` にまとめてある(この節の項目はその行8・9・10に当たる)。
+公開までの全体の順序と、依頼者が Play Console・AdMob・Google Cloud で行う操作は `docs/android-release-guide.md` にまとめてある(この節の項目は、Secrets の登録が行9、ステージング・本番のデプロイと `config-android` とキャッシュルールの確認が行4、購入の確認が行10に当たる。順序はこの節の並びと違い、手順書は本番を先に出す)。
 
 - 2つのSecretsを登録する。
 - Play Consoleでサービスアカウントに購読の閲覧と管理に必要な権限を付与し、Google CloudのプロジェクトでGoogle Play Android Developer APIを有効にする(正確な権限名は実際のコンソールで確認していない)。
