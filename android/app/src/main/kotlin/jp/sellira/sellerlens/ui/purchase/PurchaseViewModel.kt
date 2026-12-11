@@ -61,6 +61,10 @@ class PurchaseViewModel(
         val csvShareFile: File?,
         val csvFailed: Boolean,
         val shareUnavailable: Boolean,
+        /** 読み込みの問題の案内。まだ利用者が閉じていないときだけ非 null。 */
+        val loadNotice: PurchaseListStore.LoadIssue?,
+        /** 読み出せず保存を止めているとき true(保存失敗の文言を切り替える)。 */
+        val savingBlockedByLoad: Boolean,
     ) {
         /** [visible] の順で、選択中のものだけ。 */
         val selectedVisible: List<PurchaseListItem> get() = visible.filter { it.id in selectedIds }
@@ -83,11 +87,20 @@ class PurchaseViewModel(
         val shareUnavailable: Boolean = false,
     )
 
-    private data class Flags(val isPro: Boolean, val linkUsable: Boolean, val listingReady: Boolean)
+    private data class Flags(
+        val isPro: Boolean,
+        val linkUsable: Boolean,
+        val listingReady: Boolean,
+        val loadIssue: PurchaseListStore.LoadIssue?,
+        val loadNoticePending: Boolean,
+    )
 
     private val local = MutableStateFlow(Local())
 
-    private val flags = combine(entitlements.isPro, settings.spApiLinkUsable, settings.listingReady, ::Flags)
+    private val flags = combine(
+        entitlements.isPro, settings.spApiLinkUsable, settings.listingReady, purchaseList.loadIssue, purchaseList.loadNoticePending,
+        ::Flags,
+    )
 
     private val sources = combine(local, purchaseList.items, purchaseList.isLoaded, flags) { l, items, loaded, f ->
         build(l, items, loaded, f)
@@ -98,7 +111,10 @@ class PurchaseViewModel(
         SharingStarted.Eagerly,
         build(
             local.value, purchaseList.items.value, purchaseList.isLoaded.value,
-            Flags(entitlements.isPro.value, settings.spApiLinkUsable.value, settings.listingReady.value),
+            Flags(
+                entitlements.isPro.value, settings.spApiLinkUsable.value, settings.listingReady.value,
+                purchaseList.loadIssue.value, purchaseList.loadNoticePending.value,
+            ),
         ),
     )
 
@@ -135,6 +151,8 @@ class PurchaseViewModel(
             csvShareFile = l.csvShareFile,
             csvFailed = l.csvFailed,
             shareUnavailable = l.shareUnavailable,
+            loadNotice = if (f.loadNoticePending) f.loadIssue else null,
+            savingBlockedByLoad = f.loadIssue == PurchaseListStore.LoadIssue.READ_FAILED,
         )
     }
 
@@ -232,6 +250,11 @@ class PurchaseViewModel(
         local.update { it.copy(csvShareFile = null) }
     }
 
+    /** 共有の一覧を開けなかった(共有先が無い以外の失敗)。CSV の失敗として伝える。 */
+    fun onShareFailed() {
+        local.update { it.copy(csvShareFile = null, csvFailed = true) }
+    }
+
     fun onShareUnavailable() {
         local.update { it.copy(csvShareFile = null, shareUnavailable = true) }
     }
@@ -298,6 +321,10 @@ class PurchaseViewModel(
     /** 選択だけを空にする(選択モードは続く)。 */
     fun clearSelection() {
         local.update { it.copy(selectedIds = emptySet(), showsDeleteConfirm = false, showsCsvConfirm = false, showsListConfirm = false) }
+    }
+
+    fun acknowledgeLoadNotice() {
+        purchaseList.acknowledgeLoadNotice()
     }
 
     fun dismissStorageError() {

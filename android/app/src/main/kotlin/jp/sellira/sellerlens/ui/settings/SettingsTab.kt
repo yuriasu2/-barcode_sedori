@@ -87,6 +87,8 @@ fun SettingsTab(container: AppContainer, modifier: Modifier = Modifier) {
         },
     )
     var route by rememberSaveable { mutableStateOf<SettingsRoute?>(null) }
+    // 一覧のスクロール位置は、下位の画面との切り替えの外で持つ(戻ったとき元の位置に戻す)。
+    val listScroll = rememberScrollState()
     // 下位の画面は設定タブの中で切り替える。戻る操作で1段ずつ閉じる。
     BackHandler(enabled = route != null) { route = null }
     // Pro でなくなったら(購入状態の更新など)Pro 限定の画面(Keepa連携・アラート設定・出品の設定)は閉じる。
@@ -109,7 +111,7 @@ fun SettingsTab(container: AppContainer, modifier: Modifier = Modifier) {
             ShippingPresetSettingsScreen(container.listingSettings, onBack = { route = null }, modifier = modifier)
         SettingsRoute.SUPPLIERS ->
             SupplierSettingsScreen(container.listingSettings, onBack = { route = null }, modifier = modifier)
-        null -> SettingsContent(viewModel, container, onOpen = { route = it }, modifier = modifier)
+        null -> SettingsContent(viewModel, container, listScroll, onOpen = { route = it }, modifier = modifier)
     }
 }
 
@@ -125,6 +127,7 @@ enum class SettingsRoute {
 private fun SettingsContent(
     viewModel: SettingsViewModel,
     container: AppContainer,
+    scrollState: androidx.compose.foundation.ScrollState,
     onOpen: (SettingsRoute) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -140,7 +143,7 @@ private fun SettingsContent(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
                 .imePadding()
                 .padding(horizontal = 16.dp),
         ) {

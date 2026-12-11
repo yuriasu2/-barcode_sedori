@@ -47,7 +47,9 @@ internal object PurchaseRowText {
 
     fun quantity(item: PurchaseListItem): String = "数量:${item.quantity ?: 1}"
 
-    fun sku(item: PurchaseListItem): String? = (item.sku ?: item.listedSku)?.let { "SKU:$it" }
+    /** 出品済みは、Amazon 上の SKU(出品したときのもの)を出す。編集で SKU 欄を変えても食い違わない。 */
+    fun sku(item: PurchaseListItem): String? =
+        (if (item.isListed) item.listedSku ?: item.sku else item.sku ?: item.listedSku)?.let { "SKU:$it" }
 
     /** "仕入れ日:8/7 14:05"(仕入れ日が無ければ追加日)。 */
     fun purchaseDate(item: PurchaseListItem, zone: ZoneId): String {

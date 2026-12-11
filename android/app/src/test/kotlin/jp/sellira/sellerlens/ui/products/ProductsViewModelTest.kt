@@ -353,4 +353,27 @@ class ProductsViewModelTest {
         assertTrue(state.isSelecting)
         assertEquals(setOf("id-1", "id-2"), state.selectedIds)
     }
+
+    @Test fun bulkAddIgnoresSecondCallWhileFirstIsStillLoading() {
+        // 仕入れリストの読み込みが終わらない間に2回押しても、足すのは1回分だけ。
+        purchaseList = PurchaseListStore(
+            File(tmp.root, "slow_list"), prefs, analytics, review, StandardTestDispatcher(scheduler), ZoneId.of("Asia/Tokyo"),
+        )
+        vm = newVm(history)
+        vm.enterSelection()
+        listOf("id-1", "id-3").forEach(vm::toggle)
+        vm.addSelectedToPurchaseList()
+        vm.addSelectedToPurchaseList()
+        scheduler.advanceUntilIdle()
+        assertEquals(BulkAddResult(added = 2, skipped = 0, failed = false), state.bulkAddResult)
+        assertEquals(listOf("ASIN000003", "ASIN000001"), purchaseList.items.value.map { it.asin })
+        assertEquals(2, sink.events.count { it.first == "purchase_list_added" })
+        // 終わったあとは、また使える。
+        vm.dismissBulkAddResult()
+        vm.enterSelection()
+        vm.toggle("id-4")
+        vm.addSelectedToPurchaseList()
+        scheduler.advanceUntilIdle()
+        assertEquals(BulkAddResult(added = 1, skipped = 0, failed = false), state.bulkAddResult)
+    }
 }

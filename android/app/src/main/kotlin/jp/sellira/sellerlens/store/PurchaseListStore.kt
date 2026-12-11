@@ -1,6 +1,8 @@
 package jp.sellira.sellerlens.store
 
 import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -11,6 +13,7 @@ import jp.sellira.sellerlens.api.apiJson
 import jp.sellira.sellerlens.models.ListingConditionType
 import jp.sellira.sellerlens.models.PurchaseListItem
 import jp.sellira.sellerlens.models.SkuGenerator
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -20,7 +23,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
 
 /**
@@ -45,6 +47,27 @@ class PurchaseListStore(
 
     private val _isLoaded = MutableStateFlow(false)
     val isLoaded: StateFlow<Boolean> = _isLoaded.asStateFlow()
+
+    /** 読み込みで起きた問題。プロセスの間は変わらない。問題が無ければ null。 */
+    enum class LoadIssue {
+        /** 壊れたファイルを別名に退避して、空で始めた。 */
+        QUARANTINED,
+
+        /** ファイルを読み出せず(退避もせず)、以後の保存を止めている。 */
+        READ_FAILED,
+    }
+
+    private val _loadIssue = MutableStateFlow<LoadIssue?>(null)
+    val loadIssue: StateFlow<LoadIssue?> = _loadIssue.asStateFlow()
+
+    private val _loadNoticePending = MutableStateFlow(false)
+
+    /** [loadIssue] があり、まだ利用者が案内を閉じていない間 true。 */
+    val loadNoticePending: StateFlow<Boolean> = _loadNoticePending.asStateFlow()
+
+    fun acknowledgeLoadNotice() {
+        _loadNoticePending.value = false
+    }
 
     private val mutex = Mutex()
     private var loaded = false
@@ -159,35 +182,39 @@ class PurchaseListStore(
         if (loaded) return
         val result = withContext(io) { readFromDisk() }
         _items.value = result.items
-        saveBlocked = result.blocked
+        saveBlocked = result.issue == LoadIssue.READ_FAILED
+        _loadIssue.value = result.issue
+        _loadNoticePending.value = result.issue != null
         loaded = true
         _isLoaded.value = true
     }
 
-    private class ReadResult(val items: List<PurchaseListItem>, val blocked: Boolean)
+    private class ReadResult(val items: List<PurchaseListItem>, val issue: LoadIssue?)
 
     private fun readFromDisk(): ReadResult {
         val source = file
-        if (!source.exists()) return ReadResult(emptyList(), false)
+        if (!source.exists()) return ReadResult(emptyList(), null)
         // 読み取り自体の失敗(一時的な入出力エラーなど)は、中身の不正とは限らない。退避せず、触らず、保存を止める。
         val text = try {
             source.readText(StandardCharsets.UTF_8)
         } catch (_: Exception) {
-            return ReadResult(emptyList(), true)
+            return ReadResult(emptyList(), LoadIssue.READ_FAILED)
         }
         try {
-            return ReadResult(apiJson.decodeFromString(serializer, text), false)
-        } catch (_: SerializationException) {
-            // JSON として解釈できない。上書きしないよう別名へ退避する。
-        } catch (_: IllegalArgumentException) {
-            // 同上(decodeFromString が投げる不正な入力)。
+            return ReadResult(apiJson.decodeFromString(serializer, text), null)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: IOException) {
+            return ReadResult(emptyList(), LoadIssue.READ_FAILED)
+        } catch (_: Exception) {
+            // JSON として解釈できない(想定外の例外も含む)。上書きしないよう別名へ退避する。
         }
         return try {
             val aside = File(directory, "items.corrupt-${System.currentTimeMillis()}.json")
             Files.move(source.toPath(), aside.toPath())
-            ReadResult(emptyList(), false)
+            ReadResult(emptyList(), LoadIssue.QUARANTINED)
         } catch (_: Exception) {
-            ReadResult(emptyList(), true)
+            ReadResult(emptyList(), LoadIssue.READ_FAILED)
         }
     }
 
@@ -198,7 +225,12 @@ class PurchaseListStore(
             try {
                 if (!directory.isDirectory && !directory.mkdirs()) return@withContext false
                 val tmp = File(directory, "$FILE_NAME.tmp")
-                tmp.writeText(apiJson.encodeToString(serializer, list), StandardCharsets.UTF_8)
+                // 名前の付け替えより先に、中身をディスクへ確定させる(電源断で空のファイルが残らないように)。
+                FileOutputStream(tmp).use { out ->
+                    out.write(apiJson.encodeToString(serializer, list).toByteArray(StandardCharsets.UTF_8))
+                    out.flush()
+                    out.fd.sync()
+                }
                 try {
                     Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
                 } catch (e: Exception) {

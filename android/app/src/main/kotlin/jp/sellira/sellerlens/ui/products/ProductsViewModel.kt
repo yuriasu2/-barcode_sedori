@@ -160,6 +160,9 @@ class ProductsViewModel(
         }
     }
 
+    /** [addSelectedToPurchaseList] の処理中。メインスレッドからだけ読み書きする。 */
+    private var bulkAdding = false
+
     /**
      * 選択中の履歴(表示順)を、フォームを開かずに仕入れリストへ足す。Pro でなければペイウォールだけ出す。
      * ASIN が無い・すでに一覧にある・この選択の中で2回目以降の同じ ASIN は飛ばす。
@@ -174,29 +177,36 @@ class ProductsViewModel(
         if (selected.isEmpty()) return
         val displayed = if (_uiState.value.query.isBlank()) history.state.value.items else _uiState.value.searchResults.orEmpty()
         val targets = displayed.filter { it.id in selected }
+        // 処理中の再入を防ぐ(起動直後の読み込み待ちの間に2回押されても、足すのは1回分だけ)。
+        if (bulkAdding) return
+        bulkAdding = true
         viewModelScope.launch {
-            // 読み込み前は「追加済み」の判定を誤るので、読み終えてから見る。
-            purchaseList.load()
-            val seen = HashSet<String>()
-            val drafts = ArrayList<PurchaseListItem>()
-            var skipped = 0
-            for (item in targets) {
-                val asin = item.asin?.takeIf { it.isNotBlank() }
-                val draft = if (asin == null || purchaseList.contains(asin) || !seen.add(asin)) {
-                    null
-                } else {
-                    PurchaseListItem.draft(item, newId(), nowMs())
+            try {
+                // 読み込み前は「追加済み」の判定を誤るので、読み終えてから見る。
+                purchaseList.load()
+                val seen = HashSet<String>()
+                val drafts = ArrayList<PurchaseListItem>()
+                var skipped = 0
+                for (item in targets) {
+                    val asin = item.asin?.takeIf { it.isNotBlank() }
+                    val draft = if (asin == null || purchaseList.contains(asin) || !seen.add(asin)) {
+                        null
+                    } else {
+                        PurchaseListItem.draft(item, newId(), nowMs())
+                    }
+                    if (draft == null) skipped++ else drafts += draft
                 }
-                if (draft == null) skipped++ else drafts += draft
-            }
-            val added = if (drafts.isEmpty()) 0 else purchaseList.addAll(drafts)
-            val failed = drafts.isNotEmpty() && added == 0
-            _uiState.update {
-                if (failed) {
-                    it.copy(bulkAddResult = BulkAddResult(0, skipped, true))
-                } else {
-                    it.copy(isSelecting = false, selectedIds = emptySet(), bulkAddResult = BulkAddResult(added, skipped, false))
+                val added = if (drafts.isEmpty()) 0 else purchaseList.addAll(drafts)
+                val failed = drafts.isNotEmpty() && added == 0
+                _uiState.update {
+                    if (failed) {
+                        it.copy(bulkAddResult = BulkAddResult(0, skipped, true))
+                    } else {
+                        it.copy(isSelecting = false, selectedIds = emptySet(), bulkAddResult = BulkAddResult(added, skipped, false))
+                    }
                 }
+            } finally {
+                bulkAdding = false
             }
         }
     }

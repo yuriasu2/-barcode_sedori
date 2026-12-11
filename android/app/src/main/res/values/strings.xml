@@ -314,6 +314,10 @@
     <string name="purchase_bulk_list_locked">Amazon連携されていない、またはProプランでないためご利用できません。</string>
     <string name="purchase_bulk_list_progress">出品中 %1$d/%2$d</string>
     <string name="purchase_storage_failed_title">保存できませんでした</string>
+    <string name="purchase_load_notice_title">仕入れリストを読み込めませんでした</string>
+    <string name="purchase_load_notice_quarantined">保存されていたデータが壊れていたため、空の状態で開始しました。壊れたデータは端末内に退避してあります。</string>
+    <string name="purchase_load_notice_read_failed">端末からデータを読み出せなかったため、いまは変更を保存できません。アプリを終了して、もう一度開いてください。</string>
+    <string name="purchase_save_blocked_by_load">仕入れリストを読み込めていないため保存できません。アプリを終了して、もう一度開いてください。</string>
     <string name="purchase_storage_failed_message">保存できませんでした。端末の空き容量を確認して、もう一度お試しください。</string>
     <string name="products_add_to_purchase">仕入れリストへ追加</string>
     <string name="products_add_result_title">追加が完了しました</string>

@@ -265,6 +265,9 @@ class PurchaseFormViewModel(
         startRestrictionCheck()
     }
 
+    /** 仕入れリストの読み込みの問題(読み出せず保存を止めているときは、保存失敗の文言を変える)。 */
+    val loadIssue: StateFlow<PurchaseListStore.LoadIssue?> get() = purchaseList.loadIssue
+
     fun dismissSaveError() = change { it.copy(saveFailed = false) }
 
     /** フォームが閉じて ViewModel の保存場所が clear されたとき(通信と待ちを止める)。 */
@@ -278,7 +281,8 @@ class PurchaseFormViewModel(
         val before = _uiState.value
         if (source == null || before.isDone || !before.canSave) return
         change { it.copy(isSaving = true, saveFailed = false) }
-        // 保存は画面を閉じても最後まで行う(書き込みの途中で止めない)ので、取り消される作業の外で動かす。
+        // 保存はフォームを閉じると、この viewModelScope の作業は取り消される。それでも書き込みが最後まで行われるのは、
+        // store の commit が NonCancellable で動くため。
         viewModelScope.launch {
             val s = _uiState.value
             val price = s.priceText.toIntOrNull()

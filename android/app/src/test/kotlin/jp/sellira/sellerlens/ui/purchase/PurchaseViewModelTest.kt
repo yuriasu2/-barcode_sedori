@@ -505,4 +505,34 @@ class PurchaseViewModelTest {
         assertTrue(state.showsListLocked)
         assertTrue(bulk.progress.value == null && bulk.result.value == null)
     }
+
+    @Test fun loadNoticeAppearsForCorruptFileAndClearsOnAcknowledge() {
+        dir.mkdirs()
+        File(dir, "items.json").writeText("{not json")
+        store = newStore(dir)
+        vm = newVm()
+        runBlocking { store.load() }
+        assertEquals(PurchaseListStore.LoadIssue.QUARANTINED, state.loadNotice)
+        assertFalse(state.savingBlockedByLoad)
+        vm.acknowledgeLoadNotice()
+        assertNull(state.loadNotice)
+    }
+
+    @Test fun readFailureShowsNoticeAndMarksSavingBlocked() {
+        File(dir, "items.json").mkdirs()
+        store = newStore(dir)
+        vm = newVm()
+        runBlocking { store.load() }
+        assertEquals(PurchaseListStore.LoadIssue.READ_FAILED, state.loadNotice)
+        assertTrue(state.savingBlockedByLoad)
+        vm.acknowledgeLoadNotice()
+        assertNull(state.loadNotice)
+        assertTrue(state.savingBlockedByLoad)
+    }
+
+    @Test fun healthyLoadHasNoNotice() {
+        runBlocking { store.load() }
+        assertNull(state.loadNotice)
+        assertFalse(state.savingBlockedByLoad)
+    }
 }

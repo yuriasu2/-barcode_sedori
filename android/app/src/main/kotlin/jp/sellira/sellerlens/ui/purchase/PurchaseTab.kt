@@ -46,6 +46,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import android.content.ActivityNotFoundException
+import kotlinx.coroutines.CancellationException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -54,6 +55,7 @@ import jp.sellira.sellerlens.AppContainer
 import jp.sellira.sellerlens.R
 import jp.sellira.sellerlens.models.ListingConditionType
 import jp.sellira.sellerlens.models.PurchaseListItem
+import jp.sellira.sellerlens.store.PurchaseListStore
 import jp.sellira.sellerlens.ui.ads.AdSlotView
 import jp.sellira.sellerlens.ui.products.DeleteSelectedButton
 import jp.sellira.sellerlens.ui.products.EmptyState
@@ -98,6 +100,10 @@ fun PurchaseTab(container: AppContainer, modifier: Modifier = Modifier) {
                 viewModel.onShareHandled()
             } catch (_: ActivityNotFoundException) {
                 viewModel.onShareUnavailable()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                viewModel.onShareFailed()
             }
         }
     }
@@ -156,8 +162,30 @@ fun PurchaseTab(container: AppContainer, modifier: Modifier = Modifier) {
         AlertDialog(
             onDismissRequest = viewModel::dismissStorageError,
             title = { Text(stringResource(R.string.purchase_storage_failed_title)) },
-            text = { Text(stringResource(R.string.purchase_storage_failed_message)) },
+            text = {
+                Text(
+                    stringResource(
+                        if (state.savingBlockedByLoad) R.string.purchase_save_blocked_by_load else R.string.purchase_storage_failed_message,
+                    ),
+                )
+            },
             confirmButton = { TextButton(onClick = viewModel::dismissStorageError) { Text(stringResource(R.string.common_ok)) } },
+        )
+    }
+    // 読み込みの案内。ほかのダイアログより手前に出すため、最後に組み立てる(Compose は後から組んだダイアログが上に載る)。
+    state.loadNotice?.let { issue ->
+        AlertDialog(
+            onDismissRequest = viewModel::acknowledgeLoadNotice,
+            title = { Text(stringResource(R.string.purchase_load_notice_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        if (issue == PurchaseListStore.LoadIssue.QUARANTINED) R.string.purchase_load_notice_quarantined
+                        else R.string.purchase_load_notice_read_failed,
+                    ),
+                )
+            },
+            confirmButton = { TextButton(onClick = viewModel::acknowledgeLoadNotice) { Text(stringResource(R.string.common_ok)) } },
         )
     }
 }

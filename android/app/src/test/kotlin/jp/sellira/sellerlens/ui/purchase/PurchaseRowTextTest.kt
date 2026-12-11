@@ -50,4 +50,9 @@ class PurchaseRowTextTest {
         assertEquals("SKU:L-9", PurchaseRowText.sku(bare.copy(listedSku = "L-9")))
         assertEquals("SKU:S-1", PurchaseRowText.sku(bare.copy(sku = "S-1", listedSku = "L-9")))
     }
+
+    @Test fun listedItemShowsListedSkuEvenIfSkuFieldWasEdited() {
+        assertEquals("SKU:L-9", PurchaseRowText.sku(bare.copy(isListed = true, sku = "EDITED", listedSku = "L-9")))
+        assertEquals("SKU:S-1", PurchaseRowText.sku(bare.copy(isListed = true, sku = "S-1")))
+    }
 }

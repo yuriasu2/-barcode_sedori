@@ -23,7 +23,7 @@ class PurchaseListCsvTest {
             supplier = "店", memo = "メモ",
         )
         assertEquals(
-            header + "\r\n" + "2026/12/08,本,B012345678,9784,良い,1500,2,SKU1,FBA,500,300,200,店,メモ,出品済み,2026/12/09",
+            header + "\r\n" + "2026/12/08,本,B012345678,9784,良い,1500,2,LISTED,FBA,500,300,200,店,メモ,出品済み,2026/12/09",
             PurchaseListCsv.makeCsv(listOf(item), tokyo),
         )
     }
@@ -59,5 +59,14 @@ class PurchaseListCsvTest {
     @Test fun bom() {
         assertEquals(1, PurchaseListCsv.BOM.length)
         assertEquals(0xFEFF, PurchaseListCsv.BOM[0].code)
+    }
+
+    @Test fun listedItemExportsListedSkuNotTheEditedField() {
+        val base = PurchaseListItem(id = "i", addedAt = ms(2026, 1, 1), asin = "B1", sku = "EDITED", listedSku = "ON-AMAZON")
+        val listed = PurchaseListCsv.makeCsv(listOf(base.copy(isListed = true, listedAt = ms(2026, 12, 9))), tokyo)
+        assertEquals(true, listed.contains(",ON-AMAZON,"))
+        assertEquals(false, listed.contains("EDITED"))
+        val unlisted = PurchaseListCsv.makeCsv(listOf(base), tokyo)
+        assertEquals(true, unlisted.contains(",EDITED,"))
     }
 }

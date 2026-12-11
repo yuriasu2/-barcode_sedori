@@ -835,6 +835,20 @@ class PurchaseFormViewModelTest {
     }
 
     @Test
+    fun saveFailureAfterUnreadableLoadExposesReadFailedIssue() {
+        // items.json がディレクトリ: 読み出せず、保存を止めている。
+        val d = File(tmp.root, "unreadable")
+        File(d, "items.json").mkdirs()
+        val failing = newStore(d)
+        val vm = newVm(PurchaseFormRequest.New(draft()), purchaseList = failing)
+        assertNull(vm.loadIssue.value)
+        vm.save()
+        pump { vm.ui().saveFailed }
+        assertTrue(vm.ui().saveFailed)
+        assertEquals(PurchaseListStore.LoadIssue.READ_FAILED, vm.loadIssue.value)
+    }
+
+    @Test
     fun saveFailureKeepsFormOpen() {
         // 保存先の「フォルダ」が普通のファイルなので、書き込めない。
         val blocked = File(tmp.root, "blocked").also { it.createNewFile() }

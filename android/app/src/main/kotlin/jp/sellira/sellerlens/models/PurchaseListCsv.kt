@@ -34,7 +34,7 @@ object PurchaseListCsv {
                 item.condition?.displayName ?: "",
                 item.price?.toString() ?: "",
                 item.quantity?.toString() ?: "",
-                item.sku ?: "",
+                (if (item.isListed) item.listedSku ?: item.sku else item.sku) ?: "",
                 when (item.useFba) { true -> "FBA"; false -> "自己発送"; null -> "" },
                 item.purchasePrice?.toString() ?: "",
                 item.shippingIncome?.toString() ?: "",

@@ -350,4 +350,38 @@ class PurchaseListStoreTest {
         assertTrue(File(dir, "items.json").isDirectory)
         assertTrue(s.items.value.isEmpty())
     }
+
+    @Test fun corruptFileSetsQuarantinedIssueAndPendingNotice() = runTest {
+        dir.mkdirs()
+        File(dir, "items.json").writeText("{not json")
+        val s = store()
+        assertNull(s.loadIssue.value)
+        assertFalse(s.loadNoticePending.value)
+        s.load()
+        assertEquals(PurchaseListStore.LoadIssue.QUARANTINED, s.loadIssue.value)
+        assertTrue(s.loadNoticePending.value)
+        s.acknowledgeLoadNotice()
+        assertFalse(s.loadNoticePending.value)
+        assertEquals(PurchaseListStore.LoadIssue.QUARANTINED, s.loadIssue.value)
+    }
+
+    @Test fun unreadableFileSetsReadFailedIssue() = runTest {
+        File(dir, "items.json").mkdirs()
+        val s = store()
+        s.load()
+        assertEquals(PurchaseListStore.LoadIssue.READ_FAILED, s.loadIssue.value)
+        assertTrue(s.loadNoticePending.value)
+    }
+
+    @Test fun healthyOrMissingFileHasNoLoadIssue() = runTest {
+        val missing = store()
+        missing.load()
+        assertNull(missing.loadIssue.value)
+        assertFalse(missing.loadNoticePending.value)
+        missing.add(draft("a"))
+        val reloaded = store()
+        reloaded.load()
+        assertNull(reloaded.loadIssue.value)
+        assertFalse(reloaded.loadNoticePending.value)
+    }
 }

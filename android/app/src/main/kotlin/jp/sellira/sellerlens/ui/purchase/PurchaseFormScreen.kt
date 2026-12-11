@@ -89,6 +89,7 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import jp.sellira.sellerlens.AppContainer
 import jp.sellira.sellerlens.R
+import jp.sellira.sellerlens.store.PurchaseListStore
 import jp.sellira.sellerlens.models.ListingConditionType
 import jp.sellira.sellerlens.models.ProfitAlertInput
 import jp.sellira.sellerlens.store.PurchaseFormRequest
@@ -206,7 +207,15 @@ fun PurchaseFormScreen(
     if (state.saveFailed) {
         AlertDialog(
             onDismissRequest = viewModel::dismissSaveError,
-            text = { Text(stringResource(R.string.purchase_form_save_failed)) },
+            text = {
+                val blocked by viewModel.loadIssue.collectAsStateWithLifecycle()
+                Text(
+                    stringResource(
+                        if (blocked == PurchaseListStore.LoadIssue.READ_FAILED) R.string.purchase_save_blocked_by_load
+                        else R.string.purchase_form_save_failed,
+                    ),
+                )
+            },
             confirmButton = { TextButton(onClick = viewModel::dismissSaveError) { Text(stringResource(R.string.common_close)) } },
         )
     }
@@ -403,7 +412,7 @@ private fun yenOrDash(value: Long?) = value?.let(::yen) ?: "—"
 @Composable
 private fun MoneyRow(label: String, value: String, onChange: (String) -> Unit) {
     val focus = LocalFocusManager.current
-    var text by rememberSaveable { mutableStateOf(value) }
+    var text by remember { mutableStateOf(value) }
     val sync = remember { TextSyncState(value) }
     LaunchedEffect(value) { sync.onModelValue(value)?.let { text = it } }
     Row(modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -445,7 +454,7 @@ private fun SyncedTextField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     textStyle: TextStyle = MaterialTheme.typography.bodyLarge,
 ) {
-    var text by rememberSaveable { mutableStateOf(value) }
+    var text by remember { mutableStateOf(value) }
     val sync = remember { TextSyncState(value) }
     // 自分が渡した値が遅れて届いても書き戻さない(変換中の文字が途切れるため)。ViewModel が書き換えたときだけ追従する。
     LaunchedEffect(value) { sync.onModelValue(value)?.let { text = it } }
