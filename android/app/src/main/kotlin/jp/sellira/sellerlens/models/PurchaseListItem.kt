@@ -22,6 +22,8 @@ data class PurchaseListItem(
     val isListed: Boolean = false,
     val listedSku: String? = null,
     val listedAt: Long? = null,
+    /** 出品の POST を始めたが、結果を確認できていない SKU(届いたかもしれない)。結果がはっきりしたら消す。 */
+    val unconfirmedSubmitSku: String? = null,
     val skuSequence: Int? = null,
     val skuSequenceDate: String? = null,
     val condition: ListingConditionType? = null,

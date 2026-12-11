@@ -433,6 +433,50 @@ class PurchaseFormViewModelTest {
     }
 
     @Test
+    fun unconfirmedItemKeepsSkuWhenQuantityChanges() {
+        listing.setSkuFormat(listOf(SkuComponent.Text("A-"), SkuComponent.Quantity))
+        // 保存済みの SKU が自動生成と同じ(数量 1 → A-1)。
+        val plain = seedEdit { it.copy(id = "p1", sku = "A-1", quantity = 1) }
+        val normal = newVm(PurchaseFormRequest.Edit(plain.id))
+        normal.setQuantity(2)
+        assertEquals("A-2", normal.ui().sku)
+        assertNull(normal.ui().skuNotice)
+
+        val unconfirmed = seedEdit { it.copy(id = "u1", sku = "A-1", quantity = 1, unconfirmedSubmitSku = "A-1") }
+        val vm = newVm(PurchaseFormRequest.Edit(unconfirmed.id))
+        assertEquals(
+            "前回の出品結果を確認できていません。SKUを変えずにもう一度出品してください(SKUを変えると二重に出品されることがあります)。",
+            vm.ui().skuNotice,
+        )
+        vm.setQuantity(3)
+        assertEquals(3, vm.ui().quantity)
+        assertEquals("A-1", vm.ui().sku)
+        assertNotNull(vm.ui().skuNotice)
+    }
+
+    @Test
+    fun skuNoticeOnlyForUnlistedUnconfirmedItems() {
+        assertNull(newVm(PurchaseFormRequest.New(draft())).ui().skuNotice)
+        val listed = seedEdit { it.copy(id = "l1", sku = "S", isListed = true, listedSku = "S", unconfirmedSubmitSku = "S") }
+        assertNull(newVm(PurchaseFormRequest.Edit(listed.id)).ui().skuNotice)
+        val blank = seedEdit { it.copy(id = "b1", sku = "S", unconfirmedSubmitSku = "") }
+        assertNull(newVm(PurchaseFormRequest.Edit(blank.id)).ui().skuNotice)
+    }
+
+    @Test
+    fun manualSkuChangeOfUnconfirmedItemSavesAndKeepsMarker() {
+        val unconfirmed = seedEdit { it.copy(sku = "A-1", unconfirmedSubmitSku = "A-1") }
+        val vm = newVm(PurchaseFormRequest.Edit(unconfirmed.id))
+        vm.setSku("B-2")
+        assertEquals("B-2", vm.ui().sku)
+        vm.save()
+        pump { vm.ui().isDone }
+        val saved = store.items.value.single()
+        assertEquals("B-2", saved.sku)
+        assertEquals("A-1", saved.unconfirmedSubmitSku)
+    }
+
+    @Test
     fun skuWarningForInvalidSku() {
         val vm = newVm(PurchaseFormRequest.New(draft()))
         assertNull(vm.ui().skuWarning)

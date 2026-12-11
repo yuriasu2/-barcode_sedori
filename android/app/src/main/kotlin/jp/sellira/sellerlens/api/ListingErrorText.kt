@@ -21,6 +21,14 @@ object ListingErrorText {
     const val RESULT_UNKNOWN_DISCONNECTED =
         "通信が途切れました。出品できたか確認できていません。時間を空けてもう一度出品してください(同じSKUなら二重には出品されません)。"
 
+    /** 2xx だが応答を解釈できなかった(処理は終わっているかもしれない)。 */
+    const val RESULT_UNKNOWN_BAD_RESPONSE =
+        "サーバーの応答を確認できませんでした。出品できたか確認できていません。時間を空けてもう一度出品してください(同じSKUなら二重には出品されません)。"
+
+    /** サーバーが Amazon へ送ったあとの失敗かもしれない HTTP エラー。 */
+    fun resultUnknownHttp(status: Int): String =
+        "サーバーエラーが発生しました($status)。出品できたか確認できていません。時間を空けてもう一度出品してください(同じSKUなら二重には出品されません)。"
+
     private const val MAX_SERVER_MESSAGE = 200
 
     /** 画面に出す文言。秘密値・応答の全文は含めない。 */
@@ -33,8 +41,8 @@ object ListingErrorText {
             else -> RESULT_UNKNOWN_DISCONNECTED
         }
         is ApiError.FeesEstimateUnavailable -> error.serverMessage ?: "この商品の手数料情報を取得できませんでした。"
-        is ApiError.Http -> httpMessage(error)
-        is ApiError.Decoding -> "応答の解析に失敗しました。"
+        is ApiError.Http -> httpMessage(error, isSubmission)
+        is ApiError.Decoding -> if (isSubmission) RESULT_UNKNOWN_BAD_RESPONSE else "応答の解析に失敗しました。"
         is ApiError.RateLimited, is ApiError.QuotaExceeded, is ApiError.KeepaBusy, is ApiError.InvalidBaseUrl -> error.message.orEmpty()
         else -> "通信に失敗しました。時間を空けてお試しください。"
     }
@@ -57,13 +65,26 @@ object ListingErrorText {
         return result
     }
 
-    private fun httpMessage(error: ApiError.Http): String {
+    private fun httpMessage(error: ApiError.Http, isSubmission: Boolean): String {
         val serverMessage = serverMessageOf(error.body)
         return when {
             serverMessage != null && error.status in listOf(400, 401, 403, 503) -> serverMessage
             serverMessage != null && error.status == 502 -> "Amazonでの処理に失敗しました($serverMessage)"
+            isSubmission && submissionMayHaveReached(error) -> resultUnknownHttp(error.status)
             else -> "サーバーエラーが発生しました(${error.status})。時間を空けてお試しください。"
         }
+    }
+
+    /**
+     * 出品の POST を始めたあとの失敗が、Amazon に届いたかもしれないか(true なら出品された可能性がある)。
+     * 送っていない・サーバーが Amazon へ送る前に断った、と言えるものだけ false。
+     */
+    fun submissionMayHaveReached(error: Throwable): Boolean = when (error) {
+        is ApiError.Underlying -> causes(error).none { it in NOT_SENT }
+        is ApiError.Http -> error.status !in listOf(400, 401, 403, 429, 503)
+        is ApiError.Decoding -> true
+        is ApiError.RateLimited, is ApiError.QuotaExceeded, is ApiError.KeepaBusy, is ApiError.InvalidBaseUrl -> false
+        else -> true
     }
 
     /** 本文が JSON で `message` が空でないとき、その先頭 200 文字。 */

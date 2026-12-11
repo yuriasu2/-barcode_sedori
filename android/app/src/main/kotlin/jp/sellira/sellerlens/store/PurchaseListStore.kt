@@ -156,7 +156,7 @@ class PurchaseListStore(
     }
 
     suspend fun markListed(id: String, sku: String, nowMs: Long): Boolean =
-        update(id) { it.copy(isListed = true, listedSku = sku, listedAt = nowMs) }
+        update(id) { it.copy(isListed = true, listedSku = sku, listedAt = nowMs, unconfirmedSubmitSku = null) }
 
     /** 出品済みかどうかは区別しない。 */
     fun contains(asin: String): Boolean = _items.value.any { it.asin == asin }

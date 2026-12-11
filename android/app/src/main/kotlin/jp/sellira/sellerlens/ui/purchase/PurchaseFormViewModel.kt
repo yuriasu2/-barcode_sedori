@@ -80,6 +80,8 @@ class PurchaseFormViewModel(
         val grossProfit: Int?,
         val restriction: RestrictionState,
         val skuWarning: String?,
+        /** 前回の出品結果を確認できていない項目の注意(SKUを変えないよう伝える)。それ以外は null。 */
+        val skuNotice: String?,
         val canSave: Boolean,
         val isSaving: Boolean,
         val saveFailed: Boolean,
@@ -108,6 +110,9 @@ class PurchaseFormViewModel(
     private val openedShippingIncome: Int
     private val openedShippingCost: Int
 
+    /** 編集で開いた項目が、前回の出品結果を確認できていない(SKU を変えると二重に出品されうる)。 */
+    private val isUnconfirmed: Boolean = !isNew && source != null && !source.isListed && !source.unconfirmedSubmitSku.isNullOrEmpty()
+
     /** 直近に自動で作った SKU。いまの SKU がこれと同じ文字列のときだけ、数量の変更で作り直す。 */
     private var lastAutoSku: String
 
@@ -133,7 +138,7 @@ class PurchaseFormViewModel(
                 condition = ListingConditionType.USED_GOOD, conditionNote = "", sku = "", quantity = 1, useFba = false,
                 purchaseDate = 0, supplier = null, supplierOptions = emptyList(), memo = "",
                 fees = FeesState.Idle, grossProfit = null, restriction = RestrictionState.Hidden,
-                skuWarning = null, canSave = false, isSaving = false, saveFailed = false, isDone = true,
+                skuWarning = null, skuNotice = null, canSave = false, isSaving = false, saveFailed = false, isDone = true,
             )
         } else if (isNew) {
             val condition = listingSettings.lastCondition.value ?: ListingConditionType.USED_VERY_GOOD
@@ -156,7 +161,7 @@ class PurchaseFormViewModel(
                 sku = sku, quantity = quantity, useFba = fba, purchaseDate = source.addedAt,
                 supplier = listingSettings.lastSupplier?.takeIf { it in suppliers }, supplierOptions = suppliers, memo = "",
                 fees = FeesState.Idle, grossProfit = null, restriction = RestrictionState.Hidden,
-                skuWarning = null, canSave = false, isSaving = false, saveFailed = false, isDone = false,
+                skuWarning = null, skuNotice = null, canSave = false, isSaving = false, saveFailed = false, isDone = false,
             )
         } else {
             val condition = source.condition ?: ListingConditionType.USED_GOOD
@@ -176,7 +181,8 @@ class PurchaseFormViewModel(
                 supplierOptions = if (saved != null && saved !in suppliers) suppliers + saved else suppliers,
                 memo = source.memo ?: "",
                 fees = FeesState.Idle, grossProfit = null, restriction = RestrictionState.Hidden,
-                skuWarning = null, canSave = false, isSaving = false, saveFailed = false, isDone = false,
+                skuWarning = null, skuNotice = if (isUnconfirmed) SKU_UNCONFIRMED_NOTICE else null,
+                canSave = false, isSaving = false, saveFailed = false, isDone = false,
             )
         }
         _uiState = MutableStateFlow(initial.derived())
@@ -226,7 +232,8 @@ class PurchaseFormViewModel(
         val clamped = quantity.coerceIn(MIN_QUANTITY, MAX_QUANTITY)
         change {
             var next = it.copy(quantity = clamped)
-            if (it.sku == lastAutoSku) {
+            // 出品結果が未確認の項目は SKU を作り直さない(別の SKU で出品し直すと、二重に出品されうる)。
+            if (!isUnconfirmed && it.sku == lastAutoSku) {
                 val regenerated = autoSku(clamped)
                 lastAutoSku = regenerated
                 next = next.copy(sku = regenerated)
@@ -431,6 +438,8 @@ class PurchaseFormViewModel(
     private companion object {
         const val MIN_QUANTITY = 1
         const val MAX_QUANTITY = 99
+        const val SKU_UNCONFIRMED_NOTICE =
+            "前回の出品結果を確認できていません。SKUを変えずにもう一度出品してください(SKUを変えると二重に出品されることがあります)。"
         const val SKU_WARNING = "SKUは半角の英数字と . _ - で、40文字以内にしてください(このままでは出品できません)"
     }
 }

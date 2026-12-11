@@ -197,17 +197,23 @@ class BulkListingCoordinator(
                 return fail(title, "SKUが重複しています(出品済みの商品と同じSKU)")
             }
         }
-        // 7. 自動で作った SKU は、送る前に保存する(保存できなければ送らない。やり直しで別の SKU になると二重出品になりうる)。
-        if (item.sku?.trim().isNullOrEmpty()) {
-            val saved = purchaseList.update(id) { current -> if (current.sku?.isBlank() != false) current.copy(sku = sku) else current }
-            if (!saved) {
-                if (purchaseList.items.value.none { it.id == id }) return Outcome.Skipped
-                return fail(title, "SKUを端末に保存できませんでした。端末の空き容量を確認して、もう一度お試しください。")
+        // 7. 送る前に、SKU と「出品結果未確認」の印を保存する(保存できなければ送らない)。
+        //    自動で作った SKU を保存しないと、やり直しで別の SKU になり二重出品になりうる。
+        //    印が無いと、結果が分からないまま SKU が変わる(数量を変えるなど)ことに気づけない。
+        val saved = purchaseList.update(id) { current ->
+            when {
+                current.sku?.isBlank() != false -> current.copy(sku = sku, unconfirmedSubmitSku = sku)
+                current.sku.trim() == sku -> current.copy(unconfirmedSubmitSku = sku)
+                else -> current
             }
         }
-        // 保存のあと(または既に SKU があったとき)、項目を読み直す。その間に別の操作で SKU が変わっていたら、送らない。
+        if (!saved) {
+            if (purchaseList.items.value.none { it.id == id }) return Outcome.Skipped
+            return fail(title, "SKUを端末に保存できませんでした。端末の空き容量を確認して、もう一度お試しください。")
+        }
+        // 保存のあと、項目を読み直す。その間に別の操作で SKU が変わっていたら、送らない。
         val latest = purchaseList.items.value.firstOrNull { it.id == id } ?: return Outcome.Skipped
-        if (latest.sku?.trim() != sku) return fail(title, "商品の内容が変更されました。もう一度出品してください。")
+        if (latest.sku?.trim() != sku || latest.unconfirmedSubmitSku != sku) return fail(title, "商品の内容が変更されました。もう一度出品してください。")
         sentSkus += sku
 
         // 8. 出品
@@ -226,11 +232,17 @@ class BulkListingCoordinator(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            // 届いていないと言える失敗なら印を消す。届いたかもしれないなら残す(消す保存の失敗は結果を変えない)。
+            if (!ListingErrorText.submissionMayHaveReached(e)) purchaseList.update(id) { it.copy(unconfirmedSubmitSku = null) }
             val failure = Failure(title, ListingErrorText.message(e, true))
             return if (ListingErrorText.abortsRun(e)) Outcome.Aborted(failure) else Outcome.Failed(failure)
         }
         // 9. / 10.
-        if (!response.isAccepted) return fail(title, response.issuesText)
+        if (!response.isAccepted) {
+            // 受理されなかったと分かる(INVALID)ときだけ印を消す。そうでなければ残す。
+            if (response.status?.uppercase() == "INVALID") purchaseList.update(id) { it.copy(unconfirmedSubmitSku = null) }
+            return fail(title, response.issuesText)
+        }
         return if (purchaseList.markListed(id, sku, nowMs())) {
             Outcome.Success
         } else {

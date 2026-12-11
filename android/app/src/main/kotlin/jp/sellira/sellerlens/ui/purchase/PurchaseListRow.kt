@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -50,6 +51,10 @@ internal object PurchaseRowText {
     /** 出品済みは、Amazon 上の SKU(出品したときのもの)を出す。編集で SKU 欄を変えても食い違わない。 */
     fun sku(item: PurchaseListItem): String? =
         (if (item.isListed) item.listedSku ?: item.sku else item.sku ?: item.listedSku)?.let { "SKU:$it" }
+
+    /** 出品の結果を確認できていない項目だけ「出品結果未確認」。 */
+    fun unconfirmed(item: PurchaseListItem): String? =
+        if (!item.isListed && !item.unconfirmedSubmitSku.isNullOrEmpty()) "出品結果未確認" else null
 
     /** "仕入れ日:8/7 14:05"(仕入れ日が無ければ追加日)。 */
     fun purchaseDate(item: PurchaseListItem, zone: ZoneId): String {
@@ -125,6 +130,15 @@ fun PurchaseListRow(
                 color = secondary,
                 spacing = 8.dp,
             )
+            PurchaseRowText.unconfirmed(item)?.let { text ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Icon(
+                        imageVector = Icons.Filled.Warning, contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp),
+                    )
+                    Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
+                }
+            }
         }
     }
 }

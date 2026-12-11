@@ -513,6 +513,7 @@ class BulkListingCoordinatorTest {
         assertEquals(1, result.notRunCount)
         assertFalse(byId("a").isListed)
         assertEquals(submitBodies.single().getValue("sku").jsonPrimitive.content, byId("a").sku)
+        assertEquals(submitBodies.single().getValue("sku").jsonPrimitive.content, byId("a").unconfirmedSubmitSku)
     }
 
     @Test
@@ -625,6 +626,7 @@ class BulkListingCoordinatorTest {
         )
         assertFalse(byId("b").isListed)
         assertNotNull(byId("b").sku)
+        assertEquals(byId("b").sku, byId("b").unconfirmedSubmitSku)
         assertTrue(result.aborted)
         assertEquals(1, result.notRunCount)
         assertFalse(result.summaryText.contains("SECRET"))
@@ -657,6 +659,178 @@ class BulkListingCoordinatorTest {
         assertEquals(1, result.notRunCount)
         assertFalse(events.any { it.startsWith("S:") })
         assertFalse(result.summaryText.contains("SECRET"))
+    }
+
+    // ---- 出品結果が未確認の印 ----
+
+    private fun sentSku(index: Int = 0) = submitBodies[index].getValue("sku").jsonPrimitive.content
+
+    @Test
+    fun marksUnconfirmedBeforeSubmit() {
+        seed(item("a"), item("b", sku = "MY-B"))
+        val seen = CopyOnWriteArrayList<Pair<String, String?>>()
+        submitHandler = { asin, body ->
+            val id = asin.removePrefix("B0")
+            seen += body.getValue("sku").jsonPrimitive.content to store.items.value.first { it.id == id }.unconfirmedSubmitSku
+            json(ACCEPTED)
+        }
+        runAll(newCoordinator(), "a", "b")
+        assertEquals(2, seen.size)
+        for ((sent, marker) in seen) assertEquals(sent, marker)
+        assertEquals("MY-B", seen[1].first)
+    }
+
+    @Test
+    fun acceptedClearsUnconfirmedAndMarksListed() {
+        seed(item("a"))
+        val result = runAll(newCoordinator(), "a")
+        assertEquals(1, result.successCount)
+        val a = byId("a")
+        assertTrue(a.isListed)
+        assertEquals(sentSku(), a.listedSku)
+        assertNull(a.unconfirmedSubmitSku)
+    }
+
+    @Test
+    fun invalidResponseClearsUnconfirmed() {
+        seed(item("a"), item("b", sku = "MY-B"))
+        submitHandler = { _, _ -> json("""{"status":"invalid","issues":[{"message":"価格が不正です"}]}""") }
+        val result = runAll(newCoordinator(), "a", "b")
+        assertEquals(2, result.failures.size)
+        assertEquals("価格が不正です", result.failures[0].reason)
+        for (id in listOf("a", "b")) {
+            assertFalse(byId(id).isListed)
+            assertNull(byId(id).unconfirmedSubmitSku)
+        }
+        assertEquals(sentSku(0), byId("a").sku)
+        assertEquals("MY-B", byId("b").sku)
+    }
+
+    @Test
+    fun unknownStatusKeepsUnconfirmed() {
+        seed(item("a"), item("b"))
+        submitHandler = { asin, _ -> if (asin == "B0a") json("""{"status":"WHATEVER"}""") else json("""{"submissionId":"x"}""") }
+        val result = runAll(newCoordinator(), "a", "b")
+        assertEquals(2, result.failures.size)
+        assertEquals(sentSku(0), byId("a").unconfirmedSubmitSku)
+        assertEquals(sentSku(1), byId("b").unconfirmedSubmitSku)
+        assertFalse(byId("a").isListed)
+    }
+
+    @Test
+    fun timeoutKeepsUnconfirmed() {
+        seed(item("a", sku = "MY-A"))
+        submitHandler = { _, _ -> MockResponse.Builder().code(200).body(ACCEPTED).headersDelay(3, TimeUnit.SECONDS).build() }
+        runAll(newCoordinator(submitTimeoutMs = 300), "a")
+        assertFalse(byId("a").isListed)
+        assertEquals("MY-A", byId("a").unconfirmedSubmitSku)
+    }
+
+    @Test
+    fun disconnectAfterSendKeepsUnconfirmed() {
+        seed(item("a"))
+        submitHandler = { _, _ -> MockResponse.Builder().onResponseStart(SocketEffect.CloseSocket()).build() }
+        val result = runAll(newCoordinator(), "a")
+        assertEquals(ListingErrorText.RESULT_UNKNOWN_DISCONNECTED, result.failures.single().reason)
+        assertEquals(sentSku(), byId("a").unconfirmedSubmitSku)
+    }
+
+    @Test
+    fun connectionRefusedOnSubmitClearsUnconfirmed() {
+        seed(item("a"))
+        restrictionsHandler = { _ ->
+            coordinatorSettings.setServerURLString("http://127.0.0.1:1/")
+            json("""{"restricted":false}""")
+        }
+        val result = runAll(newCoordinator(), "a")
+        assertTrue(result.aborted)
+        assertNotNull(byId("a").sku)
+        assertNull(byId("a").unconfirmedSubmitSku)
+    }
+
+    @Test
+    fun http502KeepsUnconfirmed() {
+        seed(item("a"))
+        submitHandler = { _, _ -> json("""{"error":"listing_failed","message":"Amazon側の理由"}""", 502) }
+        val result = runAll(newCoordinator(), "a")
+        assertEquals("Amazonでの処理に失敗しました(Amazon側の理由)", result.failures.single().reason)
+        assertEquals(sentSku(), byId("a").unconfirmedSubmitSku)
+    }
+
+    @Test
+    fun http400And401And503ClearUnconfirmed() {
+        seed(item("a"), item("b"), item("c"))
+        val statuses = mapOf("B0a" to 400, "B0b" to 401, "B0c" to 503)
+        submitHandler = { asin, _ -> json("""{"error":"x","message":"理由"}""", statuses.getValue(asin)) }
+        val c = newCoordinator()
+        val first = runAll(c, "a")
+        assertFalse(first.aborted)
+        c.acknowledgeResult()
+        assertTrue(runAll(c, "b").aborted)
+        c.acknowledgeResult()
+        assertTrue(runAll(c, "c").aborted)
+        for (id in listOf("a", "b", "c")) {
+            assertNotNull(byId(id).sku)
+            assertNull(byId(id).unconfirmedSubmitSku)
+            assertFalse(byId(id).isListed)
+        }
+    }
+
+    @Test
+    fun http500ReportsUnknownAndKeeps() {
+        seed(item("a"), item("b"))
+        submitHandler = { asin, _ -> if (asin == "B0a") json("""{"error":"x","message":"内部"}""", 500) else json(ACCEPTED) }
+        val result = runAll(newCoordinator(), "a", "b")
+        assertFalse(result.aborted)
+        assertEquals(
+            "サーバーエラーが発生しました(500)。出品できたか確認できていません。時間を空けてもう一度出品してください(同じSKUなら二重には出品されません)。",
+            result.failures.single().reason,
+        )
+        assertEquals(sentSku(0), byId("a").unconfirmedSubmitSku)
+        assertTrue(byId("b").isListed)
+    }
+
+    @Test
+    fun undecodable200ReportsUnknownAndKeeps() {
+        seed(item("a"))
+        submitHandler = { _, _ -> json("<html>not json</html>") }
+        val result = runAll(newCoordinator(), "a")
+        assertEquals(ListingErrorText.RESULT_UNKNOWN_BAD_RESPONSE, result.failures.single().reason)
+        assertEquals(sentSku(), byId("a").unconfirmedSubmitSku)
+        assertFalse(byId("a").isListed)
+    }
+
+    @Test
+    fun markerSaveFailureDoesNotSubmit() {
+        seed(item("a", sku = "MY-A"), item("b", sku = "MY-B"))
+        dir.setWritable(false)
+        assumeFalse("この環境ではディレクトリを書き込み禁止にできない", dir.canWrite())
+        val result = runAll(newCoordinator(), "a", "b")
+        dir.setWritable(true)
+        val reason = "SKUを端末に保存できませんでした。端末の空き容量を確認して、もう一度お試しください。"
+        assertEquals(listOf(BulkListingCoordinator.Failure("商品a", reason), BulkListingCoordinator.Failure("商品b", reason)), result.failures)
+        assertFalse(result.aborted)
+        assertTrue(events.none { it.startsWith("S:") })
+        assertNull(byId("a").unconfirmedSubmitSku)
+    }
+
+    @Test
+    fun rerunAfterUnknownUsesSameSkuAndClears() {
+        seed(item("a"))
+        var attempts = 0
+        submitHandler = { _, _ ->
+            if (attempts++ == 0) MockResponse.Builder().code(200).body(ACCEPTED).headersDelay(3, TimeUnit.SECONDS).build() else json(ACCEPTED)
+        }
+        val c = newCoordinator(submitTimeoutMs = 300)
+        runAll(c, "a")
+        val first = sentSku(0)
+        assertEquals(first, byId("a").unconfirmedSubmitSku)
+        c.acknowledgeResult()
+        val second = runAll(c, "a")
+        assertEquals(1, second.successCount)
+        assertEquals(first, sentSku(1))
+        assertEquals(first, byId("a").listedSku)
+        assertNull(byId("a").unconfirmedSubmitSku)
     }
 
     // ---- 始める条件 ----

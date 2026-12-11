@@ -104,22 +104,26 @@ class ListingErrorTextTest {
     @Test
     fun nonJsonOrEmptyMessageFallsBackToGenericServerError() {
         assertEquals(
-            "サーバーエラーが発生しました(502)。時間を空けてお試しください。",
+            ListingErrorText.resultUnknownHttp(502),
             ListingErrorText.message(http(502, "<html>Bad Gateway</html>"), true),
+        )
+        assertEquals(
+            "サーバーエラーが発生しました(502)。時間を空けてお試しください。",
+            ListingErrorText.message(http(502, "<html>Bad Gateway</html>"), false),
         )
         assertEquals(
             "サーバーエラーが発生しました(403)。時間を空けてお試しください。",
             ListingErrorText.message(http(403, """{"error":"x","message":""}"""), true),
         )
         assertEquals(
-            "サーバーエラーが発生しました(500)。時間を空けてお試しください。",
+            ListingErrorText.resultUnknownHttp(500),
             ListingErrorText.message(http(500, json("内部")), true),
         )
     }
 
     @Test
     fun decodingAndOthers() {
-        assertEquals("応答の解析に失敗しました。", ListingErrorText.message(ApiError.Decoding(RuntimeException("x")), true))
+        assertEquals("応答の解析に失敗しました。", ListingErrorText.message(ApiError.Decoding(RuntimeException("x")), false))
         assertEquals("通信に失敗しました。時間を空けてお試しください。", ListingErrorText.message(RuntimeException("x"), true))
         assertEquals("通信に失敗しました。時間を空けてお試しください。", ListingErrorText.message(ApiError.InvalidResponse, true))
     }
@@ -152,5 +156,58 @@ class ListingErrorTextTest {
         for (s in listOf(400, 502, 404, 500)) assertFalse("$s", ListingErrorText.abortsRun(http(s, "")))
         assertFalse(ListingErrorText.abortsRun(ApiError.FeesEstimateUnavailable(null)))
         assertFalse(ListingErrorText.abortsRun(ApiError.Decoding(RuntimeException("x"))))
+    }
+
+    // ---- 出品の POST の失敗が Amazon に届いたかもしれないか ----
+
+    @Test
+    fun submissionMayHaveReachedTable() {
+        val notSent = listOf(
+            ConnectException("c"), UnknownHostException("h"), NoRouteToHostException("r"),
+            SSLHandshakeException("s"), SSLPeerUnverifiedException("p"),
+        )
+        for (cause in notSent) {
+            assertFalse(ListingErrorText.submissionMayHaveReached(ApiError.Underlying(cause)))
+            assertFalse(ListingErrorText.submissionMayHaveReached(ApiError.Underlying(IOException("outer", cause))))
+        }
+        for (cause in listOf(SocketTimeoutException("t"), InterruptedIOException("t"), IOException("eof"), java.net.SocketException("reset"))) {
+            assertTrue(ListingErrorText.submissionMayHaveReached(ApiError.Underlying(cause)))
+        }
+        for (s in listOf(400, 401, 403, 429, 503)) assertFalse("$s", ListingErrorText.submissionMayHaveReached(http(s, "")))
+        for (s in listOf(500, 502, 404, 504, 418)) assertTrue("$s", ListingErrorText.submissionMayHaveReached(http(s, "")))
+        assertTrue(ListingErrorText.submissionMayHaveReached(ApiError.Decoding(RuntimeException("x"))))
+        assertFalse(ListingErrorText.submissionMayHaveReached(ApiError.RateLimited(null)))
+        assertFalse(ListingErrorText.submissionMayHaveReached(ApiError.QuotaExceeded(QuotaInfo(), null)))
+        assertFalse(ListingErrorText.submissionMayHaveReached(ApiError.KeepaBusy(null)))
+        assertFalse(ListingErrorText.submissionMayHaveReached(ApiError.InvalidBaseUrl))
+        assertTrue(ListingErrorText.submissionMayHaveReached(RuntimeException("x")))
+        assertTrue(ListingErrorText.submissionMayHaveReached(ApiError.InvalidResponse))
+    }
+
+    @Test
+    fun submissionResultUnknownTexts() {
+        val bad = "サーバーの応答を確認できませんでした。出品できたか確認できていません。時間を空けてもう一度出品してください(同じSKUなら二重には出品されません)。"
+        assertEquals(bad, ListingErrorText.RESULT_UNKNOWN_BAD_RESPONSE)
+        assertEquals(bad, ListingErrorText.message(ApiError.Decoding(RuntimeException("x")), true))
+        assertEquals("応答の解析に失敗しました。", ListingErrorText.message(ApiError.Decoding(RuntimeException("x")), false))
+        val http500 = "サーバーエラーが発生しました(500)。出品できたか確認できていません。時間を空けてもう一度出品してください(同じSKUなら二重には出品されません)。"
+        assertEquals(http500, ListingErrorText.resultUnknownHttp(500))
+        assertEquals(http500, ListingErrorText.message(http(500, json("内部")), true))
+        assertEquals(
+            "サーバーエラーが発生しました(502)。出品できたか確認できていません。時間を空けてもう一度出品してください(同じSKUなら二重には出品されません)。",
+            ListingErrorText.message(http(502, "<html>x</html>"), true),
+        )
+        // 送っていないと言える失敗(サーバーの message が無い 403・429・503)は従来の文言のまま。
+        for (s in listOf(403, 429, 503)) {
+            assertEquals(
+                "サーバーエラーが発生しました($s)。時間を空けてお試しください。",
+                ListingErrorText.message(http(s, "<html>x</html>"), true),
+            )
+        }
+        // 502 でサーバーの message があるときは今のまま。
+        assertEquals("Amazonでの処理に失敗しました(理由)", ListingErrorText.message(http(502, json("理由")), true))
+        // 出品以外は従来の文言。
+        assertEquals("サーバーエラーが発生しました(500)。時間を空けてお試しください。", ListingErrorText.message(http(500, ""), false))
+        assertEquals("サーバーエラーが発生しました(502)。時間を空けてお試しください。", ListingErrorText.message(http(502, ""), false))
     }
 }

@@ -319,6 +319,7 @@ private fun ListingSection(state: PurchaseFormViewModel.UiState, vm: PurchaseFor
         SyncedTextField(
             state.sku, vm::setSku, stringResource(R.string.purchase_form_sku), maxLines = 3, singleLine = false, noNewline = true,
             supportingText = state.skuWarning,
+            errorNotice = state.skuNotice,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false),
             textStyle = MaterialTheme.typography.bodySmall,
         )
@@ -451,6 +452,8 @@ private fun SyncedTextField(
     /** 改行を入れさせない(SKU は 1 行の値。折り返して見せるだけ)。 */
     noNewline: Boolean = false,
     supportingText: String? = null,
+    /** 補足の上に、`error` の色で先に出す注意(あれば)。 */
+    errorNotice: String? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     textStyle: TextStyle = MaterialTheme.typography.bodyLarge,
 ) {
@@ -472,7 +475,16 @@ private fun SyncedTextField(
         maxLines = maxLines,
         singleLine = singleLine,
         keyboardOptions = keyboardOptions,
-        supportingText = supportingText?.let { { Text(it) } },
+        supportingText = if (supportingText == null && errorNotice == null) {
+            null
+        } else {
+            {
+                Column {
+                    errorNotice?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    supportingText?.let { Text(it) }
+                }
+            }
+        },
         modifier = modifier.fillMaxWidth().padding(vertical = 4.dp),
     )
 }

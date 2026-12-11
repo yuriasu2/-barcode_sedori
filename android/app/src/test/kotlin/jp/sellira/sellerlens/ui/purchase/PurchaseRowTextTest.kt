@@ -55,4 +55,11 @@ class PurchaseRowTextTest {
         assertEquals("SKU:L-9", PurchaseRowText.sku(bare.copy(isListed = true, sku = "EDITED", listedSku = "L-9")))
         assertEquals("SKU:S-1", PurchaseRowText.sku(bare.copy(isListed = true, sku = "S-1")))
     }
+
+    @Test fun unconfirmedShownOnlyForUnlistedWithMarker() {
+        assertEquals("出品結果未確認", PurchaseRowText.unconfirmed(bare.copy(unconfirmedSubmitSku = "S-1")))
+        assertNull(PurchaseRowText.unconfirmed(bare))
+        assertNull(PurchaseRowText.unconfirmed(bare.copy(unconfirmedSubmitSku = "")))
+        assertNull(PurchaseRowText.unconfirmed(bare.copy(unconfirmedSubmitSku = "S-1", isListed = true, listedSku = "S-1")))
+    }
 }

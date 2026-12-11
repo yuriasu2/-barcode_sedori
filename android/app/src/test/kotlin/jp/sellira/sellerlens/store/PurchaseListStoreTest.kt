@@ -384,4 +384,31 @@ class PurchaseListStoreTest {
         assertNull(reloaded.loadIssue.value)
         assertFalse(reloaded.loadNoticePending.value)
     }
+
+    @Test fun markListedClearsUnconfirmedSubmitSku() = runTest {
+        val s = store()
+        s.load()
+        s.add(draft("a"))
+        assertTrue(s.update("a") { it.copy(sku = "S-1", unconfirmedSubmitSku = "S-1") })
+        assertEquals("S-1", s.items.value.first { it.id == "a" }.unconfirmedSubmitSku)
+        assertTrue(s.markListed("a", "S-1", 5L))
+        assertNull(s.items.value.first { it.id == "a" }.unconfirmedSubmitSku)
+        assertNull(store().also { it.load() }.items.value.first { it.id == "a" }.unconfirmedSubmitSku)
+    }
+
+    @Test fun unconfirmedSubmitSkuSurvivesReloadAndOldJsonStillLoads() = runTest {
+        val s = store()
+        s.load()
+        s.add(draft("a"))
+        s.update("a") { it.copy(sku = "S-1", unconfirmedSubmitSku = "S-1") }
+        assertEquals("S-1", store().also { it.load() }.items.value.single().unconfirmedSubmitSku)
+        // 印の項目が無い古い形(キー自体が無い)
+        val text = File(dir, "items.json").readText()
+        assertTrue(text.contains("unconfirmedSubmitSku"))
+        File(dir, "items.json").writeText(text.replace(Regex(",?\\s*\"unconfirmedSubmitSku\"\\s*:\\s*\"[^\"]*\""), ""))
+        assertFalse(File(dir, "items.json").readText().contains("unconfirmedSubmitSku"))
+        val old = store().also { it.load() }
+        assertEquals(listOf("a"), old.ids())
+        assertNull(old.items.value.single().unconfirmedSubmitSku)
+    }
 }
