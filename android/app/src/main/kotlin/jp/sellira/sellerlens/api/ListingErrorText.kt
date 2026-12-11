@@ -10,7 +10,7 @@ import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.SSLPeerUnverifiedException
 
 @Serializable
-private data class ListingErrorBody(val message: String? = null)
+private data class ListingErrorBody(val error: String? = null, val message: String? = null)
 
 /** 出品まわり(手数料見積り・出品制限・出品)の失敗を画面に出す日本語にする。秘密値・応答の全文は出さない。 */
 object ListingErrorText {
@@ -81,10 +81,16 @@ object ListingErrorText {
      */
     fun submissionMayHaveReached(error: Throwable): Boolean = when (error) {
         is ApiError.Underlying -> causes(error).none { it in NOT_SENT }
-        is ApiError.Http -> error.status !in listOf(400, 401, 403, 429, 503)
+        // 「送っていない」と言えるのは、アプリのサーバー自身が(error つきの JSON で)断ったときだけ。基盤の 503・429 などは届いたかもしれない。
+        is ApiError.Http -> !(error.status in listOf(400, 401, 403, 429, 503) && isAppServerJson(error.body))
         is ApiError.Decoding -> true
         is ApiError.RateLimited, is ApiError.QuotaExceeded, is ApiError.KeepaBusy, is ApiError.InvalidBaseUrl -> false
         else -> true
+    }
+
+    private fun isAppServerJson(body: String): Boolean {
+        val code = runCatching { apiJson.decodeFromString(ListingErrorBody.serializer(), body).error }.getOrNull()
+        return !code.isNullOrEmpty()
     }
 
     /** 本文が JSON で `message` が空でないとき、その先頭 200 文字。 */

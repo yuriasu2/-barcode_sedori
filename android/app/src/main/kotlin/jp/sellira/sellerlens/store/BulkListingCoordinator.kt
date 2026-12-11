@@ -196,12 +196,21 @@ class BulkListingCoordinator(
             if (purchaseList.items.value.any { it.id != id && it.isListed && it.listedSku == sku }) {
                 return fail(title, "SKUが重複しています(出品済みの商品と同じSKU)")
             }
+            if (purchaseList.items.value.any { it.id != id && !it.isListed && it.unconfirmedSubmitSku == sku }) {
+                return fail(title, "SKUが重複しています(出品結果が未確認の商品と同じSKU)")
+            }
+        }
+        // 前回の結果が未確認の SKU と違う SKU では出さない(前回のが Amazon に載っていると二重出品になる。印も消さない)。
+        val previous = item.unconfirmedSubmitSku
+        if (!previous.isNullOrEmpty() && previous != sku) {
+            return fail(title, "前回の出品結果を確認できていません。SKUを前回の値に戻してから、もう一度出品してください。")
         }
         // 7. 送る前に、SKU と「出品結果未確認」の印を保存する(保存できなければ送らない)。
         //    自動で作った SKU を保存しないと、やり直しで別の SKU になり二重出品になりうる。
         //    印が無いと、結果が分からないまま SKU が変わる(数量を変えるなど)ことに気づけない。
         val saved = purchaseList.update(id) { current ->
             when {
+                !current.unconfirmedSubmitSku.isNullOrEmpty() && current.unconfirmedSubmitSku != sku -> current
                 current.sku?.isBlank() != false -> current.copy(sku = sku, unconfirmedSubmitSku = sku)
                 current.sku.trim() == sku -> current.copy(unconfirmedSubmitSku = sku)
                 else -> current

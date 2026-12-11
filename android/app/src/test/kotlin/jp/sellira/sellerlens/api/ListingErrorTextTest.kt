@@ -173,7 +173,13 @@ class ListingErrorTextTest {
         for (cause in listOf(SocketTimeoutException("t"), InterruptedIOException("t"), IOException("eof"), java.net.SocketException("reset"))) {
             assertTrue(ListingErrorText.submissionMayHaveReached(ApiError.Underlying(cause)))
         }
-        for (s in listOf(400, 401, 403, 429, 503)) assertFalse("$s", ListingErrorText.submissionMayHaveReached(http(s, "")))
+        for (s in listOf(400, 401, 403, 429, 503)) {
+            // アプリのサーバーの JSON(error あり)だけが「送っていない」。
+            assertFalse("$s", ListingErrorText.submissionMayHaveReached(http(s, json("x"))))
+            assertTrue("$s html", ListingErrorText.submissionMayHaveReached(http(s, "<html>x</html>")))
+            assertTrue("$s {}", ListingErrorText.submissionMayHaveReached(http(s, "{}")))
+            assertTrue("$s empty error", ListingErrorText.submissionMayHaveReached(http(s, """{"error":"","message":"m"}""")))
+        }
         for (s in listOf(500, 502, 404, 504, 418)) assertTrue("$s", ListingErrorText.submissionMayHaveReached(http(s, "")))
         assertTrue(ListingErrorText.submissionMayHaveReached(ApiError.Decoding(RuntimeException("x"))))
         assertFalse(ListingErrorText.submissionMayHaveReached(ApiError.RateLimited(null)))
@@ -197,11 +203,12 @@ class ListingErrorTextTest {
             "サーバーエラーが発生しました(502)。出品できたか確認できていません。時間を空けてもう一度出品してください(同じSKUなら二重には出品されません)。",
             ListingErrorText.message(http(502, "<html>x</html>"), true),
         )
-        // 送っていないと言える失敗(サーバーの message が無い 403・429・503)は従来の文言のまま。
+        // JSON でない 403・429・503(基盤の応答)は届いたかもしれない。error ありで message が無いものは従来の文言。
         for (s in listOf(403, 429, 503)) {
+            assertEquals(ListingErrorText.resultUnknownHttp(s), ListingErrorText.message(http(s, "<html>x</html>"), true))
             assertEquals(
                 "サーバーエラーが発生しました($s)。時間を空けてお試しください。",
-                ListingErrorText.message(http(s, "<html>x</html>"), true),
+                ListingErrorText.message(http(s, """{"error":"x"}"""), true),
             )
         }
         // 502 でサーバーの message があるときは今のまま。

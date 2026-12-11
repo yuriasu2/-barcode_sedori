@@ -455,6 +455,22 @@ class PurchaseFormViewModelTest {
     }
 
     @Test
+    fun noticeAsksToRestorePreviousSkuWhenSavedSkuDiffersFromMarker() {
+        val item = seedEdit { it.copy(sku = "B-2", unconfirmedSubmitSku = "A-1") }
+        val vm = newVm(PurchaseFormRequest.Edit(item.id))
+        val expected = "前回の出品結果を確認できていません。前回のSKU(A-1)に戻してから、もう一度出品してください。"
+        assertEquals(expected, vm.ui().skuNotice)
+        // フォームを開いている間は変えない(SKU を手で戻しても)。
+        vm.setSku("A-1")
+        assertEquals(expected, vm.ui().skuNotice)
+        val same = seedEdit { it.copy(id = "s2", sku = "A-1", unconfirmedSubmitSku = "A-1") }
+        assertEquals(
+            "前回の出品結果を確認できていません。SKUを変えずにもう一度出品してください(SKUを変えると二重に出品されることがあります)。",
+            newVm(PurchaseFormRequest.Edit(same.id)).ui().skuNotice,
+        )
+    }
+
+    @Test
     fun skuNoticeOnlyForUnlistedUnconfirmedItems() {
         assertNull(newVm(PurchaseFormRequest.New(draft())).ui().skuNotice)
         val listed = seedEdit { it.copy(id = "l1", sku = "S", isListed = true, listedSku = "S", unconfirmedSubmitSku = "S") }

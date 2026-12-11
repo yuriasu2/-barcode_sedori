@@ -181,7 +181,7 @@ class PurchaseFormViewModel(
                 supplierOptions = if (saved != null && saved !in suppliers) suppliers + saved else suppliers,
                 memo = source.memo ?: "",
                 fees = FeesState.Idle, grossProfit = null, restriction = RestrictionState.Hidden,
-                skuWarning = null, skuNotice = if (isUnconfirmed) SKU_UNCONFIRMED_NOTICE else null,
+                skuWarning = null, skuNotice = if (!isUnconfirmed) null else if (source.sku?.trim() == source.unconfirmedSubmitSku) SKU_UNCONFIRMED_NOTICE else restoreNotice(source.unconfirmedSubmitSku.orEmpty()),
                 canSave = false, isSaving = false, saveFailed = false, isDone = false,
             )
         }
@@ -438,6 +438,8 @@ class PurchaseFormViewModel(
     private companion object {
         const val MIN_QUANTITY = 1
         const val MAX_QUANTITY = 99
+        fun restoreNotice(previousSku: String) =
+            "前回の出品結果を確認できていません。前回のSKU($previousSku)に戻してから、もう一度出品してください。"
         const val SKU_UNCONFIRMED_NOTICE =
             "前回の出品結果を確認できていません。SKUを変えずにもう一度出品してください(SKUを変えると二重に出品されることがあります)。"
         const val SKU_WARNING = "SKUは半角の英数字と . _ - で、40文字以内にしてください(このままでは出品できません)"

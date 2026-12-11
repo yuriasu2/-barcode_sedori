@@ -759,21 +759,75 @@ class BulkListingCoordinatorTest {
 
     @Test
     fun http400And401And503ClearUnconfirmed() {
-        seed(item("a"), item("b"), item("c"))
-        val statuses = mapOf("B0a" to 400, "B0b" to 401, "B0c" to 503)
+        seed(item("a"), item("b"), item("c"), item("d"), item("e"))
+        val statuses = mapOf("B0a" to 400, "B0b" to 401, "B0c" to 503, "B0d" to 403, "B0e" to 429)
         submitHandler = { asin, _ -> json("""{"error":"x","message":"理由"}""", statuses.getValue(asin)) }
         val c = newCoordinator()
-        val first = runAll(c, "a")
-        assertFalse(first.aborted)
-        c.acknowledgeResult()
-        assertTrue(runAll(c, "b").aborted)
-        c.acknowledgeResult()
-        assertTrue(runAll(c, "c").aborted)
-        for (id in listOf("a", "b", "c")) {
+        for (id in listOf("a", "b", "c", "d", "e")) {
+            runAll(c, id)
+            c.acknowledgeResult()
+        }
+        for (id in listOf("a", "b", "c", "d", "e")) {
             assertNotNull(byId(id).sku)
-            assertNull(byId(id).unconfirmedSubmitSku)
+            assertNull(id, byId(id).unconfirmedSubmitSku)
             assertFalse(byId(id).isListed)
         }
+    }
+
+    @Test
+    fun nonJsonGatewayStatusKeepsUnconfirmedAndAborts() {
+        seed(item("a"), item("b"))
+        submitHandler = { _, _ -> json("<html>Service Unavailable</html>", 503) }
+        val result = runAll(newCoordinator(), "a", "b")
+        assertTrue(result.aborted)
+        assertEquals(
+            "サーバーエラーが発生しました(503)。出品できたか確認できていません。時間を空けてもう一度出品してください(同じSKUなら二重には出品されません)。",
+            result.failures.single().reason,
+        )
+        assertEquals(sentSku(0), byId("a").unconfirmedSubmitSku)
+        assertEquals(1, result.notRunCount)
+    }
+
+    @Test
+    fun resubmitWithDifferentSkuIsBlockedAndKeepsMarker() {
+        seed(item("a", sku = "B-SKU").copy(unconfirmedSubmitSku = "A-SKU"), item("b"))
+        val result = runAll(newCoordinator(), "a", "b")
+        assertEquals(
+            BulkListingCoordinator.Failure("商品a", "前回の出品結果を確認できていません。SKUを前回の値に戻してから、もう一度出品してください。"),
+            result.failures.single(),
+        )
+        assertFalse(result.aborted)
+        assertEquals(1, result.successCount)
+        assertTrue(events.none { it == submitFor("a") })
+        assertEquals("A-SKU", byId("a").unconfirmedSubmitSku)
+        assertEquals("B-SKU", byId("a").sku)
+        assertTrue(byId("b").isListed)
+    }
+
+    @Test
+    fun markerSetByAnotherOperationIsNotOverwritten() {
+        seed(item("a", sku = "B-SKU"))
+        // 制限の確認の通信中に、別の操作で前回の印(別の SKU)が付く。
+        restrictionsHandler = { _ ->
+            runBlocking { store.update("a") { it.copy(unconfirmedSubmitSku = "A-SKU") } }
+            json("""{"restricted":false}""")
+        }
+        val result = runAll(newCoordinator(), "a")
+        assertEquals("商品の内容が変更されました。もう一度出品してください。", result.failures.single().reason)
+        assertTrue(events.none { it.startsWith("S:") })
+        assertEquals("A-SKU", byId("a").unconfirmedSubmitSku)
+    }
+
+    @Test
+    fun duplicateOfAnotherUnconfirmedMarkerIsBlockedOnlyWhenPreventing() {
+        seed(item("a", sku = "DUP-1").copy(unconfirmedSubmitSku = "DUP-1"), item("b", sku = "DUP-1"))
+        val result = runAll(newCoordinator(), "b")
+        assertEquals("SKUが重複しています(出品結果が未確認の商品と同じSKU)", result.failures.single().reason)
+        assertTrue(events.none { it.startsWith("S:") })
+        listing.setPreventDuplicateSku(false)
+        val c = newCoordinator()
+        val off = runAll(c.also { it.acknowledgeResult() }, "b")
+        assertEquals(1, off.successCount)
     }
 
     @Test
