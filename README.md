@@ -257,7 +257,9 @@ xcodebuild -project ios/BarcodeSedori/BarcodeSedori.xcodeproj \
 
 ### Android アプリ
 
-必要なもの(この Mac には次を導入済み): Homebrew の `openjdk@17`、`gradle`、cask `android-commandlinetools`。Android SDK は `sdkmanager` で次を入れています: `platform-tools`、`platforms;android-36`、`platforms;android-37.1`、`build-tools;36.1.0`、`emulator`、システムイメージ `system-images;android-36;google_apis;arm64-v8a`。エミュレータ(AVD)の名前は `sellerlens_api36` です。
+必要なもの(この Mac には次を導入済み): Homebrew の `openjdk@17`、`gradle`、cask `android-commandlinetools`。Android SDK は `sdkmanager` で次を入れています: `platform-tools`、`platforms;android-36`、`platforms;android-37.1`、`build-tools;36.1.0`、`emulator`、システムイメージ `system-images;android-36;google_apis;arm64-v8a` と `system-images;android-26;google_apis;arm64-v8a`(対応下限の Android 8 の確認用。展開後 約 3.2GB)。エミュレータ(AVD)の名前は `sellerlens_api36`(Android 16)と `sellerlens_api26`(Android 8)です。
+
+バックアップ・復元の確認(`data_extraction_rules.xml`・`full_backup_content.xml`): アプリを起動した状態で `adb shell bmgr enable true` → `adb shell bmgr transport <local transport>`(API 36 は `com.android.localtransport/.LocalTransport`、API 26 は `android/com.android.internal.backup.LocalTransport`。`bmgr list transports` で確認)→ `adb shell bmgr backupnow jp.sellira.sellerlens` → `adb uninstall` → `adb install` → `adb shell bmgr restore 1 jp.sellira.sellerlens`(`bmgr list sets` が示す番号)。アプリが停止状態(`force-stop` 直後)だと API 26 は「Backup is not allowed」を返すので、先に起動しておく。終わったら `bmgr enable false` と元の transport(`bmgr list transports` の `*`。API 36 は `com.google.android.gms/.backup.BackupTransportService`)へ戻す。復元後は履歴・仕入れリスト・設定が残り、`secure_store.xml`・`graphs-v2` は無く、Amazon 連携は「再連携が必要です」になる。
 
 ```bash
 cd android
@@ -354,7 +356,7 @@ cd android && source scripts/env.sh
 ./gradlew connectedDebugAndroidTest  # Keystore の暗号化テスト。エミュレータ(または実機)が起動している必要がある
 ```
 
-単体テストは 1000 件(2026-12-11 時点でそのコミットではすべて成功)。コミット前は `./gradlew testDebugUnitTest assembleDebug assembleRelease lint -q` で、リリースビルドも通します(lint の既知の指摘は 1 件: androidx.core の新しい版がある `GradleDependency`(版は上げていない))。
+単体テストは 1000 件(2026-12-11 時点でそのコミットではすべて成功)。コミット前は `./gradlew testDebugUnitTest assembleDebug assembleRelease lint -q` で、リリースビルドも通します(lint の既知の指摘は、新しい版が出たことを知らせる種類だけ(`GradleDependency`・`AndroidGradlePluginVersion`・`NewerVersionAvailable`。件数は外の版の公開で変わる。依存の版は上げていない))。
 
 アプリのアイコン(adaptive icon の前景 PNG と Play ストア用 512px)は、iOS のアイコン画像から次のコマンドで作り直せます(追加の導入は不要。背景のグラデーションの2色が標準出力に出るので、`res/drawable/ic_launcher_background.xml` の色と合わせます。最後の引数は確認用の見本の出力先で、リポジトリの外のフォルダを指定します): `xcrun swift android/scripts/make_icon.swift ios/BarcodeSedori/Assets.xcassets/AppIcon.appiconset/AppIcon1024.png android/app/src/main/res design/android <見本の出力先>`
 
@@ -531,6 +533,7 @@ LP(sellira.jp、プライバシーポリシー、お知らせページ、お問�
 
 新しいものを上に追記します(日付、1〜2行)。
 
+- 2026-12-11 Android 版を Android 8(API 26)のエミュレータで初めて確認し、バックアップからの復元(API 26・36)も実機相当で確認: `connectedDebugAndroidTest` 12 件成功、主な流れ・縮小版・暗い画面と最大文字も起動して通った(コードは変更なし)。復元後は履歴・仕入れリストが残り、秘密値・保存グラフは消えて「再連携が必要です」になる。API 26 だけ、検索欄が自動で入力状態になる現象を確認(詳細は段階5 Task 3 の報告)。
 - 2026-12-11 Android 版のアプリアイコンを追加: iOS のアイコン画像の虫眼鏡を円で切り抜いた adaptive icon(前景 PNG 5 密度 + 青のグラデーションの背景)と Play ストア用 512px(`design/android/`)。作り直し用に `android/scripts/make_icon.swift` を追加し、lint の `MissingApplicationIcon` が解消した。
 - 2026-12-11 Android 版にリリース署名の設定を追加: `local.properties` の `release.*` 4項目が揃えば `assembleRelease` が署名付き APK を作り、ストア用の `bundleRelease` は ID・キー・署名が欠けている(テスト用 AdMob ID のまま、鍵がリポジトリの中・相対パス・無いファイルを含む)と項目名だけを挙げて中止する。`local.properties` を UTF-8 で読むよう修正。16KB ページ(arm64-v8a・x86_64 の .so が 16384 整列)を段階3 の SDK 追加後に再確認。
 - 2026-12-11 Android 版の一括出品で、結果が確認できなかった項目に「出品結果未確認」の印を残すようにした(送る直前に保存し、受理・INVALID・届いていない失敗で消す。行に警告表示、編集フォームは SKU を自動で作り直さず注意書き)。SKU が変わって二重出品になるのを防ぐ。iOS と違う点。
