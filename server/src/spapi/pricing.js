@@ -53,6 +53,21 @@ async function searchCatalogItems(identifier, credentials) {
 }
 
 /**
+ * getCatalogItem を呼び出す(ASIN指定。電池・危険物の申告属性とproductTypeの確認用)。
+ */
+async function getCatalogItemDangerousGoods(asin, credentials) {
+  return callSpApi({
+    method: 'GET',
+    path: `/catalog/2022-04-01/items/${encodeURIComponent(asin)}`,
+    query: {
+      marketplaceIds: getMarketplaceId(),
+      includedData: 'attributes,productTypes,summaries',
+    },
+    credentials,
+  });
+}
+
+/**
  * getMyFeesEstimates をバッチ呼び出しする。
  * @param {Array<{asin: string, price: number, identifier: string, isAmazonFulfilled?: boolean, shipping?: number}>} items
  *   isAmazonFulfilled未指定の項目は従来通りtrue扱い(既存呼び出し元の挙動を変えないため)。
@@ -174,6 +189,7 @@ function extractOffersSummary(offersResponse, condition) {
 module.exports = {
   getItemOffers,
   searchCatalogItems,
+  getCatalogItemDangerousGoods,
   getMyFeesEstimatesBatch,
   fallbackFees,
   extractOffersSummary,

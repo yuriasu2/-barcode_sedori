@@ -116,6 +116,17 @@ final class PurchaseFormViewModel: ObservableObject {
             startFeesFetch()
         }
     }
+    /// FBA出品時の危険物規制の申告('none' | 'applicable')。FBAトグルONのときだけ画面に出す。
+    /// 新規追加時はカタログ情報(onAppearで取得)から既定を決め、取得前・失敗時は'none'。
+    @Published var dgHazmat: String
+    /// FBA出品時の電池の申告('none' | 'required')。
+    @Published var dgBatteries: String
+    /// 「電池・危険物に該当しないか確認してください」の注意を出すか(新規追加時のカタログ確認結果)。
+    @Published private(set) var dgShowsCaution = false
+    /// どちらかが「あり」か。ありならアプリからFBA出品できない(保存は可能)。
+    var dgBlocksFbaListing: Bool {
+        useFba && DangerousGoodsDeclaration(hazmat: dgHazmat, batteries: dgBatteries).hasDangerousGoods
+    }
     /// 仕入れ価格(円)。利益セクションの入力値。
     @Published var purchasePrice: Int?
     /// 発送費用(円)。自分が実際に払う発送コスト。利益セクションの入力値。
@@ -307,6 +318,8 @@ final class PurchaseFormViewModel: ObservableObject {
             self.sku = generatedSku
             self.lastAutoSku = generatedSku
             self.useFba = settings.purchaseUseFbaDefault
+            self.dgHazmat = "none"
+            self.dgBatteries = "none"
             // 前回入力した仕入れ価格から始める(同じ値段の物を続けて登録することが多いため)。
             self.purchasePrice = settings.purchaseLastPurchasePrice
             // FBA時は配送料収入も発送費用も発生しないため0で始める。
@@ -336,6 +349,10 @@ final class PurchaseFormViewModel: ObservableObject {
             self.lastAutoSku = generatedSku
             let initialUseFba = numberedItem.useFba ?? settings.purchaseUseFbaDefault
             self.useFba = initialUseFba
+            // 旧データ(未保存)はnone扱い。
+            let savedDg = numberedItem.dangerousGoods
+            self.dgHazmat = savedDg.hazmat
+            self.dgBatteries = savedDg.batteries
             self.purchasePrice = numberedItem.purchasePrice
             // 未保存(旧データ)は設定のデフォルトで補うが、FBAなら配送料・発送費用とも0とする。
             self.shippingCost =
@@ -404,6 +421,24 @@ final class PurchaseFormViewModel: ObservableObject {
     func onAppear() {
         startRestrictionCheck()
         startFeesFetch()
+        startDangerousGoodsCheck()
+    }
+
+    /// 新規追加時だけ、カタログの電池・危険物情報で申告の既定を決める(Pro+SP-API連携済みのみ)。
+    /// 編集時は保存済みの選択を尊重するため呼ばない。ユーザーが先に触っていても、
+    /// 「あり」と分かった場合だけ安全側に倒す(なしへは戻さない)。
+    /// 取得失敗は不明扱いで既定「なし」のまま注意の1行だけ出す。
+    private func startDangerousGoodsCheck() {
+        guard case .add = mode, entitlements.isPro && settings.isListingReady else { return }
+        let checkAsin = asin
+        Task { [weak self] in
+            guard let self else { return }
+            let info = try? await self.apiClient.dangerousGoodsInfo(asin: checkAsin)
+            let defaults = DangerousGoodsDeclaration.defaults(from: info)
+            if defaults.hazmat == "applicable" { self.dgHazmat = defaults.hazmat }
+            if defaults.batteries == "required" { self.dgBatteries = defaults.batteries }
+            self.dgShowsCaution = DangerousGoodsDeclaration.shouldShowCaution(from: info)
+        }
     }
 
     /// 「再確認」ボタンからの再チェック(failed時)。挙動はstartRestrictionCheckと同じ。
@@ -595,6 +630,8 @@ final class PurchaseFormViewModel: ObservableObject {
             itemToAdd.conditionNote = conditionNote
             itemToAdd.sku = trimmedSku
             itemToAdd.useFba = useFba
+            itemToAdd.dgHazmat = dgHazmat
+            itemToAdd.dgBatteries = dgBatteries
             itemToAdd.purchasePrice = purchasePrice
             itemToAdd.shippingCost = shippingCost
             itemToAdd.shippingIncome = shippingIncome
@@ -613,6 +650,8 @@ final class PurchaseFormViewModel: ObservableObject {
                 conditionNote: conditionNote,
                 sku: trimmedSku,
                 useFba: useFba,
+                dgHazmat: dgHazmat,
+                dgBatteries: dgBatteries,
                 purchasePrice: purchasePrice,
                 shippingCost: shippingCost,
                 shippingIncome: shippingIncome,
@@ -769,6 +808,40 @@ struct PurchaseFormView: View {
                 Stepper("数量: \(viewModel.quantity)", value: $viewModel.quantity, in: 1...99)
 
                 Toggle("FBAを利用", isOn: $viewModel.useFba)
+
+                // FBA出品ではAmazonが危険物規制・電池の申告を必須とするため、FBAのときだけ選ばせる。
+                if viewModel.useFba {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("危険物・電池(FBA)")
+                            .font(.footnote)
+                            .foregroundColor(.secondary)
+                        HStack {
+                            Text("危険物")
+                            Picker("危険物", selection: $viewModel.dgHazmat) {
+                                Text("該当しない").tag("none")
+                                Text("該当する").tag("applicable")
+                            }
+                            .pickerStyle(.segmented)
+                        }
+                        HStack {
+                            Text("電池")
+                            Picker("電池", selection: $viewModel.dgBatteries) {
+                                Text("なし").tag("none")
+                                Text("あり(電池が必要・付属を含む)").tag("required")
+                            }
+                            .pickerStyle(.segmented)
+                        }
+                        if viewModel.dgBlocksFbaListing {
+                            Text(DangerousGoodsDeclaration.unsupportedMessage)
+                                .font(.footnote)
+                                .foregroundColor(.orange)
+                        } else if viewModel.dgShowsCaution {
+                            Text(DangerousGoodsDeclaration.cautionMessage)
+                                .font(.footnote)
+                                .foregroundColor(.orange)
+                        }
+                    }
+                }
             }
 
             purchaseInfoSection

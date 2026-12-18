@@ -65,7 +65,7 @@ Android 版は段階5 まで実装済みです(検索・バーコードと OCR �
 ### Amazon への出品(Pro かつ要連携)
 
 - 出品制限の事前チェック(`GET /api/listings/restrictions`)。検索結果にバッジ、仕入れフォームに制限あり/出品可能を表示。解除申請リンクも出す。
-- 単品出品と一括出品(進捗表示付き)。Listings Items API の `putListingsItem` を `LISTING_OFFER_ONLY` で呼ぶ(`POST /api/listings`)。FBA は `AMAZON_JP`、自己発送は `DEFAULT`。納品プランの作成はセラーセントラルで行う。
+- 単品出品と一括出品(進捗表示付き)。Listings Items API の `putListingsItem` を `LISTING_OFFER_ONLY` で呼ぶ(`POST /api/listings`)。FBA は `AMAZON_JP`、自己発送は `DEFAULT`。納品プランの作成はセラーセントラルで行う。FBA出品には危険物規制・電池の申告(仕入れフォームの「危険物・電池(FBA)」。既定は該当しない・なし)を送り、「あり」の商品はアプリから出品できずセラーセントラルへ案内する。
 - 一括出品が全件成功したときがレビュー依頼の主トリガー。
 
 ### 無料枠・広告・課金まわり
@@ -536,6 +536,7 @@ LP(sellira.jp、プライバシーポリシー、お知らせページ、お問�
 
 新しいものを上に追記します(日付、1〜2行)。
 
+- 2026-12-18 FBA出品で危険物規制・電池の申告を送るよう対応(Amazonの「危険物規制」「電池本体、電池が必要な商品」必須エラーの解消)。既定は「該当しない・電池なし」で、カタログ上で電池・危険物ありの商品は既定を「あり」にしてアプリからのFBA出品を止め、Seller Centralを案内する(`GET /api/listings/dangerous-goods`、`POST /api/listings` の `dangerousGoods`、ありは422 `dangerous_goods_unsupported`。アプリが「なし」で送ってもサーバー側でカタログを確認し、電池・危険物ありなら同じく422。取得失敗時は止めない)。サーバー未デプロイ・iOSは次のビルドから。Android未対応。
 - 2026-12-11 サーバーの `main`(`d9e4c89` と同じ `server/`)を本番の Worker `barcode-sedori-api`(`api.sellira.jp`)へデプロイ(Version `0c352d95-cd21-41f8-b14c-7619457161ab`、前は `a2f47f16-f55b-4f9d-a195-42bcd0559c69`)。Android 向けのサーバー変更(Google Play の購入検証・プラットフォーム別の広告設定・Amazon 連携の戻りの暗号化・Google 検証の回数制限)が本番に入った。`/health` 200、`/api/ads`(iOS)は出す前と同一、`platform=android` は空の設定、`/api/billing/session` は iOS の形で 200・Android の形で 503 `billing_unavailable`。Google Play の Secrets 2つと KV `config-android` は未作成。デプロイ後に持ち主が iPhone(公開中の iOS 版)で検索1回・Pro の表示・広告の表示・Amazon 連携済みの表示を確認し、問題なし。さらに TestFlight の版(本番サーバーにつながり、購入はサンドボックス)で「購入を復元」を行い、問題なし(Apple の購入・復元の入口 `/api/billing/verify` と資格の発行を新しいコードで通した。Apple の本番環境での新規購入は未確認)。
 
 - 2026-12-11 サーバーの `main`(`d9e4c89`)をステージングの Worker `barcode-sedori-api-staging` へデプロイ(Version `9103759b-fc45-498c-9880-e2018e4a5c30`、前は `f6c648e6-4240-48a6-a88d-23d5da0ccd1b`)。`/health` 200、`/api/ads` は `platform` なし・`platform=android` とも 200 で空の設定、`/api/billing/session` は iOS の形で 200・Android の形は Google の Secrets 未登録のため 503 `billing_unavailable`(想定どおり)。ステージングの Secrets は課金用5つのみ(Keepa・Amazon 連携・Google Play 用は無い)。本番は未デプロイ。

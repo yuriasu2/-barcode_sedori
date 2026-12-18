@@ -125,7 +125,14 @@ final class BulkListingViewModel: ObservableObject {
             let conditionNote = numberedItem.conditionNote ?? settings.listingTemplate(for: condition)
             let quantity = numberedItem.quantity ?? 1
             // FBA利用はアイテムの保存値優先、未保存(旧データ含む)は設定タブのデフォルトに従う。
-            let fulfillmentChannel = (item.useFba ?? settings.purchaseUseFbaDefault) ? "AMAZON_JP" : "DEFAULT"
+            let isFba = item.useFba ?? settings.purchaseUseFbaDefault
+            let fulfillmentChannel = isFba ? "AMAZON_JP" : "DEFAULT"
+            // FBAは危険物・電池の申告が必須。「あり」はアプリから出品できないためサーバーを呼ばず失敗にする。
+            let dangerousGoods: DangerousGoodsDeclaration? = isFba ? item.dangerousGoods : nil
+            if let dangerousGoods, dangerousGoods.hasDangerousGoods {
+                failures.append(FailureEntry(title: title, reason: DangerousGoodsDeclaration.unsupportedMessage))
+                continue
+            }
 
             // 実際に出品を試みる分だけ「使用済みSKU」として記録する。
             usedSkus.insert(sku)
@@ -138,7 +145,8 @@ final class BulkListingViewModel: ObservableObject {
                     price: price,
                     quantity: quantity,
                     conditionNote: conditionNote,
-                    fulfillmentChannel: fulfillmentChannel
+                    fulfillmentChannel: fulfillmentChannel,
+                    dangerousGoods: dangerousGoods
                 ))
                 if result.isAccepted {
                     purchaseList.markListed(id: item.id, sku: sku)

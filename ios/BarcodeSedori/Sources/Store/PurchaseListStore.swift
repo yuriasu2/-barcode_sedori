@@ -149,6 +149,8 @@ final class PurchaseListStore: ObservableObject {
         conditionNote: String,
         sku: String,
         useFba: Bool? = nil,
+        dgHazmat: String? = nil,
+        dgBatteries: String? = nil,
         purchasePrice: Int? = nil,
         shippingCost: Int? = nil,
         shippingIncome: Int? = nil,
@@ -163,6 +165,8 @@ final class PurchaseListStore: ObservableObject {
         items[index].conditionNote = conditionNote
         items[index].sku = sku
         items[index].useFba = useFba
+        items[index].dgHazmat = dgHazmat
+        items[index].dgBatteries = dgBatteries
         items[index].purchasePrice = purchasePrice
         items[index].shippingCost = shippingCost
         items[index].shippingIncome = shippingIncome

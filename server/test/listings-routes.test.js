@@ -72,6 +72,9 @@ function mockFetch(handlers = {}) {
     if (u.includes('/listings/2021-08-01/items/')) {
       return handlers.putItem ? handlers.putItem(u, init, ok) : ok({ status: 'ACCEPTED', submissionId: 'sub-1', issues: [] });
     }
+    if (u.includes('/catalog/2022-04-01/items/')) {
+      return handlers.catalogItem ? handlers.catalogItem(u, ok) : ok({});
+    }
     if (u.includes('/products/fees/v0/feesEstimate')) {
       return handlers.feesEstimate ? handlers.feesEstimate(u, init, ok) : ok({ payload: [] });
     }
@@ -760,6 +763,231 @@ test('listings POST: fulfillmentChannel不正値は400', async () => {
       res
     );
     assert.equal(res.statusCode, 400);
+  });
+});
+
+// --- 危険物・電池の申告(FBA) ---
+
+const FBA_INPUT = {
+  asin: 'B000TEST',
+  sku: 'AMLZ-20260728-010',
+  conditionType: 'used_good',
+  price: 1500,
+  quantity: 1,
+  conditionNote: '',
+};
+
+async function postListing(body) {
+  const routes = freshRoutes();
+  const originalFetch = global.fetch;
+  let putBody = null;
+  global.fetch = mockFetch({
+    putItem: (u, init, ok) => {
+      putBody = JSON.parse(init.body);
+      return ok({ status: 'ACCEPTED', submissionId: 's', issues: [] });
+    },
+  });
+  try {
+    const res = createMockRes();
+    await routes.match('POST', '/api/listings').handler({ body, headers: PRO_HEADERS }, res);
+    return { res, putBody };
+  } finally {
+    global.fetch = originalFetch;
+  }
+}
+
+test('listings POST: FBA + dangerousGoods(none/none)は危険物規制・電池の属性を付ける', async () => {
+  await withEnv(ENV, async () => {
+    const { res, putBody } = await postListing({
+      ...FBA_INPUT,
+      fulfillmentChannel: 'AMAZON_JP',
+      dangerousGoods: { hazmat: 'none', batteries: 'none' },
+    });
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(putBody.attributes.supplier_declared_dg_hz_regulation, [
+      { value: 'not_applicable', marketplace_id: 'A1VC38T7YXB528' },
+    ]);
+    assert.deepEqual(putBody.attributes.batteries_required, [
+      { value: false, marketplace_id: 'A1VC38T7YXB528' },
+    ]);
+  });
+});
+
+test('listings POST: FBA + 電池あり/危険物ありは422でAmazonを呼ばない', async () => {
+  await withEnv(ENV, async () => {
+    for (const dg of [
+      { hazmat: 'none', batteries: 'required' },
+      { hazmat: 'applicable', batteries: 'none' },
+    ]) {
+      const { res, putBody } = await postListing({ ...FBA_INPUT, fulfillmentChannel: 'AMAZON_JP', dangerousGoods: dg });
+      assert.equal(res.statusCode, 422);
+      assert.equal(res.body.error, 'dangerous_goods_unsupported');
+      assert.equal(putBody, null);
+    }
+  });
+});
+
+test('listings POST: dangerousGoods無し(旧アプリ)と自己発送では属性を付けない', async () => {
+  await withEnv(ENV, async () => {
+    const a = await postListing({ ...FBA_INPUT, fulfillmentChannel: 'AMAZON_JP' });
+    assert.equal(a.res.statusCode, 200);
+    assert.equal(a.putBody.attributes.batteries_required, undefined);
+    assert.equal(a.putBody.attributes.supplier_declared_dg_hz_regulation, undefined);
+    const b = await postListing({ ...FBA_INPUT, dangerousGoods: { hazmat: 'none', batteries: 'none' } });
+    assert.equal(b.res.statusCode, 200);
+    assert.equal(b.putBody.attributes.batteries_required, undefined);
+    // 自己発送では申告ありでも422にせず属性も付けない(従来動作を変えない)。
+    const c = await postListing({ ...FBA_INPUT, dangerousGoods: { hazmat: 'none', batteries: 'required' } });
+    assert.equal(c.res.statusCode, 200);
+    assert.equal(c.putBody.attributes.batteries_required, undefined);
+  });
+});
+
+test('listings POST: dangerousGoodsの不正値は400', async () => {
+  await withEnv(ENV, async () => {
+    for (const dg of [{ hazmat: 'x', batteries: 'none' }, { hazmat: 'none', batteries: 'yes' }, 'none']) {
+      const { res } = await postListing({ ...FBA_INPUT, fulfillmentChannel: 'AMAZON_JP', dangerousGoods: dg });
+      assert.equal(res.statusCode, 400);
+    }
+  });
+});
+
+async function postFbaWithCatalog(catalogHandler) {
+  const routes = freshRoutes();
+  const originalFetch = global.fetch;
+  let putCalls = 0;
+  let catalogCalls = 0;
+  global.fetch = mockFetch({
+    catalogItem: (u, ok) => {
+      catalogCalls += 1;
+      return catalogHandler(ok);
+    },
+    putItem: (u, init, ok) => {
+      putCalls += 1;
+      return ok({ status: 'ACCEPTED', submissionId: 's', issues: [] });
+    },
+  });
+  try {
+    const route = routes.match('POST', '/api/listings');
+    const body = { ...FBA_INPUT, fulfillmentChannel: 'AMAZON_JP', dangerousGoods: { hazmat: 'none', batteries: 'none' } };
+    const res = createMockRes();
+    await route.handler({ body, headers: PRO_HEADERS }, res);
+    const res2 = createMockRes();
+    await route.handler({ body, headers: PRO_HEADERS }, res2);
+    return { res, res2, putCalls: () => putCalls, catalogCalls: () => catalogCalls };
+  } finally {
+    global.fetch = originalFetch;
+  }
+}
+
+test('listings POST: アプリが「なし」でもカタログが電池ありなら422でputしない(ASINキャッシュで2回目は再取得しない)', async () => {
+  await withEnv(ENV, async () => {
+    const r = await postFbaWithCatalog((ok) => ok({ attributes: { batteries_required: [{ value: true }] } }));
+    assert.equal(r.res.statusCode, 422);
+    assert.equal(r.res.body.error, 'dangerous_goods_unsupported');
+    assert.equal(r.res2.statusCode, 422);
+    assert.equal(r.putCalls(), 0);
+    assert.equal(r.catalogCalls(), 1);
+  });
+});
+
+test('listings POST: カタログが危険物該当でも422', async () => {
+  await withEnv(ENV, async () => {
+    const r = await postFbaWithCatalog((ok) =>
+      ok({ attributes: { supplier_declared_dg_hz_regulation: [{ value: 'ghs' }] } }));
+    assert.equal(r.res.statusCode, 422);
+    assert.equal(r.putCalls(), 0);
+  });
+});
+
+test('listings POST: カタログ取得失敗なら止めずに出品へ進む(失敗はキャッシュしない)', async () => {
+  await withEnv(ENV, async () => {
+    // 400はSP-APIクライアントがリトライしない失敗(テストを遅くしないため)。
+    const r = await postFbaWithCatalog(() => ({
+      ok: false,
+      status: 400,
+      json: async () => ({}),
+      text: async () => 'bad request',
+      headers: { get: () => null },
+    }));
+    assert.equal(r.res.statusCode, 200);
+    assert.equal(r.res2.statusCode, 200);
+    assert.equal(r.putCalls(), 2);
+    assert.equal(r.catalogCalls(), 2);
+  });
+});
+
+async function getDangerousGoods(catalogItem, headers = PRO_HEADERS) {
+  const routes = freshRoutes();
+  const originalFetch = global.fetch;
+  let url = null;
+  global.fetch = mockFetch({
+    catalogItem: (u, ok) => {
+      url = u;
+      if (catalogItem instanceof Error) throw catalogItem;
+      return ok(catalogItem);
+    },
+  });
+  try {
+    const res = createMockRes();
+    await routes
+      .match('GET', '/api/listings/dangerous-goods')
+      .handler({ query: { asin: 'B000TEST' }, headers }, res);
+    return { res, url };
+  } finally {
+    global.fetch = originalFetch;
+  }
+}
+
+test('dangerous-goods: 電池あり・危険物該当を解釈する', async () => {
+  await withEnv(ENV, async () => {
+    const { res, url } = await getDangerousGoods({
+      attributes: {
+        batteries_required: [{ value: true }],
+        supplier_declared_dg_hz_regulation: [{ value: 'not_applicable' }, { value: 'ghs' }],
+      },
+      productTypes: [{ productType: 'HEADPHONES' }],
+    });
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(res.body, { batteriesRequired: true, hazmat: 'applicable', productType: 'HEADPHONES', caution: false });
+    assert.ok(url.includes('includedData=attributes%2CproductTypes%2Csummaries') || url.includes('includedData=attributes,productTypes,summaries'));
+  });
+});
+
+test('dangerous-goods: 電池なし・全てnot_applicable', async () => {
+  await withEnv(ENV, async () => {
+    const { res } = await getDangerousGoods({
+      attributes: {
+        batteries_required: [{ value: false }],
+        supplier_declared_dg_hz_regulation: [{ value: 'not_applicable' }],
+      },
+      productTypes: [{ productType: 'BOOK' }],
+    });
+    assert.deepEqual(res.body, { batteriesRequired: false, hazmat: 'not_applicable', productType: 'BOOK', caution: false });
+  });
+});
+
+test('dangerous-goods: 属性なしはnull、電池系productTypeならcaution、そうでなければcautionなし', async () => {
+  await withEnv(ENV, async () => {
+    const a = await getDangerousGoods({ attributes: {}, productTypes: [{ productType: 'HEADPHONES' }] });
+    assert.deepEqual(a.res.body, { batteriesRequired: null, hazmat: null, productType: 'HEADPHONES', caution: true });
+    const b = await getDangerousGoods({ attributes: {}, productTypes: [{ productType: 'BOOK' }] });
+    assert.equal(b.res.body.caution, false);
+    const c = await getDangerousGoods({ attributes: { batteries_included: [{ value: true }] } });
+    assert.equal(c.res.body.batteriesRequired, true);
+    assert.equal(c.res.body.productType, null);
+  });
+});
+
+test('dangerous-goods: 非Proは403、asin無しは400', async () => {
+  await withEnv(ENV, async () => {
+    const routes = freshRoutes();
+    const res = createMockRes();
+    await routes.match('GET', '/api/listings/dangerous-goods').handler({ query: { asin: 'B000TEST' }, headers: {} }, res);
+    assert.equal(res.statusCode, 403);
+    const res2 = createMockRes();
+    await routes.match('GET', '/api/listings/dangerous-goods').handler({ query: {}, headers: PRO_HEADERS }, res2);
+    assert.equal(res2.statusCode, 400);
   });
 });
 

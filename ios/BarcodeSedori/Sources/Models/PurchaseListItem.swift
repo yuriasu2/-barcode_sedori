@@ -48,6 +48,10 @@ struct PurchaseListItem: Codable, Equatable, Identifiable {
     /// FBA出品するか。nil=設定タブのデフォルト値(purchaseUseFbaDefault)を採用する扱い
     /// (旧データもnilのため、設定変更時にまとめて追従する)。
     var useFba: Bool?
+    /// FBA出品時の危険物規制の申告('none' | 'applicable')。旧データはnil=none扱い。
+    var dgHazmat: String?
+    /// FBA出品時の電池の申告('none' | 'required')。旧データはnil=none扱い。
+    var dgBatteries: String?
     /// 仕入れ価格(円)。未保存(旧データ含む)はnil。利益セクションの入力値で、priceとは別枠
     /// (priceは出品価格)。
     var purchasePrice: Int?
@@ -94,6 +98,8 @@ struct PurchaseListItem: Codable, Equatable, Identifiable {
         conditionNote: String? = nil,
         sku: String? = nil,
         useFba: Bool? = nil,
+        dgHazmat: String? = nil,
+        dgBatteries: String? = nil,
         purchasePrice: Int? = nil,
         shippingCost: Int? = nil,
         shippingIncome: Int? = nil,
@@ -126,6 +132,8 @@ struct PurchaseListItem: Codable, Equatable, Identifiable {
         self.conditionNote = conditionNote
         self.sku = sku
         self.useFba = useFba
+        self.dgHazmat = dgHazmat
+        self.dgBatteries = dgBatteries
         self.purchasePrice = purchasePrice
         self.shippingCost = shippingCost
         self.shippingIncome = shippingIncome
@@ -138,6 +146,11 @@ struct PurchaseListItem: Codable, Equatable, Identifiable {
     }
 
     /// 検索タブの最新結果カードから追加する場合のコンビニエンスinit。
+    /// 保存済みの危険物・電池の申告(nil=旧データ→なし扱い)。
+    var dangerousGoods: DangerousGoodsDeclaration {
+        DangerousGoodsDeclaration(hazmat: dgHazmat, batteries: dgBatteries)
+    }
+
     init(result: SearchResult, scannedCode: String?, offersResult: OffersResult?) {
         self.init(
             asin: result.asin ?? "",

@@ -138,6 +138,56 @@ struct ListingSubmissionRequest: Codable {
     /// 'DEFAULT'(自己発送)| 'AMAZON_JP'(FBA)。省略時サーバー側はDEFAULT扱いだが、
     /// 一括出品(BulkListingViewModel)は常に明示的に送る。
     let fulfillmentChannel: String
+    /// 危険物規制・電池の申告(FBAのときだけ送る。自己発送はnil=キーごと省略)。
+    /// AmazonはFBA出品で「危険物規制」「電池本体、電池が必要な商品」を必須とするため。
+    let dangerousGoods: DangerousGoodsDeclaration?
+}
+
+/// 危険物・電池の申告値。サーバーへは 'none'/'applicable'、'none'/'required' で送る。
+/// 「あり」側はアプリからFBA出品できない(サーバーも422で拒否する)。
+struct DangerousGoodsDeclaration: Codable, Equatable {
+    let hazmat: String
+    let batteries: String
+
+    /// 既定(危険物に該当しない・電池なし)。旧データ(未保存=nil)もこの扱い。
+    static let none = DangerousGoodsDeclaration(hazmat: "none", batteries: "none")
+
+    /// 保存済みの選択値(nil=旧データ)から申告値を作る。
+    init(hazmat: String?, batteries: String?) {
+        self.hazmat = hazmat == "applicable" ? "applicable" : "none"
+        self.batteries = batteries == "required" ? "required" : "none"
+    }
+
+    /// 電池・危険物のどちらかがありか(ありならアプリからFBA出品できない)。
+    var hasDangerousGoods: Bool { hazmat == "applicable" || batteries == "required" }
+
+    static let unsupportedMessage = "電池・危険物を含む商品はアプリからFBA出品できません。セラーセントラルから出品してください。"
+    static let cautionMessage = "電池・危険物に該当しないか確認してください"
+
+    /// カタログ情報から既定の選択を決める。ありと分かる場合だけ「あり」、それ以外(不明含む)は「なし」。
+    static func defaults(from info: DangerousGoodsInfo?) -> DangerousGoodsDeclaration {
+        DangerousGoodsDeclaration(
+            hazmat: info?.hazmat == "applicable" ? "applicable" : "none",
+            batteries: info?.batteriesRequired == true ? "required" : "none"
+        )
+    }
+
+    /// 注意の1行を出すか。取得失敗(info==nil)は不明なので出す。
+    static func shouldShowCaution(from info: DangerousGoodsInfo?) -> Bool {
+        guard let info else { return true }
+        return info.caution
+    }
+}
+
+/// GET /api/listings/dangerous-goods レスポンス(カタログ上の電池・危険物情報)。
+struct DangerousGoodsInfo: Codable, Equatable {
+    /// true=電池あり、false=なし、nil=カタログに情報なし。
+    let batteriesRequired: Bool?
+    /// 'applicable' | 'not_applicable' | nil(情報なし)。
+    let hazmat: String?
+    let productType: String?
+    /// 電池を使いがちなカテゴリで情報が無いときtrue(「確認してください」を出す)。
+    let caution: Bool
 }
 
 /// POST /api/listings レスポンス(SP-API putListingsItem応答の透過)。

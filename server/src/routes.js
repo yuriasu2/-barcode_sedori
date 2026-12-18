@@ -287,7 +287,98 @@ function validateListingInput(body) {
     return { ok: false, message: `fulfillmentChannelは ${FULFILLMENT_CHANNELS.join(' / ')} のいずれかを指定してください` };
   }
 
-  return { ok: true, value: { asin, sku, conditionType, price, quantity, conditionNote, fulfillmentChannel } };
+  // 危険物・電池の申告(任意。旧バージョンのアプリは送らない)。FBA出品ではAmazonが
+  // 「危険物規制」「電池本体、電池が必要な商品」を必須とするため、新しいアプリは常に送る。
+  let dangerousGoods;
+  const dgRaw = body && body.dangerousGoods;
+  if (dgRaw !== undefined && dgRaw !== null) {
+    const hazmat = dgRaw && dgRaw.hazmat;
+    const batteries = dgRaw && dgRaw.batteries;
+    if (!['none', 'applicable'].includes(hazmat)) {
+      return { ok: false, message: 'dangerousGoods.hazmatは none / applicable のいずれかを指定してください' };
+    }
+    if (!['none', 'required'].includes(batteries)) {
+      return { ok: false, message: 'dangerousGoods.batteriesは none / required のいずれかを指定してください' };
+    }
+    dangerousGoods = { hazmat, batteries };
+  }
+
+  return { ok: true, value: { asin, sku, conditionType, price, quantity, conditionNote, fulfillmentChannel, dangerousGoods } };
+}
+
+// カタログ上の電池・危険物情報の短期キャッシュ(ASIN単位・約1時間)。一括出品で同じASINを
+// 続けて出すときにSP-APIを叩き直さないため。成功した結果だけ保存する(失敗は毎回やり直す)。
+const DANGEROUS_GOODS_CACHE_TTL_MS = 60 * 60 * 1000;
+const dangerousGoodsCache = new Map();
+
+async function lookupDangerousGoods(asin, credentials) {
+  const hit = dangerousGoodsCache.get(asin);
+  if (hit && hit.expiresAt > Date.now()) return hit.value;
+  const value = summarizeDangerousGoods(await pricing.getCatalogItemDangerousGoods(asin, credentials));
+  dangerousGoodsCache.set(asin, { value, expiresAt: Date.now() + DANGEROUS_GOODS_CACHE_TTL_MS });
+  return value;
+}
+
+const DANGEROUS_GOODS_CATALOG_MESSAGE =
+  'Amazonのカタログ上、電池・危険物を含む商品です。セラーセントラルから出品してください。';
+
+const DANGEROUS_GOODS_UNSUPPORTED_MESSAGE =
+  '電池・危険物を含む商品はアプリからFBA出品できません。セラーセントラルから出品してください。';
+
+/**
+ * カタログ情報から電池・危険物の注意表示が必要そうなproductType(ヒューリスティック・未検証)。
+ * 電池を使う商品が多いカテゴリで、カタログに申告属性が無いときだけ「確認してください」の
+ * 注意を出すために使う。網羅性や正確なproductType名は実機で未確認。
+ */
+const BATTERY_PRONE_PRODUCT_TYPES = new Set([
+  'HEADPHONES',
+  'CELLULAR_PHONE',
+  'CONSUMER_ELECTRONICS',
+  'PERSONAL_CARE_APPLIANCE',
+  'VIDEO_GAME_HARDWARE',
+  'CAMERA_DIGITAL',
+  'TOY',
+  'FLASHLIGHT',
+  'WATCH',
+  'HAIR_DRYER',
+  'ELECTRIC_TOOTHBRUSH',
+  'PORTABLE_ELECTRONIC_DEVICE',
+  'ELECTRONIC_DEVICE',
+]);
+
+/**
+ * getCatalogItem応答から電池・危険物情報を要約する。
+ * 属性が無い(null)ことと「無い」(false/not_applicable)ことは区別する。
+ */
+function summarizeDangerousGoods(response) {
+  const attributes = (response && response.attributes) || {};
+  const firstValue = (arr) => (Array.isArray(arr) && arr[0] ? arr[0].value : undefined);
+
+  let batteriesRequired = null;
+  const req = firstValue(attributes.batteries_required);
+  if (typeof req === 'boolean') {
+    batteriesRequired = req;
+  } else if (Array.isArray(attributes.batteries_included) && attributes.batteries_included.length) {
+    // batteries_requiredが無くても「電池付属」の記載があれば電池ありとして扱う。
+    batteriesRequired = true;
+  }
+
+  let hazmat = null;
+  const hz = attributes.supplier_declared_dg_hz_regulation;
+  if (Array.isArray(hz) && hz.length) {
+    const values = hz.map((x) => x && x.value).filter(Boolean);
+    if (values.length) {
+      hazmat = values.every((v) => v === 'not_applicable') ? 'not_applicable' : 'applicable';
+    }
+  }
+
+  const types = (response && response.productTypes) || [];
+  const productType = (Array.isArray(types) && types[0] && types[0].productType) || null;
+  const caution =
+    (batteriesRequired === null || hazmat === null) &&
+    productType !== null &&
+    BATTERY_PRONE_PRODUCT_TYPES.has(productType);
+  return { batteriesRequired, hazmat, productType, caution };
 }
 
 /**
@@ -319,6 +410,14 @@ function buildListingItemBody(input, marketplaceId) {
     attributes.condition_note = [
       { language_tag: 'ja_JP', value: input.conditionNote, marketplace_id: marketplaceId },
     ];
+  }
+  // FBAでは危険物規制・電池の申告が必須(未送信だとAmazonが「必須ですが入力されていません」で拒否する)。
+  // 自己発送(DEFAULT)は従来どおり送らない。
+  if (input.fulfillmentChannel === 'AMAZON_JP' && input.dangerousGoods) {
+    attributes.supplier_declared_dg_hz_regulation = [
+      { value: 'not_applicable', marketplace_id: marketplaceId },
+    ];
+    attributes.batteries_required = [{ value: false, marketplace_id: marketplaceId }];
   }
   return {
     productType: 'PRODUCT',
@@ -1692,6 +1791,24 @@ router.get('/api/listings/restrictions', async (req, res) => {
   }
 });
 
+// GET /api/listings/dangerous-goods?asin= — カタログ上の電池・危険物情報(Pro+BYOトークン必須)
+// アプリのFBA出品フォームが既定値(なし/あり)と注意表示を決めるために使う。
+router.get('/api/listings/dangerous-goods', async (req, res) => {
+  const asin = String(req.query.asin || '').trim();
+  if (!asin) {
+    return res.status(400).json({ error: 'asin query parameter is required' });
+  }
+  const credentials = await requireProByoCredentials(req, res);
+  if (!credentials) return;
+
+  try {
+    res.json(await lookupDangerousGoods(asin, credentials));
+  } catch (err) {
+    console.error(`[listings:dangerous-goods] asin=${asin} failed:`, err.message);
+    res.status(502).json({ error: 'dangerous_goods_failed', message: err.message });
+  }
+});
+
 // POST /api/listings — オファー出品(putListingsItem)。Pro+BYOトークン必須。
 // トークン・出品内容はサーバーに保存しない(DPP整合)。応答のstatus/issuesはそのまま透過する。
 router.post('/api/listings', async (req, res) => {
@@ -1703,6 +1820,34 @@ router.post('/api/listings', async (req, res) => {
     return res.status(400).json({ error: 'invalid_request', message: validated.message });
   }
   const input = validated.value;
+
+  // 電池・危険物ありのFBA出品は、申告に必要な追加情報をアプリから送れないためAmazonへ送らず止める。
+  if (
+    input.fulfillmentChannel === 'AMAZON_JP' &&
+    input.dangerousGoods &&
+    (input.dangerousGoods.hazmat === 'applicable' || input.dangerousGoods.batteries === 'required')
+  ) {
+    return res.status(422).json({
+      error: 'dangerous_goods_unsupported',
+      message: DANGEROUS_GOODS_UNSUPPORTED_MESSAGE,
+    });
+  }
+
+  // アプリが「なし」で保存していても(カタログ確認の完了前に保存した等)、Amazonのカタログが
+  // 電池・危険物ありと言う商品はここで止める。カタログ取得に失敗したときは従来どおり進める。
+  if (input.fulfillmentChannel === 'AMAZON_JP' && input.dangerousGoods) {
+    try {
+      const dg = await lookupDangerousGoods(input.asin, credentials);
+      if (dg.batteriesRequired === true || dg.hazmat === 'applicable') {
+        return res.status(422).json({
+          error: 'dangerous_goods_unsupported',
+          message: DANGEROUS_GOODS_CATALOG_MESSAGE,
+        });
+      }
+    } catch (err) {
+      console.error(`[listings:dg-precheck] asin=${input.asin} failed (continuing):`, err.message);
+    }
+  }
 
   try {
     const body = buildListingItemBody(input, spapiClient.getMarketplaceId());
@@ -2100,6 +2245,7 @@ router.summarizeRestrictions = summarizeRestrictions;
 router.LISTING_CONDITION_TYPES = LISTING_CONDITION_TYPES;
 router.validateListingInput = validateListingInput;
 router.buildListingItemBody = buildListingItemBody;
+router.summarizeDangerousGoods = summarizeDangerousGoods;
 router.FULFILLMENT_CHANNELS = FULFILLMENT_CHANNELS;
 router.mapFeeDetailType = mapFeeDetailType;
 router.buildFeesBreakdown = buildFeesBreakdown;

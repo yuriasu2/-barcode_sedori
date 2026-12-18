@@ -21,6 +21,8 @@ enum APIClientError: Error, LocalizedError {
     /// カタログに未登録)。呼び出し側(PurchaseFormView)はこれを検知したら概算フォールバックに
     /// 逃がさず、取得できなかった旨をそのまま表示する(「概算」と誤認させないため)。
     case feesEstimateUnavailable(message: String?)
+    /// 電池・危険物ありのFBA出品(HTTP 422, error=="dangerous_goods_unsupported")。
+    case dangerousGoodsUnsupported(message: String?)
 
     var errorDescription: String? {
         switch self {
@@ -42,6 +44,8 @@ enum APIClientError: Error, LocalizedError {
             return message ?? "アクセスが集中しています。しばらく時間を空けてお試しください。"
         case .feesEstimateUnavailable(let message):
             return message ?? "この商品の手数料情報を取得できませんでした。"
+        case .dangerousGoodsUnsupported(let message):
+            return message ?? DangerousGoodsDeclaration.unsupportedMessage
         }
     }
 }
@@ -233,6 +237,11 @@ final class APIClient {
                unavailableBody.error == "fees_estimate_unavailable" {
                 throw APIClientError.feesEstimateUnavailable(message: unavailableBody.message)
             }
+            if httpResponse.statusCode == 422,
+               let dgBody = try? decoder.decode(QuotaExceededBody.self, from: data),
+               dgBody.error == "dangerous_goods_unsupported" {
+                throw APIClientError.dangerousGoodsUnsupported(message: dgBody.message)
+            }
             let body = String(data: data, encoding: .utf8) ?? ""
             throw APIClientError.httpError(status: httpResponse.statusCode, body: body)
         }
@@ -292,6 +301,15 @@ final class APIClient {
             URLQueryItem(name: "condition", value: condition),
         ])
         return try await perform(request, as: ListingRestrictionsResult.self)
+    }
+
+    /// GET /api/listings/dangerous-goods?asin=
+    /// FBA出品フォームの危険物・電池の既定値決めに使う(Pro+SP-API連携必須)。
+    func dangerousGoodsInfo(asin: String) async throws -> DangerousGoodsInfo {
+        let request = try makeRequest(path: "/api/listings/dangerous-goods", queryItems: [
+            URLQueryItem(name: "asin", value: asin),
+        ])
+        return try await perform(request, as: DangerousGoodsInfo.self)
     }
 
     /// GET /api/fees-estimate?asin=&price=&fba=(1|0)&shipping=
