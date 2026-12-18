@@ -27,6 +27,25 @@ struct ListingAutoFillFallbackTests {
         check(ListingModels.autoFillListingPrice(offers: nil, condition: .usedGood, shippingIncome: 300, subtractShipping: true, landedPrices: landed, plainPrices: plain) == 400, "配送料を引く")
         check(ListingModels.autoFillListingPrice(offers: nil, condition: .usedGood, shippingIncome: 900, subtractShipping: true, landedPrices: landed, plainPrices: plain) == 1, "下限1円")
 
+        // 中古の出品・価格が無いときは新品の最安値へフォールバックする
+        func offer(_ landed: Int) -> Offer {
+            Offer(condition: nil, price: landed, shipping: 0, landed: landed, isBuyBox: nil, isAmazon: nil, sameCount: nil)
+        }
+        func offers(new: [Offer]?, used: [Offer]?) -> OffersResult {
+            OffersResult(source: nil, referencePrice: nil, newCount: nil, usedCount: nil, releaseDate: nil, new: new, used: used)
+        }
+        let newOnly = offers(new: [offer(2000), offer(1800)], used: [])
+        check(ListingModels.autoFillListingPrice(offers: newOnly, condition: .usedGood, shippingIncome: 0, subtractShipping: false) == 1800, "中古無し+新品オファー→新品最安(オファー優先)")
+        let onlyNewKeepa = LandedPrices(new: 1600, used: nil)
+        check(ListingModels.autoFillListingPrice(offers: nil, condition: .usedGood, shippingIncome: 0, subtractShipping: false, landedPrices: onlyNewKeepa, plainPrices: nil) == 1600, "中古無し+Keepa landed.newのみ→1600")
+        check(ListingModels.autoFillListingPrice(offers: offers(new: [offer(1800)], used: nil), condition: .usedGood, shippingIncome: 0, subtractShipping: false, landedPrices: nil, plainPrices: LandedPrices(new: 1500, used: nil)) == 1800, "中古無し→新品オファーがKeepaより優先")
+        check(ListingModels.autoFillListingPrice(offers: nil, condition: .usedGood, shippingIncome: 0, subtractShipping: false, landedPrices: nil, plainPrices: LandedPrices(new: 1500, used: nil)) == 1500, "中古無し→plain.newまで落ちる")
+        let withUsed = offers(new: [offer(1800)], used: [offer(900), offer(1000)])
+        check(ListingModels.autoFillListingPrice(offers: withUsed, condition: .usedGood, shippingIncome: 0, subtractShipping: false, landedPrices: landed, plainPrices: plain) == 900, "中古オファーがあれば中古(従来どおり)")
+        check(ListingModels.autoFillListingPrice(offers: offers(new: nil, used: [offer(900)]), condition: .newNew, shippingIncome: 0, subtractShipping: false) == nil, "新品条件は中古へ落とさない(nil)")
+        check(ListingModels.autoFillListingPrice(offers: nil, condition: .usedGood, shippingIncome: 0, subtractShipping: false, landedPrices: LandedPrices(new: nil, used: nil), plainPrices: LandedPrices(new: nil, used: nil)) == nil, "中古も新品も無ければnil")
+        check(ListingModels.autoFillListingPrice(offers: newOnly, condition: .usedGood, shippingIncome: 300, subtractShipping: true) == 1500, "フォールバックにも配送料を引く")
+
         // 手数料: feeInfo nil → 15% + 80円 + 税
         let d = ListingModels.estimateFees(price: 1000, shipping: 0, feeInfo: nil)
         check(d.referral == 150 && d.closing == 80 && d.tax == 23 && d.total == 253, "feeInfo nilは15%+80円(税23)")

@@ -96,6 +96,10 @@ enum ListingModels {
     /// 自己発送では購入者が払う総額が「出品価格 + 配送料」になるため、競合の最安値
     /// (landed = 商品代 + 送料)と総額で並ぶには自分の配送料を引いた額を出す必要がある。
     /// この差し引きは設定「配送料を引いた最安値自動入力」がオンのときだけ行う(既定オフ)。
+    ///
+    /// 中古コンディションで中古の出品・価格が一切無い商品でも、新品の最安値を目安として入れる
+    /// (中古は新品より高く売れないので、上限の目安になる。ユーザー要望2026-12-19)。
+    /// フォールバック先の新品にも、通常と同じ配送料の差し引きを適用する。
     /// - Parameters:
     ///   - shippingIncome: 差し引く配送料。**FBA利用時は0を渡すこと**(Amazonが配送するため
     ///     出品者に配送料収入が無く、引くと実際より安い価格で出品してしまう)。
@@ -109,9 +113,15 @@ enum ListingModels {
         landedPrices: LandedPrices? = nil,
         plainPrices: LandedPrices? = nil
     ) -> Int? {
-        // SP-APIのオファーが取れなければKeepaの最安値(landedPrices→prices)へフォールバックする。
-        guard let lowest = bucketLowestPrice(offers: offers, condition: condition)
-            ?? fallbackLowestPrice(landed: landedPrices, plain: plainPrices, condition: condition)
+        // 指定コンディションの最安値: SP-APIのオファー → Keepa(landedPrices → prices)の順。
+        func lowestPrice(for target: ListingConditionType) -> Int? {
+            bucketLowestPrice(offers: offers, condition: target)
+                ?? fallbackLowestPrice(landed: landedPrices, plain: plainPrices, condition: target)
+        }
+        // 中古の出品・価格がどこにも無いときは、新品の最安値を目安として使う。
+        // 新品コンディションの挙動は変えない(新品→中古へは落とさない)。
+        guard let lowest = lowestPrice(for: condition)
+            ?? (condition.isNew ? nil : lowestPrice(for: .newNew))
         else { return nil }
         guard subtractShipping, shippingIncome > 0 else { return lowest }
         // 0円・負値はAmazonへ出品できず保存時のバリデーションでも弾かれるため、1円を下限にする。
