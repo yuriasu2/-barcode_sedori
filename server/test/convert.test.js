@@ -113,3 +113,30 @@ test('convertCode: 空文字・非文字列はinvalid_format', () => {
   assert.equal(convertCode('').reason, 'invalid_format');
   assert.equal(convertCode(null).reason, 'invalid_format');
 });
+
+test('convertCode: 有効な8桁(EAN-8)は00000付き13桁のjanになる', () => {
+  const r = convertCode('45990120');
+  assert.equal(r.codeType, CODE_TYPES.JAN);
+  assert.equal(r.jan, '0000045990120');
+});
+
+test('convertCode: チェックデジット不正な8桁はunresolved', () => {
+  const r = convertCode('45990121');
+  assert.equal(r.codeType, CODE_TYPES.UNRESOLVED);
+  assert.equal(r.reason, 'unsupported');
+});
+
+test('convertCode: 有効な12桁(UPC-A)は先頭0付き13桁のjanになる', () => {
+  const r = convertCode('036000291452');
+  assert.equal(r.codeType, CODE_TYPES.JAN);
+  assert.equal(r.jan, '0036000291452');
+});
+
+test('convertCode: チェックデジット不正な12桁はunresolved', () => {
+  assert.equal(convertCode('036000291453').codeType, CODE_TYPES.UNRESOLVED);
+});
+
+test('convertCode: 13桁の既存挙動は変わらない', () => {
+  assert.equal(convertCode('3121040086841').jan, '3121040086841');
+  assert.equal(convertCode('9784471103644').codeType, CODE_TYPES.ISBN);
+});

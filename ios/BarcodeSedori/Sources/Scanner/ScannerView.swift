@@ -303,11 +303,11 @@ final class ScannerContainerView: UIView {
         captureSession.addInput(input)
         configureFocus(for: device)
 
-        // バーコード(EAN-13のみ, CHANGES-v2.md準拠)
+        // バーコード(EAN-13 + EAN-8。EAN-8は読み取り後に00000付きの13桁へ直して扱う)
         if captureSession.canAddOutput(metadataOutput) {
             captureSession.addOutput(metadataOutput)
             metadataOutput.setMetadataObjectsDelegate(self, queue: DispatchQueue.main)
-            metadataOutput.metadataObjectTypes = [.ean13].filter {
+            metadataOutput.metadataObjectTypes = [.ean13, .ean8].filter {
                 metadataOutput.availableMetadataObjectTypes.contains($0)
             }
         }
@@ -515,12 +515,25 @@ extension ScannerContainerView: AVCaptureMetadataOutputObjectsDelegate {
                 continue
             }
 
+            // 8桁(EAN-8)はチェックデジット検証のうえ13桁へ直し、以降(履歴・キャッシュ・サーバー)は
+            // すべて13桁として扱う。不正な8桁(誤読)はハイライトもせず捨てる。
+            let code: String
+            let symbology: AVMetadataObject.ObjectType
+            if readableObject.type == .ean8 {
+                guard let normalized = ProductCodeNormalizer.normalizeToEan13(stringValue) else { continue }
+                code = normalized
+                symbology = .ean13
+            } else {
+                code = stringValue
+                symbology = readableObject.type
+            }
+
             // 検出枠をプレビュー座標系(UIKit座標)へ変換してハイライト
             if let transformed = previewLayer.transformedMetadataObject(for: readableObject) {
                 highlight(rect: transformed.bounds)
             }
 
-            emit(code: stringValue, symbology: readableObject.type)
+            emit(code: code, symbology: symbology)
         }
     }
 }

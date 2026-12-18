@@ -882,8 +882,15 @@ struct SearchTabView: View {
         let trimmed = searchBarText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
 
+        // 8桁(EAN-8)・12桁(UPC-A)は13桁へ直す(チェックデジット不正なら nil)。13桁は従来どおり。
+        // 13桁は検証せずそのまま検索する従来挙動を保つ(サーバー側で不正は弾かれる)。
         if trimmed.count == 13, trimmed.allSatisfy({ $0.isNumber }) {
             startSearch(trimmed, source: .manual)
+            return
+        }
+        if trimmed.count == 8 || trimmed.count == 12,
+           let code13 = ProductCodeNormalizer.normalizeToEan13(trimmed) {
+            startSearch(code13, source: .manual)
             return
         }
 

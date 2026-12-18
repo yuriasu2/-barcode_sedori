@@ -92,6 +92,18 @@ const strategies = [
 ];
 
 /**
+ * 8桁(EAN-8)・12桁(UPC-A)を13桁へ直す。GTINは先頭0埋めでもチェックデジットが保たれるため、
+ * 8桁は00000、12桁は0を前置した13桁でEAN-13のチェックデジット検証が通れば採用する。
+ * 不正(検証NG)や他の桁数はそのまま返し、後段で unsupported になる。
+ */
+function normalizeShortCode(code) {
+  let padded = null;
+  if (/^\d{8}$/.test(code)) padded = '00000' + code;
+  else if (/^\d{12}$/.test(code)) padded = '0' + code;
+  return padded && validateEan13CheckDigit(padded) ? padded : code;
+}
+
+/**
  * コードを判定するメインエントリポイント。
  * @param {string} code 13桁の数字文字列
  * @returns {{codeType: string, isbn13?: string, jan?: string, reason?: string}}
@@ -101,6 +113,7 @@ function convertCode(code) {
     return { codeType: CODE_TYPES.UNRESOLVED, reason: 'invalid_format' };
   }
   code = code.trim();
+  code = normalizeShortCode(code);
 
   for (const strategy of strategies) {
     if (strategy.match(code)) {
