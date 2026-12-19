@@ -272,9 +272,9 @@
     <string name="purchase_form_dg_hazmat">危険物</string>
     <string name="purchase_form_dg_hazmat_none">該当しない</string>
     <string name="purchase_form_dg_hazmat_applicable">該当する</string>
-    <string name="purchase_form_dg_batteries">電池</string>
+    <string name="purchase_form_dg_batteries">電池(電池が必要・付属を含む)</string>
     <string name="purchase_form_dg_batteries_none">なし</string>
-    <string name="purchase_form_dg_batteries_required">あり(電池が必要・付属を含む)</string>
+    <string name="purchase_form_dg_batteries_required">あり</string>
     <string name="purchase_form_date">仕入れ日</string>
     <string name="purchase_form_supplier">仕入先</string>
     <string name="purchase_form_supplier_none">未選択</string>
