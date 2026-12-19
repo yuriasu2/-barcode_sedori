@@ -29,4 +29,11 @@ class BarcodeNormalizerTest {
     @Test fun doesNotVerifyCheckDigit() {
         assertEquals("4901234567895", BarcodeNormalizer.normalize("4901234567895", BarcodeSymbology.EAN_13))
     }
+
+    @Test fun ean8IsVerifiedAndPadded() {
+        assertEquals("0000045990120", BarcodeNormalizer.normalize("45990120", BarcodeSymbology.EAN_8))
+        assertNull(BarcodeNormalizer.normalize("45990121", BarcodeSymbology.EAN_8))
+        assertNull(BarcodeNormalizer.normalize("4599012", BarcodeSymbology.EAN_8))
+        assertNull(BarcodeNormalizer.normalize("459901200", BarcodeSymbology.EAN_8))
+    }
 }

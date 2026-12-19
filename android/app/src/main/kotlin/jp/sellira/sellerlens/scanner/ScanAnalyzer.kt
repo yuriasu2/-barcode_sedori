@@ -46,7 +46,7 @@ class ScanAnalyzer(
 
     private val barcodeScanner = BarcodeScanning.getClient(
         BarcodeScannerOptions.Builder()
-            .setBarcodeFormats(Barcode.FORMAT_EAN_13, Barcode.FORMAT_UPC_A)
+            .setBarcodeFormats(Barcode.FORMAT_EAN_13, Barcode.FORMAT_UPC_A, Barcode.FORMAT_EAN_8)
             .build(),
     )
     private val textRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
@@ -63,6 +63,7 @@ class ScanAnalyzer(
             val symbology = when (barcode.format) {
                 Barcode.FORMAT_EAN_13 -> BarcodeSymbology.EAN_13
                 Barcode.FORMAT_UPC_A -> BarcodeSymbology.UPC_A
+                Barcode.FORMAT_EAN_8 -> BarcodeSymbology.EAN_8
                 else -> return@mapNotNull null
             }
             BarcodeNormalizer.normalize(barcode.rawValue, symbology)

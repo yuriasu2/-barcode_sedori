@@ -18,6 +18,13 @@ class ManualCodeInputTest {
         assertEquals(ManualCodeInput.Search("9784000000086"), parseManualCode("400000008x"))
     }
 
+    @Test fun ean8AndUpcAreNormalized() {
+        assertEquals(ManualCodeInput.Search("0000045990120"), parseManualCode("45990120"))
+        assertEquals(ManualCodeInput.Invalid, parseManualCode("45990121"))
+        assertEquals(ManualCodeInput.Search("0036000291452"), parseManualCode("036000291452"))
+        assertEquals(ManualCodeInput.Invalid, parseManualCode("036000291453"))
+    }
+
     @Test fun otherInputIsInvalid() {
         assertEquals(ManualCodeInput.Invalid, parseManualCode("490123456789"))
         assertEquals(ManualCodeInput.Invalid, parseManualCode("978-4-10-109205-8"))
