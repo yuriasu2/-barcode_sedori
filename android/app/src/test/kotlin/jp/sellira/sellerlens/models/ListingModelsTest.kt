@@ -45,4 +45,41 @@ class ListingModelsTest {
         val s = req.toString()
         for (secret in listOf("B000SECRET", "SKU-SECRET", "1234", "note-secret")) assertFalse(s.contains(secret))
     }
+
+    // ---- 危険物・電池の申告 ----
+
+    private val batteryInfo = DangerousGoodsInfo(batteriesRequired = true, hazmat = "not_applicable", productType = "HEADPHONES", caution = false)
+
+    @Test fun dgDefaultsFromNullInfoAreNone() = assertEquals(DangerousGoodsDeclaration.NONE, DangerousGoodsDeclaration.defaults(null))
+
+    @Test fun dgDefaultsFromUnknownInfoAreNone() =
+        assertEquals(DangerousGoodsDeclaration.NONE, DangerousGoodsDeclaration.defaults(DangerousGoodsInfo()))
+
+    @Test fun dgBatteriesRequiredDefaultsToRequired() {
+        val d = DangerousGoodsDeclaration.defaults(batteryInfo)
+        assertEquals("required", d.batteries)
+        assertEquals("none", d.hazmat)
+        assertTrue(d.hasDangerousGoods)
+    }
+
+    @Test fun dgHazmatApplicableDefaultsToApplicable() {
+        val info = DangerousGoodsInfo(batteriesRequired = false, hazmat = "applicable")
+        assertEquals("applicable", DangerousGoodsDeclaration.defaults(info).hazmat)
+    }
+
+    @Test fun dgSavedNullIsNone() = assertEquals(DangerousGoodsDeclaration.NONE, DangerousGoodsDeclaration.fromSaved(null, null))
+
+    @Test fun dgSavedValuesAndUnknownValues() {
+        assertEquals(DangerousGoodsDeclaration("applicable", "required"), DangerousGoodsDeclaration.fromSaved("applicable", "required"))
+        assertEquals(DangerousGoodsDeclaration.NONE, DangerousGoodsDeclaration.fromSaved("x", "y"))
+    }
+
+    @Test fun dgNoneDoesNotBlock() = assertFalse(DangerousGoodsDeclaration.NONE.hasDangerousGoods)
+
+    @Test fun dgCautionWhenFetchFailed() = assertTrue(DangerousGoodsDeclaration.shouldShowCaution(null))
+
+    @Test fun dgCautionFalseIsHidden() = assertFalse(DangerousGoodsDeclaration.shouldShowCaution(batteryInfo))
+
+    @Test fun dgCautionTrueIsShown() =
+        assertTrue(DangerousGoodsDeclaration.shouldShowCaution(DangerousGoodsInfo(productType = "TOY", caution = true)))
 }

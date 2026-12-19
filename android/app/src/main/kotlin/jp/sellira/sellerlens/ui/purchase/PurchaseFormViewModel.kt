@@ -6,6 +6,7 @@ import java.time.ZoneId
 import jp.sellira.sellerlens.api.ApiClient
 import jp.sellira.sellerlens.api.ApiError
 import jp.sellira.sellerlens.api.ListingErrorText
+import jp.sellira.sellerlens.models.DangerousGoodsDeclaration
 import jp.sellira.sellerlens.models.FeeLine
 import jp.sellira.sellerlens.models.ListingConditionType
 import jp.sellira.sellerlens.models.ListingMath
@@ -72,6 +73,11 @@ class PurchaseFormViewModel(
         val sku: String,
         val quantity: Int,
         val useFba: Boolean,
+        /** 危険物・電池の申告(FBA のときだけ画面に出す)。"none"/"applicable"、"none"/"required"。 */
+        val dgHazmat: String,
+        val dgBatteries: String,
+        /** カタログの確認が済んでいない・失敗したとき、または注意が要る商品のとき true。 */
+        val dgShowsCaution: Boolean,
         val purchaseDate: Long,
         val supplier: String?,
         val supplierOptions: List<String>,
@@ -87,6 +93,10 @@ class PurchaseFormViewModel(
         val saveFailed: Boolean,
         val isDone: Boolean,
     ) {
+        /** FBA で電池・危険物ありのとき、アプリから FBA 出品できない(保存はできる)。 */
+        val dgBlocksFbaListing: Boolean
+            get() = useFba && DangerousGoodsDeclaration(dgHazmat, dgBatteries).hasDangerousGoods
+
         /** 値(商品名・価格・SKU・仕入れ先)をログや例外に出さないため伏せる。 */
         override fun toString(): String = "UiState(redacted)"
     }
@@ -136,6 +146,7 @@ class PurchaseFormViewModel(
             initial = UiState(
                 isNew = false, item = null, priceText = "", purchasePriceText = "", shippingIncome = 0, shippingCost = 0,
                 condition = ListingConditionType.USED_GOOD, conditionNote = "", sku = "", quantity = 1, useFba = false,
+                dgHazmat = "none", dgBatteries = "none", dgShowsCaution = false,
                 purchaseDate = 0, supplier = null, supplierOptions = emptyList(), memo = "",
                 fees = FeesState.Idle, grossProfit = null, restriction = RestrictionState.Hidden,
                 skuWarning = null, skuNotice = null, canSave = false, isSaving = false, saveFailed = false, isDone = true,
@@ -158,7 +169,8 @@ class PurchaseFormViewModel(
                 purchasePriceText = listingSettings.lastPurchasePrice?.toString() ?: "",
                 shippingIncome = income, shippingCost = openedShippingCost,
                 condition = condition, conditionNote = listingSettings.template(condition),
-                sku = sku, quantity = quantity, useFba = fba, purchaseDate = source.addedAt,
+                sku = sku, quantity = quantity, useFba = fba,
+                dgHazmat = "none", dgBatteries = "none", dgShowsCaution = false, purchaseDate = source.addedAt,
                 supplier = listingSettings.lastSupplier?.takeIf { it in suppliers }, supplierOptions = suppliers, memo = "",
                 fees = FeesState.Idle, grossProfit = null, restriction = RestrictionState.Hidden,
                 skuWarning = null, skuNotice = null, canSave = false, isSaving = false, saveFailed = false, isDone = false,
@@ -177,6 +189,7 @@ class PurchaseFormViewModel(
                 shippingIncome = openedShippingIncome, shippingCost = openedShippingCost,
                 condition = condition, conditionNote = source.conditionNote ?: listingSettings.template(condition),
                 sku = SkuGenerator.forItem(skuFormat, source, zone), quantity = source.quantity ?: 1, useFba = fba,
+                dgHazmat = source.dangerousGoods.hazmat, dgBatteries = source.dangerousGoods.batteries, dgShowsCaution = false,
                 purchaseDate = source.effectivePurchaseDate, supplier = saved,
                 supplierOptions = if (saved != null && saved !in suppliers) suppliers + saved else suppliers,
                 memo = source.memo ?: "",
@@ -197,6 +210,7 @@ class PurchaseFormViewModel(
         shown = true
         startRestrictionCheck()
         startFeesFetch()
+        if (isNew) startDangerousGoodsCheck()
     }
 
     fun setPriceText(text: String) {
@@ -261,6 +275,10 @@ class PurchaseFormViewModel(
         startFeesFetch()
     }
 
+    fun setDgHazmat(value: String) = change { it.copy(dgHazmat = if (value == "applicable") "applicable" else "none") }
+
+    fun setDgBatteries(value: String) = change { it.copy(dgBatteries = if (value == "required") "required" else "none") }
+
     fun setPurchaseDate(epochMs: Long) = change { it.copy(purchaseDate = epochMs) }
 
     fun setSupplier(name: String?) = change { it.copy(supplier = name) }
@@ -302,6 +320,7 @@ class PurchaseFormViewModel(
                         condition = s.condition, price = price, quantity = s.quantity, conditionNote = s.conditionNote,
                         sku = sku, useFba = s.useFba, purchasePrice = purchasePrice, shippingCost = s.shippingCost,
                         shippingIncome = s.shippingIncome, purchaseDate = s.purchaseDate, supplier = s.supplier, memo = memo,
+                        dgHazmat = s.dgHazmat, dgBatteries = s.dgBatteries,
                     ),
                 ) != null
             } else {
@@ -310,6 +329,7 @@ class PurchaseFormViewModel(
                         condition = s.condition, price = price, quantity = s.quantity, conditionNote = s.conditionNote,
                         sku = sku, useFba = s.useFba, purchasePrice = purchasePrice, shippingCost = s.shippingCost,
                         shippingIncome = s.shippingIncome, purchaseDate = s.purchaseDate, supplier = s.supplier, memo = memo,
+                        dgHazmat = s.dgHazmat, dgBatteries = s.dgBatteries,
                     )
                 }
             }
@@ -400,6 +420,34 @@ class PurchaseFormViewModel(
                 RestrictionState.Failed
             }
             if (generation == restrictionGeneration) change { it.copy(restriction = result) }
+        }
+    }
+
+    // ---- 危険物・電池(新規追加のときだけ) ----
+
+    /**
+     * カタログ上の電池・危険物の情報で、既定の選択と注意の1行を決める。「あり」へ上げるだけで、利用者が選んだ値を「なし」へ戻さない。
+     * 取得に失敗したときは情報なし(null)として扱う(既定は「なし」、注意は出す)。連携していない・Pro でないときは何もしない。
+     */
+    private fun startDangerousGoodsCheck() {
+        val item = source ?: return
+        if (!listingEnabled()) return
+        viewModelScope.launch(workJob) {
+            val info = try {
+                api.dangerousGoodsInfo(item.asin)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            val defaults = DangerousGoodsDeclaration.defaults(info)
+            change {
+                it.copy(
+                    dgHazmat = if (defaults.hazmat == "applicable") "applicable" else it.dgHazmat,
+                    dgBatteries = if (defaults.batteries == "required") "required" else it.dgBatteries,
+                    dgShowsCaution = DangerousGoodsDeclaration.shouldShowCaution(info),
+                )
+            }
         }
     }
 

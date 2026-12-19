@@ -1,5 +1,6 @@
 package jp.sellira.sellerlens.api
 
+import jp.sellira.sellerlens.models.DangerousGoodsDeclaration
 import jp.sellira.sellerlens.models.QuotaInfo
 
 /** サーバー通信のエラー。message は iOS 版 APIClientError.errorDescription と同じ日本語。 */
@@ -34,4 +35,8 @@ sealed class ApiError(message: String, cause: Throwable? = null) : Exception(mes
     /** FBA 手数料見積り不可(HTTP 502, error == "fees_estimate_unavailable")。 */
     class FeesEstimateUnavailable(val serverMessage: String?) :
         ApiError(serverMessage ?: "この商品の手数料情報を取得できませんでした。")
+
+    /** 電池・危険物ありの FBA 出品を拒否された(HTTP 422, error == "dangerous_goods_unsupported")。 */
+    class DangerousGoodsUnsupported(val serverMessage: String?) :
+        ApiError(serverMessage ?: DangerousGoodsDeclaration.UNSUPPORTED_MESSAGE)
 }

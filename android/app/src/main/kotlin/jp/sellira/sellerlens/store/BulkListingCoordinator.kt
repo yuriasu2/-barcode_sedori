@@ -6,6 +6,7 @@ import jp.sellira.sellerlens.analytics.Analytics
 import jp.sellira.sellerlens.analytics.AnalyticsEvent
 import jp.sellira.sellerlens.api.ApiClient
 import jp.sellira.sellerlens.api.ListingErrorText
+import jp.sellira.sellerlens.models.DangerousGoodsDeclaration
 import jp.sellira.sellerlens.models.ListingConditionType
 import jp.sellira.sellerlens.models.ListingSubmissionRequest
 import jp.sellira.sellerlens.models.PurchaseListItem
@@ -161,6 +162,13 @@ class BulkListingCoordinator(
         val title = item.title?.takeIf { it.isNotBlank() } ?: item.asin
         val condition = item.condition ?: ListingConditionType.USED_GOOD
 
+        // 1.5 FBA で電池・危険物ありは、アプリから出品できない。サーバーを呼ばず、SKU も記録せずに失敗にする
+        //     (通信の前に置くので、出品制限の問い合わせも省ける)。
+        val isFba = item.useFba ?: listingSettings.useFbaDefault.value
+        val dangerousGoods = if (isFba) item.dangerousGoods else null
+        if (dangerousGoods != null && dangerousGoods.hasDangerousGoods) {
+            return fail(title, DangerousGoodsDeclaration.UNSUPPORTED_MESSAGE)
+        }
         // 2. 出品制限の確認
         val restrictions = try {
             api.listingRestrictions(item.asin, condition)
@@ -233,7 +241,8 @@ class BulkListingCoordinator(
             price = price,
             quantity = item.quantity ?: 1,
             conditionNote = item.conditionNote ?: listingSettings.template(condition),
-            fulfillmentChannel = if (item.useFba ?: listingSettings.useFbaDefault.value) "AMAZON_JP" else "DEFAULT",
+            fulfillmentChannel = if (isFba) "AMAZON_JP" else "DEFAULT",
+            dangerousGoods = dangerousGoods,
         )
         sending[0] = true
         val response = try {

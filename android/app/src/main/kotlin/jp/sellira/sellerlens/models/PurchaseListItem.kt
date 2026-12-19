@@ -32,6 +32,9 @@ data class PurchaseListItem(
     val conditionNote: String? = null,
     val sku: String? = null,
     val useFba: Boolean? = null,
+    /** 危険物・電池の申告(FBA)。null は旧データで「なし」扱い。 */
+    val dgHazmat: String? = null,
+    val dgBatteries: String? = null,
     val purchasePrice: Int? = null,
     val shippingCost: Int? = null,
     val shippingIncome: Int? = null,
@@ -44,6 +47,9 @@ data class PurchaseListItem(
 ) {
     /** 表示用のコード。ISBN があればそれ、無ければスキャンしたコード。 */
     val janText: String? get() = isbn13 ?: scannedCode
+
+    /** 保存済みの危険物・電池の申告(旧データ=null は「なし」)。 */
+    val dangerousGoods: DangerousGoodsDeclaration get() = DangerousGoodsDeclaration.fromSaved(dgHazmat, dgBatteries)
 
     /** 仕入れ日。未保存なら追加日。 */
     val effectivePurchaseDate: Long get() = purchaseDate ?: addedAt

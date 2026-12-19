@@ -42,6 +42,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -98,6 +101,7 @@ import jp.sellira.sellerlens.ui.common.LegacyInitialFocusEffect
 import jp.sellira.sellerlens.ui.common.ProductSummaryHeader
 import jp.sellira.sellerlens.ui.common.openInBrowser
 import jp.sellira.sellerlens.ui.notice.WarningColor
+import jp.sellira.sellerlens.models.DangerousGoodsDeclaration
 import jp.sellira.sellerlens.ui.purchase.PurchaseFormViewModel.FeesState
 import jp.sellira.sellerlens.ui.purchase.PurchaseFormViewModel.RestrictionState
 
@@ -336,6 +340,53 @@ private fun ListingSection(state: PurchaseFormViewModel.UiState, vm: PurchaseFor
         ) {
             Text(stringResource(R.string.purchase_form_fba), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
             Switch(checked = state.useFba, onCheckedChange = null)
+        }
+        if (state.useFba) DangerousGoodsSection(state, vm)
+    }
+}
+
+/** FBA のときだけ出す「危険物・電池(FBA)」の申告。「あり」のときはアプリから FBA 出品できない(保存はできる)。 */
+@Composable
+private fun DangerousGoodsSection(state: PurchaseFormViewModel.UiState, vm: PurchaseFormViewModel) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(stringResource(R.string.purchase_form_dg_title), style = MaterialTheme.typography.titleSmall)
+        Text(stringResource(R.string.purchase_form_dg_hazmat), style = MaterialTheme.typography.bodyMedium)
+        DgChoiceRow(
+            options = listOf(
+                "none" to R.string.purchase_form_dg_hazmat_none,
+                "applicable" to R.string.purchase_form_dg_hazmat_applicable,
+            ),
+            selected = state.dgHazmat,
+            onSelect = vm::setDgHazmat,
+        )
+        Text(stringResource(R.string.purchase_form_dg_batteries), style = MaterialTheme.typography.bodyMedium)
+        DgChoiceRow(
+            options = listOf(
+                "none" to R.string.purchase_form_dg_batteries_none,
+                "required" to R.string.purchase_form_dg_batteries_required,
+            ),
+            selected = state.dgBatteries,
+            onSelect = vm::setDgBatteries,
+        )
+        // 文言はモデルの定数が正(サーバーの案内文と同じ)。
+        val notice = when {
+            state.dgBlocksFbaListing -> DangerousGoodsDeclaration.UNSUPPORTED_MESSAGE
+            state.dgShowsCaution -> DangerousGoodsDeclaration.CAUTION_MESSAGE
+            else -> null
+        }
+        if (notice != null) Text(notice, style = MaterialTheme.typography.bodySmall, color = WarningColor)
+    }
+}
+
+@Composable
+private fun DgChoiceRow(options: List<Pair<String, Int>>, selected: String, onSelect: (String) -> Unit) {
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        options.forEachIndexed { index, (value, label) ->
+            SegmentedButton(
+                selected = selected == value,
+                onClick = { onSelect(value) },
+                shape = SegmentedButtonDefaults.itemShape(index, options.size),
+            ) { Text(stringResource(label), style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center) }
         }
     }
 }

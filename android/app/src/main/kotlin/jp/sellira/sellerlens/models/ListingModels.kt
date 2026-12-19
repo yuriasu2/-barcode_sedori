@@ -56,8 +56,52 @@ data class ListingSubmissionRequest(
     val conditionNote: String,
     /** "DEFAULT"(自己発送)| "AMAZON_JP"(FBA)。 */
     val fulfillmentChannel: String,
+    /** 危険物・電池の申告。FBA のときだけ入れる(自己発送は null で、JSON のキーごと省略される)。 */
+    val dangerousGoods: DangerousGoodsDeclaration? = null,
 ) {
     override fun toString(): String = "ListingSubmissionRequest(redacted)"
+}
+
+/** GET /api/listings/dangerous-goods のレスポンス(カタログ上の電池・危険物の情報)。 */
+@Serializable
+data class DangerousGoodsInfo(
+    val batteriesRequired: Boolean? = null,
+    val hazmat: String? = null,
+    val productType: String? = null,
+    val caution: Boolean = false,
+)
+
+/**
+ * 危険物・電池の申告値。サーバーへは hazmat が "none"/"applicable"、batteries が "none"/"required" で送る。
+ * 「あり」側はアプリから FBA 出品できない(サーバーも 422 で拒否する)。
+ */
+@Serializable
+data class DangerousGoodsDeclaration(val hazmat: String, val batteries: String) {
+    /** 電池・危険物のどちらかがありか(ありならアプリから FBA 出品できない)。 */
+    val hasDangerousGoods: Boolean get() = hazmat == "applicable" || batteries == "required"
+
+    companion object {
+        const val UNSUPPORTED_MESSAGE = "電池・危険物を含む商品はアプリからFBA出品できません。セラーセントラルから出品してください。"
+        const val CAUTION_MESSAGE = "電池・危険物に該当しないか確認してください"
+
+        /** 既定(危険物に該当しない・電池なし)。 */
+        val NONE = DangerousGoodsDeclaration("none", "none")
+
+        /** 保存済みの選択値から作る。null(旧データ)や知らない値は「なし」。 */
+        fun fromSaved(hazmat: String?, batteries: String?) = DangerousGoodsDeclaration(
+            hazmat = if (hazmat == "applicable") "applicable" else "none",
+            batteries = if (batteries == "required") "required" else "none",
+        )
+
+        /** カタログ情報から既定の選択を決める。ありと分かる項目だけ「あり」、不明・取得失敗(null)は「なし」。 */
+        fun defaults(info: DangerousGoodsInfo?) = DangerousGoodsDeclaration(
+            hazmat = if (info?.hazmat == "applicable") "applicable" else "none",
+            batteries = if (info?.batteriesRequired == true) "required" else "none",
+        )
+
+        /** 注意の1行を出すか。取得に失敗したとき(null)は出す。 */
+        fun shouldShowCaution(info: DangerousGoodsInfo?): Boolean = info?.caution ?: true
+    }
 }
 
 @Serializable

@@ -2,6 +2,7 @@ package jp.sellira.sellerlens.api
 
 import jp.sellira.sellerlens.models.AdminQuotaResetResult
 import jp.sellira.sellerlens.models.AdsResponse
+import jp.sellira.sellerlens.models.DangerousGoodsInfo
 import jp.sellira.sellerlens.models.GraphData
 import jp.sellira.sellerlens.models.FeesEstimateResult
 import jp.sellira.sellerlens.models.KeepaTestResult
@@ -136,6 +137,14 @@ class ApiClient(
             serializer = ListingRestrictionsResult.serializer(),
         )
 
+    /** GET /api/listings/dangerous-goods — カタログ上の電池・危険物の情報(Pro・連携が必要)。 */
+    suspend fun dangerousGoodsInfo(asin: String): DangerousGoodsInfo =
+        perform(
+            "GET", "/api/listings/dangerous-goods",
+            listOf("asin" to asin),
+            serializer = DangerousGoodsInfo.serializer(),
+        )
+
     /**
      * POST /api/listings — 出品する(Pro・連携が必要)。応答の読み取りは長め(submitReadTimeoutMs)に待つ。
      * 401 でも送り直さない(出品が Amazon に届いている可能性があるため)。
@@ -200,6 +209,9 @@ class ApiClient(
                     "keepa_busy" -> return ApiError.KeepaBusy(parsed.message)
                     "rate_limited" -> return ApiError.RateLimited(parsed.message)
                 }
+            }
+            if (raw.status == 422 && parsed.error == "dangerous_goods_unsupported") {
+                return ApiError.DangerousGoodsUnsupported(parsed.message?.takeIf { it.isNotEmpty() })
             }
             if (raw.status == 502 && parsed.error == "fees_estimate_unavailable") {
                 return ApiError.FeesEstimateUnavailable(parsed.message)

@@ -40,6 +40,7 @@ object ListingErrorText {
             causes(error).any { it is InterruptedIOException } -> RESULT_UNKNOWN
             else -> RESULT_UNKNOWN_DISCONNECTED
         }
+        is ApiError.DangerousGoodsUnsupported -> error.message.orEmpty()
         is ApiError.FeesEstimateUnavailable -> error.serverMessage ?: "この商品の手数料情報を取得できませんでした。"
         is ApiError.Http -> httpMessage(error, isSubmission)
         is ApiError.Decoding -> if (isSubmission) RESULT_UNKNOWN_BAD_RESPONSE else "応答の解析に失敗しました。"
@@ -84,6 +85,8 @@ object ListingErrorText {
         // 「送っていない」と言えるのは、アプリのサーバー自身が(error つきの JSON で)断ったときだけ。基盤の 503・429 などは届いたかもしれない。
         is ApiError.Http -> !(error.status in listOf(400, 401, 403, 429, 503) && isAppServerJson(error.body))
         is ApiError.Decoding -> true
+        // サーバーが Amazon へ送る前に断った(届いていない)。
+        is ApiError.DangerousGoodsUnsupported -> false
         is ApiError.RateLimited, is ApiError.QuotaExceeded, is ApiError.KeepaBusy, is ApiError.InvalidBaseUrl -> false
         else -> true
     }

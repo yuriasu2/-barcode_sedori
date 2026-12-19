@@ -77,6 +77,20 @@ class PurchaseListItemTest {
         assertEquals(300, item.price)
     }
 
+    @Test fun savedJsonWithoutDangerousGoodsKeysMeansNone() {
+        val item = apiJson.decodeFromString(PurchaseListItem.serializer(), """{"id":"a","addedAt":5,"asin":"B1","useFba":true}""")
+        assertNull(item.dgHazmat)
+        assertNull(item.dgBatteries)
+        assertEquals(DangerousGoodsDeclaration.NONE, item.dangerousGoods)
+    }
+
+    @Test fun dangerousGoodsRoundTripsAndReadsSavedValues() {
+        val item = PurchaseListItem(id = "a", addedAt = 5, asin = "B1", dgHazmat = "applicable", dgBatteries = "required")
+        val back = apiJson.decodeFromString(PurchaseListItem.serializer(), apiJson.encodeToString(PurchaseListItem.serializer(), item))
+        assertEquals(item, back)
+        assertEquals(DangerousGoodsDeclaration("applicable", "required"), back.dangerousGoods)
+    }
+
     @Test fun derivedValues() {
         val item = PurchaseListItem(id = "a", addedAt = 5, asin = "B1", scannedCode = "49", isbn13 = "97")
         assertEquals("97", item.janText)

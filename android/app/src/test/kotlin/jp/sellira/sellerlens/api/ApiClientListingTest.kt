@@ -2,6 +2,7 @@ package jp.sellira.sellerlens.api
 
 import jp.sellira.sellerlens.fakes.InMemoryKeyValueStore
 import jp.sellira.sellerlens.fakes.InMemorySecureStore
+import jp.sellira.sellerlens.models.DangerousGoodsDeclaration
 import jp.sellira.sellerlens.models.ListingConditionType
 import jp.sellira.sellerlens.models.ListingSubmissionRequest
 import jp.sellira.sellerlens.store.SettingsStore
@@ -137,6 +138,60 @@ class ApiClientListingTest {
         assertFalse(r2.restricted)
         assertNull(r2.message)
         assertNull(r2.approvalUrl)
+    }
+
+    @Test
+    fun dangerousGoodsInfoGetsWithAsinQuery() {
+        server.enqueue(ok("""{"batteriesRequired":true,"hazmat":"not_applicable","productType":"HEADPHONES","caution":false}"""))
+        val info = runBlocking { client().dangerousGoodsInfo("B00TEST") }
+        assertEquals(true, info.batteriesRequired)
+        assertEquals("not_applicable", info.hazmat)
+        assertEquals("HEADPHONES", info.productType)
+        assertFalse(info.caution)
+        val req = next()
+        assertEquals("GET", req.method)
+        assertEquals("/api/listings/dangerous-goods", req.url.encodedPath)
+        assertEquals("asin=B00TEST", req.url.encodedQuery)
+    }
+
+    @Test
+    fun submit422DangerousGoodsUnsupportedUsesServerMessage() {
+        server.enqueue(ok("""{"error":"dangerous_goods_unsupported","message":"サーバーの案内文"}""", 422))
+        val e = try {
+            runBlocking { client().submitListing(request()) }
+            null
+        } catch (e: ApiError) {
+            e
+        }
+        assertTrue(e is ApiError.DangerousGoodsUnsupported)
+        assertEquals("サーバーの案内文", e!!.message)
+        assertEquals("サーバーの案内文", (e as ApiError.DangerousGoodsUnsupported).serverMessage)
+        assertEquals(
+            "電池・危険物を含む商品はアプリからFBA出品できません。セラーセントラルから出品してください。",
+            ApiError.DangerousGoodsUnsupported(null).message,
+        )
+    }
+
+    @Test
+    fun submit422OtherErrorStaysHttp() {
+        server.enqueue(ok("""{"error":"something_else","message":"別の理由"}""", 422))
+        val e = try {
+            runBlocking { client().submitListing(request()) }
+            null
+        } catch (e: ApiError) {
+            e
+        }
+        assertTrue(e is ApiError.Http)
+        assertEquals(422, (e as ApiError.Http).status)
+    }
+
+    @Test
+    fun submitRequestSerializesDangerousGoodsOnlyForFba() {
+        val fba = request().copy(fulfillmentChannel = "AMAZON_JP", dangerousGoods = DangerousGoodsDeclaration.NONE)
+        val fbaJson = apiJson.encodeToString(ListingSubmissionRequest.serializer(), fba)
+        assertTrue(fbaJson, fbaJson.contains(""""dangerousGoods":{"hazmat":"none","batteries":"none"}"""))
+        val selfJson = apiJson.encodeToString(ListingSubmissionRequest.serializer(), request())
+        assertFalse(selfJson, selfJson.contains("dangerousGoods"))
     }
 
     @Test

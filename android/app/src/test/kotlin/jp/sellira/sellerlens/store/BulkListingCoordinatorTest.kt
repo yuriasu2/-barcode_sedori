@@ -11,6 +11,7 @@ import jp.sellira.sellerlens.api.ListingErrorText
 import jp.sellira.sellerlens.fakes.InMemoryKeyValueStore
 import jp.sellira.sellerlens.fakes.InMemorySecureStore
 import jp.sellira.sellerlens.fakes.RecordingSink
+import jp.sellira.sellerlens.models.DangerousGoodsDeclaration
 import jp.sellira.sellerlens.models.ListingConditionType
 import jp.sellira.sellerlens.models.ListingSubmissionResult
 import jp.sellira.sellerlens.models.PurchaseListItem
@@ -158,10 +159,12 @@ class BulkListingCoordinatorTest {
         useFba: Boolean? = null,
         isListed: Boolean = false,
         listedSku: String? = null,
+        dgHazmat: String? = null,
+        dgBatteries: String? = null,
     ) = PurchaseListItem(
         id = id, addedAt = 1_800_000_000_000L, asin = "B0$id", title = title, scannedCode = "4901234567894",
         price = price, sku = sku, quantity = quantity, conditionNote = note, condition = condition, useFba = useFba,
-        isListed = isListed, listedSku = listedSku,
+        isListed = isListed, listedSku = listedSku, dgHazmat = dgHazmat, dgBatteries = dgBatteries,
     )
 
     /** 渡した順が上から並ぶ。 */
@@ -236,6 +239,71 @@ class BulkListingCoordinatorTest {
         assertEquals("AMAZON_JP", submitBodies[2].getValue("fulfillmentChannel").jsonPrimitive.content)
         // 出品に使った SKU がそのまま出品済みの印として残る。
         assertEquals(b.getValue("sku").jsonPrimitive.content, byId("b").listedSku)
+    }
+
+    // ---- 危険物・電池 ----
+
+    private fun dgOf(body: JsonObject) = body["dangerousGoods"]?.jsonObject
+
+    @Test
+    fun fbaWithDangerousGoodsFailsWithoutCallingServerAndContinues() {
+        seed(item("a", useFba = true, dgBatteries = "required"), item("b", useFba = true, dgHazmat = "applicable"), item("c", useFba = true))
+        val result = runAll(newCoordinator(), "a", "b", "c")
+        assertEquals(listOf(restrictedFor("c"), submitFor("c")), events.toList())
+        assertEquals(1, result.successCount)
+        assertFalse(result.aborted)
+        assertEquals(
+            listOf(
+                BulkListingCoordinator.Failure("商品a", DangerousGoodsDeclaration.UNSUPPORTED_MESSAGE),
+                BulkListingCoordinator.Failure("商品b", DangerousGoodsDeclaration.UNSUPPORTED_MESSAGE),
+            ),
+            result.failures,
+        )
+        // SKU は記録しない(使用済みに数えない)。
+        assertNull(byId("a").sku)
+        assertNull(byId("a").unconfirmedSubmitSku)
+    }
+
+    @Test
+    fun fbaWithoutDangerousGoodsSendsNone() {
+        seed(item("a", useFba = true, dgHazmat = "none", dgBatteries = "none"))
+        runAll(newCoordinator(), "a")
+        val dg = dgOf(submitBodies[0])!!
+        assertEquals("none", dg.getValue("hazmat").jsonPrimitive.content)
+        assertEquals("none", dg.getValue("batteries").jsonPrimitive.content)
+    }
+
+    @Test
+    fun selfShippingOmitsDangerousGoodsEvenIfSavedAsPresent() {
+        seed(item("a", useFba = false, dgBatteries = "required"))
+        val result = runAll(newCoordinator(), "a")
+        assertEquals(1, result.successCount)
+        assertNull(dgOf(submitBodies[0]))
+    }
+
+    @Test
+    fun serverDangerousGoodsUnsupportedFailsWithMessageAndContinues() {
+        seed(item("a", useFba = true), item("b", useFba = true))
+        submitHandler = { asin, _ ->
+            if (asin == "B0a") json("""{"error":"dangerous_goods_unsupported","message":"案内文(サーバー)"}""", 422) else json(ACCEPTED)
+        }
+        val result = runAll(newCoordinator(), "a", "b")
+        assertFalse(result.aborted)
+        assertEquals(1, result.successCount)
+        assertEquals(listOf(BulkListingCoordinator.Failure("商品a", "案内文(サーバー)")), result.failures)
+        assertTrue(byId("b").isListed)
+        // 届いていないと分かるので、未確認の印は残さない。
+        assertNull(byId("a").unconfirmedSubmitSku)
+    }
+
+    @Test
+    fun legacyItemWithoutDangerousGoodsFieldsSendsNoneForFba() {
+        seed(item("a", useFba = true, dgHazmat = null, dgBatteries = null))
+        runAll(newCoordinator(), "a")
+        assertEquals(
+            DangerousGoodsDeclaration.NONE,
+            dgOf(submitBodies[0]).let { DangerousGoodsDeclaration(it!!.getValue("hazmat").jsonPrimitive.content, it.getValue("batteries").jsonPrimitive.content) },
+        )
     }
 
     @Test
