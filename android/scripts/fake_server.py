@@ -8,6 +8,8 @@ http://10.0.2.2:8787 で届く。受け取った要求は標準出力へ1行ず�
 トークン)・連携のトークン(fake-refresh-token)・出品者 ID(X-Spapi-Seller-Id が空でない)が無いと 403。
 GET /debug/listing?fees=ok|unavailable|fail&restricted=0|1&restrictions=ok|fail&submit=ok|invalid|fail|401
 &delay=N&invalid_asin=<ASIN> で応答を切り替える(引数なしで既定に戻す)。受信記録はパスと status だけ。
+GET /api/listings/dangerous-goods?asin=(出品系と同じゲート)の応答は GET /debug/dg?mode=none|battery|hazmat|caution|fail で切り替える(引数なしで none)。
+GET /debug/dg?submit422=1 で、FBA の POST /api/listings を dangerousGoods の中身にかかわらず 422 にする(0 で戻す)。
 """
 import base64
 import gzip
@@ -62,7 +64,10 @@ grant_after = 0
 # 出品系の受信記録は、パスと status だけを出す(ASIN・SKU・価格・クエリは出さない)。
 listing_opts = {"fees": "ok", "restricted": "0", "restrictions": "ok", "submit": "ok", "delay": "0", "invalid_asin": ""}
 LISTING_CONDITIONS = ("new_new", "used_like_new", "used_very_good", "used_good", "used_acceptable")
-LISTING_PATHS = ("/api/fees-estimate", "/api/listings/restrictions", "/api/listings")
+LISTING_PATHS = ("/api/fees-estimate", "/api/listings/restrictions", "/api/listings", "/api/listings/dangerous-goods")
+# 危険物・電池の申告の確認用(GET /debug/dg?mode=…&submit422=0|1)。
+dg_mode = "none"
+dg_submit422 = False
 AD_SLOT_IDS = ("search_ad", "products_bottom", "purchase_bottom", "settings_bottom")
 BILLING_SESSION = "fake-session"
 BILLING_ERRORS = {
@@ -268,6 +273,10 @@ class Handler(BaseHTTPRequestHandler):
             self.handle_fees_estimate(query, pro)
         elif url.path == "/api/listings/restrictions":
             self.handle_restrictions(query, pro)
+        elif url.path == "/debug/dg":
+            self.handle_debug_dg(query)
+        elif url.path == "/api/listings/dangerous-goods":
+            self.handle_dangerous_goods(query, pro)
         elif url.path == "/oauth/login":
             self.handle_oauth_login(query)
         elif url.path == "/debug/oauth":
@@ -447,6 +456,33 @@ class Handler(BaseHTTPRequestHandler):
         breakdown.append({"type": "tax", "label": "消費税", "amount": round(taxable * 0.10)})
         self.listing_reply(path, 200, {"total": sum(line["amount"] for line in breakdown), "breakdown": breakdown})
 
+    def handle_debug_dg(self, query):
+        """GET /debug/dg?mode=none|battery|hazmat|caution|fail&submit422=0|1。引数なしで既定(none・0)に戻す。"""
+        global dg_mode, dg_submit422
+        if not query:
+            dg_mode, dg_submit422 = "none", False
+        if query.get("mode", [""])[0] in ("none", "battery", "hazmat", "caution", "fail"):
+            dg_mode = query["mode"][0]
+        if query.get("submit422", [""])[0] in ("0", "1"):
+            dg_submit422 = query["submit422"][0] == "1"
+        self.reply(200, {"mode": dg_mode, "submit422": dg_submit422})
+
+    def handle_dangerous_goods(self, query, pro):
+        path = "/api/listings/dangerous-goods"
+        if not query.get("asin", [""])[0].strip():
+            self.listing_reply(path, 400, {"error": "asin query parameter is required"})
+            return
+        if not self.listing_gate(path, pro):
+            return
+        if dg_mode == "fail":
+            self.listing_reply(path, 502, {"error": "dangerous_goods_failed", "message": "SP-API request failed: 500 {}"})
+        elif dg_mode == "caution":
+            self.listing_reply(path, 200, {"batteriesRequired": None, "hazmat": None, "productType": None, "caution": True})
+        else:
+            self.listing_reply(path, 200, {"batteriesRequired": dg_mode == "battery",
+                                           "hazmat": "applicable" if dg_mode == "hazmat" else "not_applicable",
+                                           "productType": "BOOK", "caution": False})
+
     def handle_restrictions(self, query, pro):
         path = "/api/listings/restrictions"
         if not query.get("asin", [""])[0].strip():
@@ -500,6 +536,22 @@ class Handler(BaseHTTPRequestHandler):
             error = "fulfillmentChannelは DEFAULT / AMAZON_JP のいずれかを指定してください"
         if error:
             self.listing_reply(path, 400, {"error": "invalid_request", "message": error})
+            return
+        dg = body.get("dangerousGoods")
+        if isinstance(dg, dict):
+            # 値は列挙された文字列だけ記録に出す(ASIN・SKU・価格は出さない)。
+            hz = dg.get("hazmat") if dg.get("hazmat") in ("none", "applicable") else "?"
+            bt = dg.get("batteries") if dg.get("batteries") in ("none", "required") else "?"
+            print(f"  dangerousGoods hazmat={hz} batteries={bt}", flush=True)
+        else:
+            print("  dangerousGoods=absent", flush=True)
+        if channel == "AMAZON_JP" and dg_submit422:
+            self.listing_reply(path, 422, {"error": "dangerous_goods_unsupported",
+                                           "message": "Amazonのカタログ上、電池・危険物を含む商品です。セラーセントラルから出品してください。"})
+            return
+        if isinstance(dg, dict) and (dg.get("hazmat") == "applicable" or dg.get("batteries") == "required"):
+            self.listing_reply(path, 422, {"error": "dangerous_goods_unsupported",
+                                           "message": "電池・危険物を含む商品はアプリからFBA出品できません。セラーセントラルから出品してください。"})
             return
         delay = int(listing_opts["delay"])
         if delay > 0:
