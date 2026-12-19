@@ -51,6 +51,38 @@ class ListingMathTest {
         assertEquals(1200, fill(offers = offers, condition = new))
     }
 
+    private fun offer(landed: Int) = Offer(landed = landed)
+
+    @Test fun autoFillFallsBackToNewWhenNoUsed() {
+        val newOnly = OffersResult(new = listOf(offer(2000), offer(1800)), used = emptyList())
+        assertEquals(1800, fill(offers = newOnly, condition = good, l = null, p = null))
+        assertEquals(1600, fill(condition = good, l = LandedPrices(1600, null), p = null))
+        assertEquals(
+            1800,
+            fill(offers = OffersResult(new = listOf(offer(1800))), condition = good, l = null, p = LandedPrices(1500, null)),
+        )
+        assertEquals(1500, fill(condition = good, l = null, p = LandedPrices(1500, null)))
+    }
+
+    @Test fun autoFillKeepsUsedWhenUsedExists() {
+        val withUsed = OffersResult(new = listOf(offer(1800)), used = listOf(offer(900), offer(1000)))
+        assertEquals(900, fill(offers = withUsed, condition = good))
+    }
+
+    @Test fun autoFillNewConditionDoesNotFallToUsed() {
+        assertNull(fill(offers = OffersResult(used = listOf(offer(900))), condition = new, l = null, p = null))
+    }
+
+    @Test fun autoFillNullWhenNeitherUsedNorNew() {
+        assertNull(fill(condition = good, l = LandedPrices(null, null), p = LandedPrices(null, null)))
+    }
+
+    @Test fun autoFillSubtractsShippingFromNewFallback() {
+        val newOnly = OffersResult(new = listOf(offer(2000), offer(1800)), used = emptyList())
+        assertEquals(1500, fill(offers = newOnly, condition = good, shipping = 300, subtract = true, l = null, p = null))
+        assertEquals(1, fill(offers = newOnly, condition = good, shipping = 5000, subtract = true, l = null, p = null))
+    }
+
     @Test fun estimateFeesDefaults() {
         val e = ListingMath.estimateFees(1000, 0, null)
         assertEquals(150, e.referral); assertEquals(80, e.closing); assertEquals(23, e.tax); assertEquals(253, e.total)

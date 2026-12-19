@@ -115,7 +115,12 @@ object ListingMath {
         return if (condition.isNew) plain?.new else plain?.used
     }
 
-    /** 出品価格の自動入力額。最安値が取れなければ null。引くのは設定オンかつ送料 > 0 のときだけ(下限 1 円)。 */
+    /**
+     * 出品価格の自動入力額。最安値が取れなければ null。引くのは設定オンかつ送料 > 0 のときだけ(下限 1 円)。
+     * 中古コンディションで中古の価格がどこにも無いときは、同じ順で新品の最安値を目安に使う
+     * (中古は新品より高く売れないので上限の目安になる)。新品コンディションでは中古へ落とさない。
+     * 新品へ落ちたときも配送料の差し引きと下限は同じ。コンディション自体は変えない。
+     */
     fun autoFillListingPrice(
         offers: OffersResult?,
         condition: ListingConditionType,
@@ -124,8 +129,10 @@ object ListingMath {
         landed: LandedPrices?,
         plain: LandedPrices?,
     ): Int? {
-        val lowest = bucketLowestPrice(offers, condition)
-            ?: fallbackLowestPrice(landed, plain, condition)
+        fun lowestPrice(target: ListingConditionType): Int? =
+            bucketLowestPrice(offers, target) ?: fallbackLowestPrice(landed, plain, target)
+        val lowest = lowestPrice(condition)
+            ?: (if (condition.isNew) null else lowestPrice(ListingConditionType.NEW_NEW))
             ?: return null
         if (!subtractShipping || shippingIncome <= 0) return lowest
         return maxOf(1, lowest - shippingIncome)
