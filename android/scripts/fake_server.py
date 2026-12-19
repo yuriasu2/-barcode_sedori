@@ -316,6 +316,8 @@ class Handler(BaseHTTPRequestHandler):
                 linked = link_token == FAKE_REFRESH_TOKEN
                 data = fixture("search-spapi.json" if linked else "search-keepa.json")
                 data["imageUrl"] = "http://10.0.2.2:8787/img/test.png"
+                if code != "4901234567894" and code.isdigit() and len(code) == 13:
+                    data["asin"] = "B0" + code[-8:]  # 既定のコード以外は別の ASIN にする(同じ ASIN は仕入れリストに重ねて追加できないため)。
                 # 連携の検索は自分の Amazon の枠で行われる: quota を付けず、残量も減らさない。
                 if pro or linked:
                     data.pop("quota", None)
