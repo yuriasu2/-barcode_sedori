@@ -27,6 +27,24 @@ class OcrCodeExtractorTest {
         assertExtract(null, "4901234567895")
     }
 
+    @Test fun foreignJanAndExclusions() {
+        assertExtract("3121040086841", "3121040086841")
+        assertExtract("3121040086841", "JAN 3121040086841 ティファール")
+        assertExtract("4901234567894", "4901234567894")
+        assertExtract(null, "2000000000015")
+        assertExtract(null, "1910000000018")
+        assertExtract(null, "1923456789017")
+        assertExtract(null, "9784567890120")
+        assertExtract("9784567890120", "ISBN9784567890120")
+        assertExtract("9784567890120", "ISBN978-4-567-89012-0")
+        assertExtract(null, "3121040086842")
+        assertExtract(null, "31210400868410")
+        assertExtract(null, "531210400868410")
+        assertExtract("3121040086841", "2000000000015/JAN3121040086841")
+        assertExtract("3121040086841", "4580000000000/JAN3121040086841")
+        assertExtract(null, "4-8-8-0-0-0-0")
+    }
+
     @Test fun isbn10() {
         assertExtract("9784101092058", "ISBN4-10-109205-2")
         assertExtract("9784101092058", "4101092052")
