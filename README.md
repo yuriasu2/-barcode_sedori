@@ -537,7 +537,7 @@ LP(sellira.jp、プライバシーポリシー、お知らせページ、お問�
 
 新しいものを上に追記します(日付、1〜2行)。
 
-- 2026-12-23: 問い合わせ用の `support@sellira.jp` を作成(Cloudflare Email Routing で運営者の Gmail へ転送。受信だけで、このアドレスからの返信はできない)。テストメールの到着は未確認。
+- 2026-12-23: 問い合わせ用の `support@sellira.jp` を作成(Cloudflare Email Routing で運営者の Gmail へ転送。受信だけで、このアドレスからの返信はできない)。テストメールの到着を確認し、Play Console の連絡先に登録(カテゴリは「ビジネス」)。
 - 2026-12-23: Google Play Console に Android 版のアプリを作成(`jp.sellira.sellerlens`、無料。まだ公開・配布はしていない)。
 - 2026-12-23: Android 版の楽天市場ボタンを、iPhone 版と同じくアフィリエイトのリンクに対応(広告設定に ID があるときだけ。無ければ従来の検索ページ)。
 - 2026-12-23: Google Play のアプリ名を iPhone 版と同じ「せどり・仕入れリサーチ - セラーレンズ」に決定(AdMob も同じ名前に変更)。
