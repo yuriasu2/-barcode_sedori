@@ -244,7 +244,7 @@ curl -s "https://api.sellira.jp/api/ads?platform=android"
 
 詳しい内容は `docs/BILLING-OPERATIONS.md` の「Google Play」の節と「デプロイ前に必要な作業」にあります。ここでは流れだけを書きます。
 
-**進み具合(2026-12-23)**: プロジェクト `SellerLens` とサービスアカウント `play-billing-server`(ロールなし・鍵なし)を作成し、Google Play Android Developer API を有効にした(利用規約には持ち主が同意)。**Play Console への招待、鍵の作成、Secrets の登録はまだ。**
+**進み具合(2026-12-23)**: プロジェクト `SellerLens` とサービスアカウント `play-billing-server`(ロールなし・鍵なし)を作成し、Google Play Android Developer API を有効にした(利用規約には持ち主が同意)。Play Console にも招待し、セラーレンズだけに下の3の権限(品質情報を含めて4つ)を付けた(状態は「有効」、アカウント全体の権限なし)。**鍵の作成と Secrets の登録はまだ。**
 
 1. Google Cloud で**セラーレンズ専用のプロジェクトを新しく作り**、Google Play Android Developer API を有効にする。2026-12-23 に画面で確認した時点で、あるのは別の用途のプロジェクト3つだけ。別の用途と混ぜると、片方を片付けたときに購入の確認まで止まる。Play Console とプロジェクトのリンクは不要(【確認済み】https://developers.google.com/android-publisher/getting_started )。
 2. サービスアカウントを作り(Google Cloud 側のロールは付けない)、JSON の鍵ファイルを作る。**鍵ファイルは git・チャット・ログに入れない。ダウンロードした JSON を、リポジトリのフォルダへ移さないでください。** このプロジェクトは変更のたびに自動でコミット・push する運用なので、置くと GitHub に載ります。JSON の名前の型は決まっていないので、`.gitignore` では防げません。**ダウンロード先のままにするか、リポジトリの外の専用フォルダへ置いてください。**
@@ -257,7 +257,17 @@ curl -s "https://api.sellira.jp/api/ads?platform=android"
 4. Secrets を2つ登録する。値は JSON 鍵ファイルから取る。
    - `GOOGLE_PLAY_SERVICE_ACCOUNT_EMAIL`: `client_email` の値
    - `GOOGLE_PLAY_SERVICE_ACCOUNT_KEY`: `private_key` の値(PEM の本文。**JSON ファイル全体ではない**。全体を貼ると `billing_not_configured` になる)
-5. 登録のコマンドは `README.md`「サーバー」→「Secrets」の `npx wrangler secret put <NAME>`(値は標準入力で渡し、シェルの引数に書かない)。**本番の Worker に登録する。Secrets はデプロイと別に登録できるので、行4 のデプロイのやり直しは要りません**(`wrangler secret put` は、`wrangler deploy` とは別のコマンド)。
+5. 登録のコマンドは `README.md`「サーバー」→「Secrets」の `npx wrangler secret put <NAME>`(値は標準入力で渡し、シェルの引数に書かない)。鍵ファイルを「ダウンロード」に置いたままなら、`server/` で次の2つを1つずつ実行すると、値を画面に出さずに登録できる(ファイルが無ければ何も送らない。取り出しの部分だけ偽の鍵で確認済み)。
+
+   ```bash
+   V=$(node -p 'JSON.parse(fs.readFileSync(process.argv[1])).client_email' ~/Downloads/sellerlens-518613-*.json) && printf %s "$V" | npx wrangler secret put GOOGLE_PLAY_SERVICE_ACCOUNT_EMAIL
+   ```
+
+   ```bash
+   V=$(node -p 'JSON.parse(fs.readFileSync(process.argv[1])).private_key' ~/Downloads/sellerlens-518613-*.json) && printf %s "$V" | npx wrangler secret put GOOGLE_PLAY_SERVICE_ACCOUNT_KEY
+   ```
+
+   **本番の Worker に登録する。Secrets はデプロイと別に登録できるので、行4 のデプロイのやり直しは要りません**(`wrangler secret put` は、`wrangler deploy` とは別のコマンド)。
 6. **ステージングで購入を確かめる(行10 の任意の道筋)ときだけ**、ステージングの Worker にも、同じ2つを登録する。Secrets は Worker ごとに別なので、本番に登録しただけではステージングでは使えません(Cloudflare の仕様)。ステージング向けの書き方は README に書かれていません。`--config wrangler.staging.jsonc` を付ける形になる見込みです(推測)。ステージングの Worker に登録されている Secrets は、課金用の5つ(Apple 用3つと課金トークン用2つ)だけで、Keepa・Amazon 連携・Google Play 用は無いことを確かめた(名前だけを `wrangler secret list` で確認)。そのため、ステージングでは検索・Amazon 連携は通らない。
 
 #### 行10: 実機での確認の進め方(購入の確かめ方)
