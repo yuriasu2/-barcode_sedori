@@ -537,6 +537,7 @@ LP(sellira.jp、プライバシーポリシー、お知らせページ、お問�
 
 新しいものを上に追記します(日付、1〜2行)。
 
+- 2026-12-23: Google Play の審査担当者に Pro を見せる方法を、アプリ内の審査用コードに決定し、設計書を作成(`docs/superpowers/specs/2026-12-23-review-access-code-design.md`。実装は未着手)。Amazon 連携の3機能は、このコードでは見せられない。
 - 2026-12-23: Play Console の広告 ID・データ セーフティ・ストアの文章を入力して保存(審査へは未送信)。レーティングは持ち主が回答し3歳以上。「ログインの詳細」は、審査担当者が有料を含む全機能を使える手段がアプリに無いため未入力(`docs/play-console-answers.md` の5章)。
 - 2026-12-23: 問い合わせ用の `support@sellira.jp` を作成(Cloudflare Email Routing で運営者の Gmail へ転送。受信だけで、このアドレスからの返信はできない)。テストメールの到着を確認し、Play Console の連絡先に登録(カテゴリは「ビジネス」)。
 - 2026-12-23: Google Play Console に Android 版のアプリを作成(`jp.sellira.sellerlens`、無料。まだ公開・配布はしていない)。
