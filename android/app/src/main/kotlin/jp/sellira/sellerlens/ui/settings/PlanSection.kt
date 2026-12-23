@@ -15,10 +15,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,8 +44,9 @@ internal fun PlanSection(container: AppContainer) {
     val ui by container.purchases.uiState.collectAsStateWithLifecycle()
     val viaCode by container.billing.viaCode.collectAsStateWithLifecycle()
     var showsCodeDialog by remember { mutableStateOf(false) }
-    // コードの引き換えは、確認中にダイアログを閉じても続くように、ここの scope で動かす。
-    val redeemScope = rememberCoroutineScope()
+    // Pro になったら閉じる: 閉じて開き直したあとに前の引き換えが成功すると、空のダイアログが残るため。
+    // 表示の条件にはしない(無料に戻ったときに勝手に開くため)。
+    LaunchedEffect(isPro) { if (isPro) showsCodeDialog = false }
 
     SectionTitle(stringResource(R.string.settings_section_plan))
     SettingsRow(stringResource(R.string.settings_plan_current)) {
@@ -105,7 +106,8 @@ internal fun PlanSection(container: AppContainer) {
     // isPro で囲まない: 成功の途中で Pro に変わるので、囲むと閉じる前に消えて、開いた状態だけが残る。
     if (showsCodeDialog) {
         RedeemCodeDialog(
-            onRedeem = { code -> redeemScope.async { container.billing.redeemCode(code) }.await() },
+            // appScope で動かす: ダイアログを閉じても、設定タブを離れても、引き換えが途中で切れないように。
+            onRedeem = { code -> container.appScope.async { container.billing.redeemCode(code) }.await() },
             onDismiss = { showsCodeDialog = false },
         )
     }

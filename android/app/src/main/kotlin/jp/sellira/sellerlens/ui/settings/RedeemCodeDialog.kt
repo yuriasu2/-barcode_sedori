@@ -58,6 +58,8 @@ internal fun RedeemCodeDialog(onRedeem: suspend (String) -> RedeemResult, onDism
                         code = it.take(MAX_CODE_LENGTH)
                         errorId = null
                     },
+                    // 確認中は変えさせない: 前の入力の結果が、新しい文字の下に出るため。
+                    enabled = !checking,
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Ascii,
