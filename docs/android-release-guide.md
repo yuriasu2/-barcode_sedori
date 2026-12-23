@@ -104,12 +104,14 @@ Play Console・AdMob・Google Cloud の画面の文言は確かめていませ�
 
 #### 行3: AdMob
 
+**2026-12-23 に作成済み**: アプリ「セラーレンズ(Android)」と、下の3の名前の広告ユニット5つ。リワードの SSV の URL は iOS と同じで、AdMob の「URL を確認」も通った。報酬も iOS と同じ「1 Reward」。ID は AdMob の画面で見られる(この文書には書かない)。**残り**: `config-android` を書く(行4の9)、アプリ ID を `local.properties` に入れる(2.2)。**AdMob の審査は、アプリをストアに公開して AdMob にストア情報を足したあとに始まる**(AdMob の画面の案内。通常は数日。それまで広告の配信は制限される。行13の1)。
+
 1. AdMob にログインし、アプリを追加する。プラットフォームは Android、**公開済みかを聞かれたら、未公開に当たる選択肢**を選ぶ(未公開として足せる。【確認済み】上の URL。選択肢の文言は未確認)。
 2. 作成後に表示される**アプリ ID**(`ca-app-pub-` で始まり、数字の間に `~` を含む形)を控える。これが `local.properties` の `admob.appId`。
 3. 広告ユニットを5つ作る。名前は枠の名前に合わせると後で迷わない。
    - バナー4つ: `search_ad`、`products_bottom`、`purchase_bottom`、`settings_bottom`
    - リワード1つ: `rewarded_scan`
-4. リワードの広告ユニットで SSV を有効にし、コールバックの URL に `https://api.sellira.jp/api/admob/ssv` を設定する。【確認済み】設定の手順の公式ページ: https://developers.google.com/admob/android/rewarded-video-ssv ホスト名は `server/wrangler.jsonc` の公開ドメイン、パスは `server/src/routes.js` の `GET /api/admob/ssv`。iOS のリワードに設定してある URL と同じ値かどうかを、AdMob の iOS の広告ユニットの設定で見比べてください。**【未確認】**
+4. リワードの広告ユニットで SSV を有効にし、コールバックの URL に `https://api.sellira.jp/api/admob/ssv` を設定する。【確認済み】設定の手順の公式ページ: https://developers.google.com/admob/android/rewarded-video-ssv ホスト名は `server/wrangler.jsonc` の公開ドメイン、パスは `server/src/routes.js` の `GET /api/admob/ssv`。iOS のリワードに設定してある URL と同じ値かどうかを、AdMob の iOS の広告ユニットの設定で見比べてください。**【確認済み】** 同じ値(2026-12-23)。
 5. アプリは、広告ユニットのユーザー ID とカスタムデータの両方に端末識別子を渡し、サーバーは**カスタムデータだけ**を読む(`android/.../ads/GoogleRewardedAds.kt`)。AdMob 側で報酬の数量を決める欄がある場合は、iOS のリワードと同じ値にしてください(無料枠に何回足すかは、サーバーの設定が決める)。
 6. 広告ユニット5つの ID を控える(行4の KV に書く)。**iOS 用の ID を Android で使わない**(AdMob のポリシー違反。設計書 5.7)。
 7. 日本だけに配信する場合に、同意画面(UMP)が必要かは公式ページに記載が見つかりません。**【未確認】** 7章に載せました。
