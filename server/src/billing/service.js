@@ -5,6 +5,7 @@ const apple = require('./apple');
 const { evaluate } = require('./state');
 const google = require('./google');
 const { report } = require('./diagnostics');
+const reviewCode = require('./reviewCode');
 const { rateLimitKeyFor } = require('../ipRateLimit');
 // Google検証の1ネットワーク(IPv6は/64)あたりの上限(回/分)。Play APIの照会の水増しを防ぐ。運用で調整できる。
 const GOOGLE_VERIFY_PER_NETWORK_PER_MINUTE = 10;
@@ -12,6 +13,8 @@ const GOOGLE_VERIFY_PER_NETWORK_PER_MINUTE = 10;
 const GOOGLE_VERIFY_GLOBAL_PER_MINUTE = 300;
 // Google検証の全体上限(回/日)。Play APIの日次クォータ枯渇を防ぐ。実クォータは未確認で、調整できる。
 const GOOGLE_VERIFY_GLOBAL_PER_DAY = 50000;
+// 審査用コードで Pro を出す全体上限(回/日)。コードが漏れたときに広がる速さを抑える(更新は数えない)。
+const REVIEW_CODE_GLOBAL_PER_DAY = 50;
 const DAY = 86400000;
 const verifiedRequests = new WeakMap();
 async function call(name, body) {
@@ -52,7 +55,7 @@ async function authorize(req, res) {
 function sendError(res, error, fallback = 503) {
   report('billing_response', error);
   const code = error.message;
-  const status = code === 'billing_rate_limited' ? 429 : ['invalid_purchase', 'purchase_not_found', 'invalid_environment'].includes(code) ? 400 : code === 'billing_unauthorized' ? 401 : fallback;
+  const status = code === 'billing_rate_limited' ? 429 : ['invalid_purchase', 'purchase_not_found', 'invalid_environment', 'invalid_code'].includes(code) ? 400 : code === 'billing_unauthorized' ? 401 : fallback;
   return res.status(status).json({ error: status === 503 ? 'billing_unavailable' : code, message: status === 429 ? '購入状態の確認が集中しています。少し待って再度お試しください。' : '購入状態を確認できませんでした。再購入せず、しばらくしてから再度お試しください。' });
 }
 function register(router) {
@@ -86,6 +89,17 @@ function register(router) {
     const result = await call(`subscription:google:${hash}`, { provider: 'google', ...input });
     return grant(result, { sid: s.sid, provider: 'google', environment: result.state.environment, originalTransactionId: hash });
   }
+  function reviewEntitlement(s, codeId) {
+    return grant({ state: { validUntil: Infinity }, provisional: false }, { sid: s.sid, provider: 'review', environment: 'Production', originalTransactionId: codeId });
+  }
+  route('/api/billing/code/redeem', async req => {
+    const s = session(req.headers);
+    await limit(`session:${s.sid}`, 10);
+    const codeId = reviewCode.matches(req.body?.code);
+    if (!codeId) throw new Error('invalid_code');
+    await limit('review-code-global:day', REVIEW_CODE_GLOBAL_PER_DAY, true);
+    return reviewEntitlement(s, codeId);
+  });
   route('/api/billing/google/verify', async req => {
     const s = session(req.headers);
     const purchaseToken = req.body?.purchaseToken;
@@ -108,6 +122,12 @@ function register(router) {
     await limit(`session:${s.sid}`, 10);
     const r = tokens.verify(req.body?.refreshToken, 'refresh');
     if (r.sid !== s.sid) throw new Error('billing_unauthorized');
+    if (r.provider === 'review') {
+      // コードを交換・削除したら、前のコードで出した利用証は更新しない。
+      const codeId = reviewCode.currentId();
+      if (!codeId || r.originalTransactionId !== codeId) throw new Error('purchase_not_found');
+      return reviewEntitlement(s, codeId);
+    }
     if (r.provider === 'google') return googleEntitlement(s, r.originalTransactionId, { force: false });
     return entitlement(s, r.environment, r.originalTransactionId, false);
   });

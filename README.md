@@ -181,7 +181,7 @@ iOS 版の仕様に合わせて作っています。違う点は `docs/superpowe
 
 | 要素 | 役割 |
 |---|---|
-| エンドポイント | `GET /health`、`GET /api/search`、`GET /api/graph-data`、`GET /api/quota`、`GET /api/fees-estimate`、`GET /api/listings/restrictions`、`POST /api/listings`、`GET /api/ads`、`POST /api/ads/event`、`GET /api/notice`、`GET /api/admob/ssv`、`POST /api/billing/{session,verify,refresh}`、`POST /api/billing/google/verify`(Android 用・本番デプロイ済み・Secrets 未登録)、`POST /api/apple/notifications`、`GET /oauth/login`、`GET /oauth/callback`。ほかに検証用の `/api/spapi/test`、`/api/keepa-test`、`/api/keepa-throttle-demo/*`、管理用の `POST /api/admin/quota-reset`(`ADMIN_TOKEN` 必須)、旧仕様の `/api/graph` |
+| エンドポイント | `GET /health`、`GET /api/search`、`GET /api/graph-data`、`GET /api/quota`、`GET /api/fees-estimate`、`GET /api/listings/restrictions`、`POST /api/listings`、`GET /api/ads`、`POST /api/ads/event`、`GET /api/notice`、`GET /api/admob/ssv`、`POST /api/billing/{session,verify,refresh}`、`POST /api/billing/google/verify`(Android 用・本番デプロイ済み・Secrets 未登録)、`POST /api/billing/code/redeem`(Android の審査用コード・未デプロイ)、`POST /api/apple/notifications`、`GET /oauth/login`、`GET /oauth/callback`。ほかに検証用の `/api/spapi/test`、`/api/keepa-test`、`/api/keepa-throttle-demo/*`、管理用の `POST /api/admin/quota-reset`(`ADMIN_TOKEN` 必須)、旧仕様の `/api/graph` |
 | 検索の経路 | リクエストに SP-API 認証情報(利用者の refresh token)があれば SP-API 経路(自分の Amazon 枠で取得、無料枠消費なし、オファー一覧と `profitInputs` を同梱)。無ければ Keepa 経路(共有キーまたは `X-Keepa-Key` の自前キー、`history=1` でグラフ用データを先入れ) |
 | コード判定 | `server/src/instore/convert.js`。978/979 始まりは ISBN、チェックデジットが正しい13桁は JAN、191/192 始まり(書籍 JAN 2段目)と不正コードは未解決として扱う |
 | 認可 | `server/src/billing/service.js` が入口で署名を検証し、Pro 判定を提供。出品系は Pro + SP-API 連携 + 出品者 ID が必須 |
@@ -331,6 +331,7 @@ npx wrangler deploy
 | `APPLE_IAP_PRIVATE_KEY` / `APPLE_IAP_KEY_ID` / `APPLE_IAP_ISSUER_ID` | App Store Server API 用の App 内課金キー(App Store Connect API の鍵とは別物) |
 | `GOOGLE_PLAY_SERVICE_ACCOUNT_EMAIL` / `GOOGLE_PLAY_SERVICE_ACCOUNT_KEY` | Google Play の購入検証用サービスアカウント(Android 版用。未登録。未設定だと `platform: android` のセッション作成は 503) |
 | `BILLING_TOKEN_KEYS` / `BILLING_TOKEN_KEY_ID` | 匿名セッション・利用資格の署名鍵(Apple や OAuth の鍵と共用しない) |
+| `REVIEW_ACCESS_CODE` | Google Play の審査担当者に渡すコード(未登録。未設定だと `/api/billing/code/redeem` は 400 `invalid_code`。詳細は `docs/BILLING-OPERATIONS.md`) |
 
 `LWA_REFRESH_TOKEN` はどの環境にも置きません。利用者ごとの refresh token を端末から都度受け取る方式(BYO)です。公開値の `MARKETPLACE_ID`、`SPAPI_ENDPOINT`、`LWA_REDIRECT_URI` などは `wrangler.jsonc` の `vars` にあります。
 
@@ -339,7 +340,7 @@ npx wrangler deploy
 ### サーバー
 
 ```bash
-cd server && npm test        # node --test test/*.test.js。520件(2026-12-09 時点ですべて成功)
+cd server && npm test        # node --test test/*.test.js。552件(2026-12-23 時点ですべて成功)
 ```
 
 購入検証のうち Workers 上の Apple 署名検証は、テスト用 Worker で別途確認します(テスト用ルート証明書を使うため、この Worker は絶対にデプロイしない)。
@@ -537,6 +538,7 @@ LP(sellira.jp、プライバシーポリシー、お知らせページ、お問�
 
 新しいものを上に追記します(日付、1〜2行)。
 
+- 2026-12-23: サーバーに審査用コードの API(`POST /api/billing/code/redeem`)を追加し、コードの交換・削除後は更新できないようにした。**未デプロイ**・`REVIEW_ACCESS_CODE` 未登録。Android の画面は未実装。
 - 2026-12-23: Google Play の審査担当者に Pro を見せる方法を、アプリ内の審査用コードに決定し、設計書を作成(`docs/superpowers/specs/2026-12-23-review-access-code-design.md`。実装は未着手)。Amazon 連携の3機能は、このコードでは見せられない。
 - 2026-12-23: Play Console の広告 ID・データ セーフティ・ストアの文章を入力して保存(審査へは未送信)。レーティングは持ち主が回答し3歳以上。「ログインの詳細」は、審査担当者が有料を含む全機能を使える手段がアプリに無いため未入力(`docs/play-console-answers.md` の5章)。
 - 2026-12-23: 問い合わせ用の `support@sellira.jp` を作成(Cloudflare Email Routing で運営者の Gmail へ転送。受信だけで、このアドレスからの返信はできない)。テストメールの到着を確認し、Play Console の連絡先に登録(カテゴリは「ビジネス」)。
