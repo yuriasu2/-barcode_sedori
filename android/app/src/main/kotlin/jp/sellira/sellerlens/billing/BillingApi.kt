@@ -31,7 +31,7 @@ data class SessionReply(val session: String, val appAccountToken: String) {
     override fun toString(): String = "SessionReply(redacted)"
 }
 
-/** verify / refresh の応答。トークンは秘密なので toString に出さない。 */
+/** verify / refresh / code/redeem の応答。トークンは秘密なので toString に出さない。 */
 @Serializable
 data class GrantReply(
     val pro: Boolean,
@@ -77,6 +77,13 @@ class BillingApi(
         "/api/billing/refresh",
         session,
         buildJsonObject { put("refreshToken", JsonPrimitive(refreshToken)) },
+        GrantReply.serializer(),
+    )
+
+    suspend fun redeemCode(session: String, code: String): GrantReply = post(
+        "/api/billing/code/redeem",
+        session,
+        buildJsonObject { put("code", JsonPrimitive(code)) },
         GrantReply.serializer(),
     )
 
@@ -148,7 +155,7 @@ class BillingApi(
         val JSON = "application/json".toMediaType()
         val ALLOWED_CODES = setOf(
             "invalid_purchase", "purchase_not_found", "invalid_environment",
-            "billing_unavailable", "billing_unauthorized", "billing_rate_limited",
+            "billing_unavailable", "billing_unauthorized", "billing_rate_limited", "invalid_code",
         )
     }
 }

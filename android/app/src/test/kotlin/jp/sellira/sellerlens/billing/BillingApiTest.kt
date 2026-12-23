@@ -92,6 +92,31 @@ class BillingApiTest {
     }
 
     @Test
+    fun redeemCodeSendsSessionAndCode() {
+        server.enqueue(ok(grant()))
+        val reply = runBlocking { api.redeemCode("s1", "c1") }
+        val r = next()
+        assertEquals("POST", r.method)
+        assertEquals("/api/billing/code/redeem", r.url.encodedPath)
+        assertEquals("s1", r.headers["X-Billing-Session"])
+        assertEquals("""{"code":"c1"}""", r.body?.utf8())
+        assertNull(r.headers["X-Device-Id"])
+        assertNull(r.headers["Authorization"])
+        assertNull(r.headers["X-Keepa-Key"])
+        assertTrue(reply.pro)
+        assertEquals("a", reply.accessToken)
+    }
+
+    @Test
+    fun redeemCodeKeepsInvalidCode() {
+        server.enqueue(ok("""{"error":"invalid_code","message":"X"}""", 400))
+        assertEquals(
+            BillingApiError.Http("/api/billing/code/redeem", 400, "invalid_code"),
+            failure { api.redeemCode("s1", "c1") },
+        )
+    }
+
+    @Test
     fun errorCodeIsAllowListed() {
         server.enqueue(ok("""{"error":"billing_rate_limited","message":"X"}""", 429))
         val e1 = failure { api.refresh("s1", "r1") }

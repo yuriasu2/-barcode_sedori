@@ -19,6 +19,8 @@ import org.junit.Before
 import org.junit.Test
 import jp.sellira.sellerlens.store.KeystoreSecureStore
 import jp.sellira.sellerlens.store.SecureBacking
+import jp.sellira.sellerlens.store.SecureStore
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.crypto.SecretKey
 import javax.crypto.spec.SecretKeySpec
 import java.util.concurrent.TimeUnit
@@ -606,5 +608,270 @@ class BillingClientTest {
         val e = pending { c.synchronize("tok") }
         assertEquals("保存エラー", e.diagnostic)
         assertEquals(0, recreated)
+    }
+
+    // ---- 審査用コード ----
+
+    private val code = "TEST-CODE-2345-6789"
+
+    private fun newClientWith(store: SecureStore) = BillingClient(
+        api = BillingApi({ serverUrl }),
+        secure = store,
+        serverUrl = { serverUrl },
+        purchases = { lookupCalls++; lookup },
+        nowMs = { now },
+        elapsedMs = { elapsed },
+        io = Dispatchers.Unconfined,
+    )
+
+    private fun redeem(c: BillingClient) = runBlocking { c.redeemCode(code) }
+
+    /** コードで Pro にした(acc1/ref1)クライアントを作る。要求は session と redeem の2回。 */
+    private fun codeClient(): BillingClient {
+        session()
+        grant()
+        val c = newClient()
+        assertEquals(RedeemResult.SUCCESS, redeem(c))
+        requests()
+        return c
+    }
+
+    private fun assertState(c: BillingClient, pro: Boolean, viaCode: Boolean) {
+        assertEquals("pro", pro, c.pro.value)
+        assertEquals("viaCode", viaCode, c.viaCode.value)
+    }
+
+    @Test
+    fun redeemStoresGrantAndTurnsPro() {
+        session()
+        grant()
+        val c = newClient()
+        assertState(c, pro = false, viaCode = false)
+        assertEquals(RedeemResult.SUCCESS, redeem(c))
+        assertState(c, pro = true, viaCode = true)
+        val r = requests()
+        assertEquals(listOf("/api/billing/session", "/api/billing/code/redeem"), r.map { it.url.encodedPath })
+        assertEquals("s1", r[1].headers["X-Billing-Session"])
+        assertEquals("""{"code":"$code"}""", r[1].body?.utf8())
+        assertState(newClient(), pro = true, viaCode = true)
+    }
+
+    @Test
+    fun redeemInvalidStaysFree() {
+        session()
+        error(400, "invalid_code")
+        val c = newClient()
+        assertEquals(RedeemResult.INVALID, redeem(c))
+        assertState(c, pro = false, viaCode = false)
+        assertState(newClient(), pro = false, viaCode = false)
+    }
+
+    @Test
+    fun redeemRateLimitedIsBusy() {
+        session()
+        error(429, "billing_rate_limited")
+        val c = newClient()
+        assertEquals(RedeemResult.BUSY, redeem(c))
+        assertState(c, pro = false, viaCode = false)
+    }
+
+    @Test
+    fun redeemNetworkAndServerErrorsFail() {
+        session()
+        error(503, "billing_unavailable")
+        val c = newClient()
+        assertEquals(RedeemResult.FAILED, redeem(c))
+        // pro:false の応答は保存しない
+        grant(pro = false, access = null)
+        assertEquals(RedeemResult.FAILED, redeem(c))
+        // 利用証の無い Pro は、後で取り消せなくなるので保存しない
+        grant(access = null)
+        assertEquals(RedeemResult.FAILED, redeem(c))
+        assertState(c, pro = false, viaCode = false)
+        assertState(newClient(), pro = false, viaCode = false)
+        server.close()
+        assertEquals(RedeemResult.FAILED, redeem(c))
+        assertState(c, pro = false, viaCode = false)
+    }
+
+    @Test
+    fun redeemSaveFailureStaysFree() {
+        session()
+        val c = newClient()
+        runBlocking { c.appAccountToken() }
+        secure.failWrites = true
+        grant()
+        assertEquals(RedeemResult.FAILED, redeem(c))
+        assertState(c, pro = false, viaCode = false)
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun redeem401RetriesOnceWithNewSession() {
+        session()
+        error(401, "billing_unauthorized")
+        session("s2")
+        grant()
+        val c = newClient()
+        assertEquals(RedeemResult.SUCCESS, redeem(c))
+        assertState(c, pro = true, viaCode = true)
+        val r = requests()
+        assertEquals(
+            listOf(
+                "/api/billing/session", "/api/billing/code/redeem",
+                "/api/billing/session", "/api/billing/code/redeem",
+            ),
+            r.map { it.url.encodedPath },
+        )
+        assertEquals("s2", r[3].headers["X-Billing-Session"])
+
+        error(401, "billing_unauthorized")
+        session("s3")
+        error(401, "billing_unauthorized")
+        assertEquals(RedeemResult.FAILED, redeem(c))
+        // やり直しは1回だけ
+        assertEquals(3, requests().size)
+        assertState(c, pro = false, viaCode = false)
+        assertState(newClient(), pro = false, viaCode = false)
+    }
+
+    @Test
+    fun redeem401ThenCancelEndsNotPro() {
+        val c = codeClient()
+        error(401, "billing_unauthorized")
+        server.enqueue(MockResponse.Builder().headersDelay(5, TimeUnit.SECONDS).body("{}").build())
+        assertNull(runBlocking { withTimeoutOrNull(1_000) { c.redeemCode(code) } })
+        assertState(c, pro = false, viaCode = false)
+    }
+
+    @Test
+    fun redeemRequestsRecreation() {
+        session()
+        grant()
+        redeem(newClient())
+        assertEquals(listOf(credKey to true, credKey to true), secure.setCalls)
+    }
+
+    @Test
+    fun markNotProKeepsCodeGrant() {
+        val c = codeClient()
+        secure.setCalls.clear()
+        runBlocking { c.markNotPro() }
+        assertState(c, pro = true, viaCode = true)
+        assertTrue(secure.setCalls.isEmpty())
+        assertEquals(bearer, runBlocking { c.authorization(false) })
+        assertState(newClient(), pro = true, viaCode = true)
+    }
+
+    @Test
+    fun unreadableStoreDoesNotDestroyCodeGrant() {
+        codeClient()
+        var failReads = 0
+        val flaky = object : SecureStore by secure {
+            override fun get(key: String): String? = if (failReads-- > 0) null else secure.get(key)
+        }
+        val c = newClientWith(flaky)
+        failReads = 1
+        runBlocking { c.markNotPro() }
+        assertState(c, pro = false, viaCode = false)
+        assertState(newClient(), pro = true, viaCode = true)
+    }
+
+    @Test
+    fun rejectedPurchaseKeepsCodeGrant() {
+        for (rejection in listOf("invalid_purchase", "purchase_not_found")) {
+            val c = codeClient()
+            error(400, rejection)
+            assertFalse(runBlocking { c.synchronize("tok") })
+            assertState(c, pro = true, viaCode = true)
+            assertState(newClient(), pro = true, viaCode = true)
+            assertEquals(bearer, runBlocking { c.authorization(false) })
+            requests()
+            secure.delete(credKey)
+        }
+    }
+
+    @Test
+    fun inactivePurchaseKeepsCodeGrant() {
+        val c = codeClient()
+        grant(pro = false, access = null)
+        assertFalse(runBlocking { c.synchronize("tok") })
+        assertState(c, pro = true, viaCode = true)
+        assertState(newClient(), pro = true, viaCode = true)
+        assertEquals(bearer, runBlocking { c.authorization(false) })
+    }
+
+    @Test
+    fun activePurchaseReplacesCodeGrant() {
+        val c = codeClient()
+        grant(access = "acc2", refresh = "ref2")
+        val (pro, seen) = recordingPro(c) { runBlocking { c.synchronize("tok") } }
+        assertTrue(pro)
+        assertEquals(listOf(true), seen)
+        assertState(c, pro = true, viaCode = false)
+        assertState(newClient(), pro = true, viaCode = false)
+        runBlocking { c.markNotPro() }
+        assertState(c, pro = false, viaCode = false)
+    }
+
+    @Test
+    fun codeRefreshKeepsViaCode() {
+        val c = codeClient()
+        grant(access = "acc2", refresh = "ref2")
+        assertEquals("Bearer acc2", runBlocking { c.authorization(true) }["Authorization"])
+        assertState(c, pro = true, viaCode = true)
+        assertState(newClient(), pro = true, viaCode = true)
+        // 更新が pro:false なら viaCode も残さない
+        grant(pro = false, access = null)
+        runBlocking { c.authorization(true) }
+        assertState(c, pro = false, viaCode = false)
+        assertState(newClient(), pro = false, viaCode = false)
+    }
+
+    @Test
+    fun revokedCodeEndsPro() {
+        val c = codeClient()
+        error(400, "purchase_not_found")
+        assertEquals(emptyMap<String, String>(), runBlocking { c.authorization(true) })
+        assertEquals(1, lookupCalls)
+        assertState(c, pro = false, viaCode = false)
+        assertState(newClient(), pro = false, viaCode = false)
+    }
+
+    @Test
+    fun codeRefresh401EndsPro() {
+        val c = codeClient()
+        error(401, "billing_unauthorized")
+        assertEquals(emptyMap<String, String>(), runBlocking { c.authorization(true) })
+        assertState(c, pro = false, viaCode = false)
+        assertState(newClient(), pro = false, viaCode = false)
+    }
+
+    @Test
+    fun oldCredentialsWithoutViaCodeLoad() {
+        secure.set(credKey, """{"session":"s1","appAccountToken":"u1","accessToken":"a","refreshToken":"r","pro":true}""")
+        assertState(newClient(), pro = true, viaCode = false)
+    }
+
+    @Test
+    fun codeDoesNotLeak() {
+        session()
+        error(400, "invalid_code", code)
+        session("s2")
+        error(503, "billing_unavailable", code)
+        val api = BillingApi({ serverUrl })
+        val c = newClient()
+        val result = redeem(c)
+        assertFalse(result.toString().contains(code))
+        val e = try {
+            runBlocking { api.redeemCode(api.createSession().session, code) }
+            throw AssertionError("BillingApiError が投げられるはず")
+        } catch (e: BillingApiError) {
+            e
+        }
+        assertFalse(e.toString().contains(code))
+        assertFalse((e.message ?: "").contains(code))
+        // 保存内容にもコードを残さない
+        assertFalse(checkNotNull(secure.get(credKey)).contains(code))
     }
 }

@@ -37,6 +37,9 @@ class BillingPending(val diagnostic: String?) : Exception() {
         else BillingMessages.PENDING_SYNC
 }
 
+/** 審査用コードの入力の結果。 */
+enum class RedeemResult { SUCCESS, INVALID, BUSY, FAILED }
+
 interface ProVerifier {
     /** サーバーが最後に返した pro(今の Pro の状態)。 */
     val isPro: Boolean
@@ -67,6 +70,8 @@ private data class Credentials(
     val refreshToken: String? = null,
     val expiresAt: Long = 0,
     val pro: Boolean = false,
+    /** 今の Pro がコードによるもの(Google Play の購入が無くても続く)。true なら [pro] も true。 */
+    val viaCode: Boolean = false,
 ) {
     override fun toString(): String = "Credentials(redacted)"
 }
@@ -74,6 +79,7 @@ private data class Credentials(
 /**
  * Pro の資格をサーバーとやり取りして保存し、API 用ヘッダーを作る。
  * Pro かどうかはサーバーが最後に返した pro だけで決める(Play の購入情報では決めない)。
+ * コードで得た Pro([viaCode])は、購入が無い・購入が有効でないという結果では消さない。
  */
 class BillingClient(
     private val api: BillingApi,
@@ -87,10 +93,15 @@ class BillingClient(
     private val mutex = Mutex()
 
     // 起動直後から Pro の表示にするため、生成時に保存値を同期で読む(SettingsStore と同じ)。
-    private val _pro = MutableStateFlow(loadNow()?.pro ?: false)
+    private val initial = loadNow()
+    private val _pro = MutableStateFlow(initial?.pro ?: false)
+    private val _viaCode = MutableStateFlow(initial?.viaCode ?: false)
 
     /** サーバーが最後に返した pro。起動時は保存してあった値。 */
     val pro: StateFlow<Boolean> = _pro.asStateFlow()
+
+    /** 今の Pro がコードによるものか。起動時は保存してあった値。 */
+    val viaCode: StateFlow<Boolean> = _viaCode.asStateFlow()
 
     /** このプロセスで資格を受け取った時刻(elapsedMs)。端末時計が進んでいても再取得を繰り返さないために使う。 */
     private var receivedAtElapsed: Long? = null
@@ -107,7 +118,28 @@ class BillingClient(
         mutex.withLock { synchronizeLocked(purchaseToken, userInitiated) }
 
     override suspend fun markNotPro() {
-        mutex.withLock { dropGrant() }
+        mutex.withLock {
+            // 読み込みは1回だけ: 読み直すと、読めなかった直後にコードの資格を消すことがある。
+            val cred = load()
+            if (cred?.viaCode != true) dropGrant(cred)
+        }
+    }
+
+    // ---- 審査用コード ----
+
+    /** コードで Pro にする。キャンセルのほかは例外を投げない。 */
+    suspend fun redeemCode(code: String): RedeemResult = try {
+        mutex.withLock { redeemLocked(code) }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: BillingApiError) {
+        when {
+            e is BillingApiError.Http && e.status == 400 && e.code == "invalid_code" -> RedeemResult.INVALID
+            e is BillingApiError.Http && e.status == 429 -> RedeemResult.BUSY
+            else -> RedeemResult.FAILED
+        }
+    } catch (_: Exception) {
+        RedeemResult.FAILED
     }
 
     // ---- BillingAuthorizer ----
@@ -131,7 +163,7 @@ class BillingClient(
                     return@withLock headers(saved)
                 } catch (e: BillingApiError) {
                     when {
-                        e is BillingApiError.Http && e.status == 400 && e.code == "purchase_not_found" -> dropGrant()
+                        e is BillingApiError.Http && e.status == 400 && e.code == "purchase_not_found" -> dropGrant(cred)
                         e is BillingApiError.Http && e.status == 401 -> {
                             // pro はまだ変えない: 取り直しが成功すれば一瞬も無料扱いにしない。
                             clearAll()
@@ -176,15 +208,41 @@ class BillingClient(
         } catch (e: BillingApiError) {
             when {
                 isRejectedPurchase(e) -> {
-                    dropGrant()
+                    if (!cred.viaCode) dropGrant(cred)
                     return false
                 }
                 e is BillingApiError.Http && e.status == 401 -> return retryAfterUnauthorized(purchaseToken, e, userInitiated)
                 else -> throw BillingPending(diagnostic(e))
             }
         }
-        storeGrant(withGrant(cred, reply), userInitiated)
+        if (cred.viaCode && !reply.pro) return false
+        storeGrant(purchaseGrant(cred, reply), userInitiated)
         return reply.pro
+    }
+
+    /** 401 のやり直しは1回だけ。401 のあと資格を受け取れずに抜ける道は、中断を含めすべて非 Pro にする。 */
+    private suspend fun redeemLocked(code: String): RedeemResult {
+        var invalidated = false
+        var granted = false
+        try {
+            var cred = ensureSession(recreateOnDeadKey = true)
+            val reply = try {
+                api.redeemCode(cred.session, code)
+            } catch (e: BillingApiError) {
+                if (!(e is BillingApiError.Http && e.status == 401)) throw e
+                clearAll()
+                invalidated = true
+                cred = ensureSession(recreateOnDeadKey = true)
+                api.redeemCode(cred.session, code)
+            }
+            // 利用証の無い Pro は保存しない(更新できず、コードを無効にしても消えなくなる)。
+            if (!reply.pro || reply.accessToken == null) return RedeemResult.FAILED
+            storeGrant(withGrant(cred, reply).copy(viaCode = true), recreateOnDeadKey = true)
+            granted = true
+            return RedeemResult.SUCCESS
+        } finally {
+            if (invalidated && !granted) markLostPro()
+        }
     }
 
     /**
@@ -199,12 +257,12 @@ class BillingClient(
                 api.verifyGoogle(cred.session, purchaseToken)
             } catch (e: BillingApiError) {
                 if (isRejectedPurchase(e)) {
-                    dropGrant()
+                    dropGrant(cred)
                     return false
                 }
                 throw BillingPending(diagnostic(e))
             }
-            storeGrant(withGrant(cred, reply), userInitiated)
+            storeGrant(purchaseGrant(cred, reply), userInitiated)
             return reply.pro
         } catch (e: BillingPending) {
             clearAll()
@@ -225,7 +283,14 @@ class BillingClient(
 
     private fun markLostPro() {
         receivedAtElapsed = null
-        _pro.value = false
+        publish(pro = false, viaCode = false)
+    }
+
+    /** 2つの状態は必ずここで一緒に変える。順序は、途中でも「viaCode なら pro」が崩れないように。 */
+    private fun publish(pro: Boolean, viaCode: Boolean) {
+        if (!viaCode) _viaCode.value = false
+        _pro.value = pro
+        _viaCode.value = viaCode
     }
 
     /**
@@ -234,13 +299,17 @@ class BillingClient(
      */
     private fun withGrant(cred: Credentials, reply: GrantReply): Credentials =
         if (reply.accessToken == null) {
-            cred.copy(accessToken = null, refreshToken = null, expiresAt = 0, pro = reply.pro)
+            cred.copy(accessToken = null, refreshToken = null, expiresAt = 0, pro = reply.pro, viaCode = cred.viaCode && reply.pro)
         } else {
             cred.copy(
                 accessToken = reply.accessToken, refreshToken = reply.refreshToken,
-                expiresAt = reply.expiresAt, pro = reply.pro,
+                expiresAt = reply.expiresAt, pro = reply.pro, viaCode = cred.viaCode && reply.pro,
             )
         }
+
+    /** 購入の確認で受け取った資格。コードによる Pro は購入のものに置き換わる。 */
+    private fun purchaseGrant(cred: Credentials, reply: GrantReply): Credentials =
+        withGrant(cred, reply).copy(viaCode = false)
 
     /** 保存済みのセッションを返す。無ければ作って保存する。 */
     private suspend fun ensureSession(recreateOnDeadKey: Boolean): Credentials {
@@ -259,15 +328,14 @@ class BillingClient(
     private suspend fun storeGrant(cred: Credentials, recreateOnDeadKey: Boolean) {
         if (!save(cred, recreateOnDeadKey)) throw BillingPending("保存エラー")
         receivedAtElapsed = elapsedMs()
-        _pro.value = cred.pro
+        publish(cred.pro, cred.viaCode)
     }
 
     /** 資格のトークンを消して非 Pro にする。session と appAccountToken は残す。 */
-    private suspend fun dropGrant() {
-        receivedAtElapsed = null
-        _pro.value = false
-        val cred = load() ?: return
-        val dropped = cred.copy(accessToken = null, refreshToken = null, expiresAt = 0, pro = false)
+    private suspend fun dropGrant(cred: Credentials?) {
+        markLostPro()
+        if (cred == null) return
+        val dropped = cred.copy(accessToken = null, refreshToken = null, expiresAt = 0, pro = false, viaCode = false)
         // 書けないときは保存を丸ごと消す: 古いトークンが残ると再起動後に Pro へ戻るため、非 Pro 側へ倒す(セッションは作り直せる)。
         if (!save(dropped)) clearAll()
     }
