@@ -204,14 +204,14 @@ Amazonせどり向けの仕入れリサーチアプリ「セラーレンズ」�
 **いまのアプリのままでは、この申告を保存できません(2026-12-23 に画面で確認)。**
 
 - 「この申告に含まれるログイン情報を使用すると、このアプリ内のすべての機能とコンテンツ(プレミアム コンテンツや有料コンテンツを含む)を制限なくご利用いただけます」というチェックが**必須**です。入れずに追加すると「変更を保存できませんでした」と出ます。
-- 画面には、審査担当者はアカウントの作成も、自分のアカウントの使用も、**無料体験の利用もできない**と書かれています。「無料体験を始めれば Pro を確かめられます」という下の2の説明は通りません。
+- 画面には、審査担当者はアカウントの作成も、自分のアカウントの使用も、**無料体験の利用もできない**と書かれています。「無料体験を始めれば Pro を確かめられます」という説明(以前の2の案)は通りません。
 - Pro と Amazon 連携の先を見せる手段がアプリに無いので、チェックを入れると事実と違う申告になります。**入れていません。**
-- 同じ画面は、「デモアカウントや『ゲストモード』にアクセスする方法の手順」を書く欄を設けています。Pro は、アプリに審査用コードの入力欄を作って見せます(2026-12-23 に持ち主が決定。設計書 `docs/superpowers/specs/2026-12-23-review-access-code-design.md`、実装は未着手)。
+- 同じ画面は、「デモアカウントや『ゲストモード』にアクセスする方法の手順」を書く欄を設けています。Pro は、アプリに審査用コードの入力欄を作って見せます(2026-12-23 に持ち主が決定。設計書 `docs/superpowers/specs/2026-12-23-review-access-code-design.md`、アプリとサーバーのコードは 2026-12-23 に実装済み。**サーバーは未デプロイ、`REVIEW_ACCESS_CODE` は未登録**なので、本番ではまだ使えない)。
 - **コードを作っても、必須のチェックは文字どおりには事実になりません。** Amazon 連携が要る3機能(出品者ごとの価格一覧・出品制限の警告・出品)が残るためです。申告の前にどう扱うかを決めます(設計書の2章)。
 
 欄の決まり: 名前60文字、説明**500文字**まで、英語。ユーザー名とパスワードは任意。
 
-下の英文は、手順書の6.1と同じ事実を分けたものです。**入り口を作ったあとで書き直します。** 3 は500文字を超えています。`[ ]` は、実機で確かめてから埋めます。
+下の 1 と 3 は、手順書の6.1と同じ事実を分けたものです。2 は審査用コードの設計書の8章の英文です。3 は500文字を超えています。`[ ]` は、実機で確かめてから埋めます。
 
 **1. Core features (no login)**
 
@@ -219,11 +219,19 @@ Amazonせどり向けの仕入れリサーチアプリ「セラーレンズ」�
 No account or login is required. The UI is Japanese only. Launch the app, allow camera access, and point the camera at a product barcode (JAN / EAN-13), or type a 13-digit JAN / EAN-13 or 10-digit ISBN-10 in the search field at the top. The result shows the product, prices, sales rank and price graphs. Sample codes: [check on an Android device, then add]
 ```
 
-**2. SellerLens Pro (subscription)**
+**2. SellerLens Pro (access code)**
 
 ```text
-Pro is an auto-renewing subscription sold through Google Play (product ID jp.sellira.sellerlens.pro.monthly, 1,980 JPY per month, 7-day free trial for new subscribers). To open the purchase screen, go to the Settings tab ("設定", rightmost) and tap "Proにアップグレード", then "Proを始める". Pro unlocks unlimited searches, OCR and price graphs, the purchase list, profit alerts and the user's own Keepa key, and removes ads.
+No login is needed. The UI is Japanese.
+1. Open the rightmost tab "設定" (Settings).
+2. To see the purchase screen, tap "Proにアップグレード", then close it.
+3. Tap "コードをお持ちの方 (Access code)", enter the code below and tap "使う".
+4. "現在のプラン" (Current plan) changes to "Pro". All Pro features are now unlocked, with no payment.
+Code: [CODE]
+The code is reusable, does not expire and works in any region.
 ```
+
+`[CODE]` は、持ち主が Play Console に直接入れます。**本物のコードは、この文書・リポジトリ・チャットに書きません。** この英文は、本番のサーバーへの反映と `REVIEW_ACCESS_CODE` の登録(どちらもまだ)のあとで使えます。
 
 **3. Amazon account linking (third-party login)**
 

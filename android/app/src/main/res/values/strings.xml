@@ -157,6 +157,15 @@
     <string name="settings_plan_restore">購入を復元</string>
     <string name="settings_plan_restoring">購入を確認中…</string>
     <string name="settings_plan_manage">定期購入を管理</string>
+    <string name="settings_plan_code">コードをお持ちの方 (Access code)</string>
+    <string name="settings_plan_via_code">コードで利用中です。料金はかかりません。</string>
+    <string name="redeem_code_title">コードを入力 (Access code)</string>
+    <string name="redeem_code_message">運営からご案内したコードを入力すると、Proの機能を使えます。</string>
+    <string name="redeem_code_submit">使う</string>
+    <string name="redeem_code_close">閉じる</string>
+    <string name="redeem_code_invalid">コードを確認できませんでした。入力内容をご確認ください。</string>
+    <string name="redeem_code_busy">確認が集中しています。しばらくしてから再度お試しください。</string>
+    <string name="redeem_code_failed">確認できませんでした。通信環境をご確認のうえ再度お試しください。</string>
     <string name="quota_rewarded_title">動画を見てスキャンを続ける</string>
     <string name="quota_rewarded_processing_title">反映中…</string>
     <string name="quota_rewarded_processing_subtitle">枠の反映を待っています</string>

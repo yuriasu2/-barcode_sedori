@@ -16,6 +16,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -29,14 +33,19 @@ import jp.sellira.sellerlens.R
 import jp.sellira.sellerlens.analytics.AnalyticsEvent
 import jp.sellira.sellerlens.billing.BillingMessages
 import jp.sellira.sellerlens.ui.theme.AlertGreen
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
-/** 設定のいちばん上の「プラン」区画。現在のプラン・アップグレード・復元・定期購入の管理。 */
+/** 設定のいちばん上の「プラン」区画。現在のプラン・アップグレード・復元・定期購入の管理・コードの入力。 */
 @Composable
 internal fun PlanSection(container: AppContainer) {
     val context = LocalContext.current
     val isPro by container.entitlements.isPro.collectAsStateWithLifecycle()
     val ui by container.purchases.uiState.collectAsStateWithLifecycle()
+    val viaCode by container.billing.viaCode.collectAsStateWithLifecycle()
+    var showsCodeDialog by remember { mutableStateOf(false) }
+    // コードの引き換えは、確認中にダイアログを閉じても続くように、ここの scope で動かす。
+    val redeemScope = rememberCoroutineScope()
 
     SectionTitle(stringResource(R.string.settings_section_plan))
     SettingsRow(stringResource(R.string.settings_plan_current)) {
@@ -58,6 +67,7 @@ internal fun PlanSection(container: AppContainer) {
             )
         }
     }
+    if (isPro && viaCode) PlanNote(stringResource(R.string.settings_plan_via_code))
     if (!isPro) {
         SettingsRow(
             stringResource(R.string.settings_plan_upgrade),
@@ -76,13 +86,28 @@ internal fun PlanSection(container: AppContainer) {
     }
     ui.restoreStatusMessage?.let { PlanNote(it) }
     ui.lastActionErrorMessage?.let { PlanNote(it, color = MaterialTheme.colorScheme.error) }
-    if (isPro) {
+    if (!isPro) {
+        SettingsRow(
+            stringResource(R.string.settings_plan_code),
+            onClick = { showsCodeDialog = true },
+        ) {
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    if (isPro && !viaCode) {
         SettingsRow(
             stringResource(R.string.settings_plan_manage),
             onClick = { openManageSubscription(context) },
         ) {
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+    }
+    // isPro で囲まない: 成功の途中で Pro に変わるので、囲むと閉じる前に消えて、開いた状態だけが残る。
+    if (showsCodeDialog) {
+        RedeemCodeDialog(
+            onRedeem = { code -> redeemScope.async { container.billing.redeemCode(code) }.await() },
+            onDismiss = { showsCodeDialog = false },
+        )
     }
 }
 

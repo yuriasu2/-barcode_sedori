@@ -12,6 +12,9 @@ GET /api/listings/dangerous-goods?asin=(出品系と同じゲート)の応答は
 GET /debug/dg?submit422=1 で、FBA の POST /api/listings を dangerousGoods の中身にかかわらず 422 にする(0 で戻す)。
 GET /debug/samples?on=1 で、架空の商品6件の検索・グラフをストア画像用の見本データにする(on=0 で戻す。既定はオフ)。
 画像は GET /img/item-<1〜6>.png(design/playstore/samples/ のもの)。
+POST /api/billing/code/redeem(審査用コード)は TEST-CODE-2345-6789 だけを通す(整え方は server/src/billing/reviewCode.js と同じ)。
+コードの更新用のトークンは fake-code-refresh-N(購入は fake-refresh-N)。GET /debug/billing?code=on|off で、off は発行済みの
+コードの accessToken を無効にして、コードの更新に 400 purchase_not_found、入力に 400 invalid_code を返す。mode・fail_next はこの API にも効く。
 """
 import base64
 import gzip
@@ -22,6 +25,7 @@ import re
 import subprocess
 import sys
 import time
+import unicodedata
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -52,6 +56,11 @@ billing_mode = "ok"
 billing_fail_next = 0
 billing_seq = 0
 billing_last_access = None
+# 審査用コードの偽物。本物のコードではない。GET /debug/billing?code=on|off で有効・無効を切り替える。
+FAKE_REVIEW_CODE = "TEST-CODE-2345-6789"
+FAKE_CODE_REFRESH_PREFIX = "fake-code-refresh-"
+FAKE_CODE_ACCESS_PREFIX = "fake-code-access-"
+billing_code_on = True
 # 広告の偽物。GET /debug/ads?mode=custom|empty|unknown|badimage|admob で GET /api/ads の応答を切り替える(既定 custom。
 # admob は search_ad だけ Google 公式のテスト用アダプティブバナー、ほかの枠は custom)。
 # POST /api/ads/event は受け取った slot・adId・kind を出力して {} を返す。
@@ -120,6 +129,18 @@ def return_page(url):
 def error_page(title, message):
     return (f"<!DOCTYPE html>\n<html lang=\"ja\">\n<head><meta charset=\"utf-8\"><title>{html.escape(title)}</title></head>\n"
             f"<body>\n  <h1>{html.escape(title)}</h1>\n  <p>{html.escape(message)}</p>\n</body>\n</html>").encode("utf-8")
+
+
+def normalize_code(value):
+    """本物(reviewCode.js)と同じ整え方: 半角の大文字にそろえ、英数字以外を除く。"""
+    if not isinstance(value, str):
+        return ""
+    return re.sub(r"[^A-Z0-9]", "", unicodedata.normalize("NFKC", value).upper())
+
+
+def review_code_matches(value):
+    return (isinstance(value, str) and 1 <= len(value) <= 64
+            and normalize_code(value) == normalize_code(FAKE_REVIEW_CODE))
 
 
 def ads_response(mode, platform):
@@ -332,7 +353,7 @@ class Handler(BaseHTTPRequestHandler):
         return True
 
     def do_GET(self):
-        global remaining, rank_override, title_long, notice_override, billing_mode, billing_fail_next, ads_mode, rewarded_mode, grant_after, offers_many, samples_on
+        global remaining, rank_override, title_long, notice_override, billing_mode, billing_fail_next, billing_code_on, billing_last_access, ads_mode, rewarded_mode, grant_after, offers_many, samples_on
         url = urlparse(self.path)
         query = parse_qs(url.query)
         # 連携の経路は pk・戻りの URL・連携のヘッダーの値を出さない(有無だけ)。
@@ -385,7 +406,12 @@ class Handler(BaseHTTPRequestHandler):
                 billing_mode = query["mode"][0]
             if query.get("fail_next", [""])[0].isdigit():
                 billing_fail_next = int(query["fail_next"][0])
-            self.reply(200, {"mode": billing_mode, "fail_next": billing_fail_next})
+            if query.get("code", [""])[0] in ("on", "off"):
+                billing_code_on = query["code"][0] == "on"
+                if not billing_code_on and (billing_last_access or "").startswith(FAKE_CODE_ACCESS_PREFIX):
+                    billing_last_access = None
+            self.reply(200, {"mode": billing_mode, "fail_next": billing_fail_next,
+                             "code": "on" if billing_code_on else "off"})
         elif url.path == "/api/quota" and pro:
             self.reply(200, {"unlimited": True, "reason": "pro"})
         elif url.path == "/api/quota":
@@ -751,7 +777,7 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(length) if length else b""
         if url.path.startswith("/api/billing/"):
-            self.handle_billing(url.path)
+            self.handle_billing(url.path, raw)
             return
         if url.path == "/api/listings":
             self.handle_submit_listing(raw)
@@ -796,14 +822,14 @@ class Handler(BaseHTTPRequestHandler):
                   flush=True)
         self.reply(200, {"status": 1})
 
-    def handle_billing(self, path):
-        """課金の偽の経路。値(session・トークン・purchaseToken)は出力しない。"""
+    def handle_billing(self, path, raw):
+        """課金の偽の経路。値(session・トークン・purchaseToken・コード)は出力しない。"""
         global billing_fail_next, billing_seq, billing_last_access
         print(f"POST {path} auth={'yes' if self.has_auth() else 'no'}", flush=True)
         if path == "/api/billing/session":
             self.reply(200, {"session": BILLING_SESSION, "appAccountToken": "00000000-0000-4000-8000-000000000001"})
             return
-        if path not in ("/api/billing/google/verify", "/api/billing/refresh"):
+        if path not in ("/api/billing/google/verify", "/api/billing/refresh", "/api/billing/code/redeem"):
             self.reply(404, {"error": "not_found"})
             return
         if self.headers.get("X-Billing-Session") is None:
@@ -819,16 +845,33 @@ class Handler(BaseHTTPRequestHandler):
             status, code, message = BILLING_ERRORS[billing_mode]
             self.reply(status, {"error": code, "message": message})
             return
+        try:
+            body = json.loads(raw.decode("utf-8"))
+        except ValueError:
+            body = None
+        body = body if isinstance(body, dict) else {}
+        by_code = path == "/api/billing/code/redeem"
+        if by_code and not (billing_code_on and review_code_matches(body.get("code"))):
+            self.reply(400, {"error": "invalid_code", "message": "コードを確認できませんでした。"})
+            return
+        if path == "/api/billing/refresh" and str(body.get("refreshToken", "")).startswith(FAKE_CODE_REFRESH_PREFIX):
+            by_code = True
+            if not billing_code_on:
+                status, code, message = BILLING_ERRORS["notfound"]
+                self.reply(status, {"error": code, "message": message})
+                return
+        access_prefix = FAKE_CODE_ACCESS_PREFIX if by_code else "fake-access-"
+        refresh_prefix = FAKE_CODE_REFRESH_PREFIX if by_code else "fake-refresh-"
         billing_seq += 1
         if billing_mode == "expired":
             billing_last_access = None
             self.reply(200, {"pro": False, "pending": False, "provisional": False, "expiresAt": 0,
-                             "accessToken": None, "refreshToken": f"fake-refresh-{billing_seq}"})
+                             "accessToken": None, "refreshToken": f"{refresh_prefix}{billing_seq}"})
             return
-        billing_last_access = f"fake-access-{billing_seq}"
+        billing_last_access = f"{access_prefix}{billing_seq}"
         self.reply(200, {"pro": True, "pending": False, "provisional": False,
                          "expiresAt": int(time.time() * 1000) + 15 * 60 * 1000,
-                         "accessToken": billing_last_access, "refreshToken": f"fake-refresh-{billing_seq}"})
+                         "accessToken": billing_last_access, "refreshToken": f"{refresh_prefix}{billing_seq}"})
 
     def log_message(self, *args):
         pass
