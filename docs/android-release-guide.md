@@ -17,7 +17,7 @@ Play Console・AdMob・Google Cloud の画面の文言は確かめていませ�
 ### 0.1 いまの状態
 
 - アプリ(`android/`)は段階5まで実装済みで、**未公開**です。Google Play には一度も上げていません。
-- サーバー(`server/`)は、2026-12-11 に本番へ**デプロイ済み**です(Version `0c352d95-cd21-41f8-b14c-7619457161ab`。Google Play の購入検証など Android 向けの変更が入っています)。ただし Google Play 用の Secrets 2つと、KV の `config-android` は**まだ作っていません**(Secrets が無いので、Android の購入の入口は 503 `billing_unavailable`、`platform=android` の広告設定は空です)。デプロイ後、iOS 実機(公開中の iOS 版)での検索・Pro の表示・広告の表示・Amazon 連携済みの表示は、持ち主が確認済みです(2026-12-11、問題なし)。TestFlight の版(本番サーバーにつながり、購入はサンドボックス)での「購入を復元」も確認済み(2026-12-11、問題なし)です。Apple の本番環境での新規購入は未確認です。古い版は `GET /api/ads` の `platform` を見ずに iOS 用の広告設定を返すため、**公開の順序は、サーバーの本番デプロイを AAB のアップロードより前に置いています**(1章)。この順序の根拠は変わりません。
+- サーバー(`server/`)は、2026-12-11 に本番へ**デプロイ済み**です(Version `0c352d95-cd21-41f8-b14c-7619457161ab`。Google Play の購入検証など Android 向けの変更が入っています)。Google Play 用の Secrets 2つは 2026-12-23 に登録済みです(Android の購入の入口は 200)。KV の `config-android` は**まだ作っていません**(`platform=android` の広告設定は空です)。デプロイ後、iOS 実機(公開中の iOS 版)での検索・Pro の表示・広告の表示・Amazon 連携済みの表示は、持ち主が確認済みです(2026-12-11、問題なし)。TestFlight の版(本番サーバーにつながり、購入はサンドボックス)での「購入を復元」も確認済み(2026-12-11、問題なし)です。Apple の本番環境での新規購入は未確認です。古い版は `GET /api/ads` の `platform` を見ずに iOS 用の広告設定を返すため、**公開の順序は、サーバーの本番デプロイを AAB のアップロードより前に置いています**(1章)。この順序の根拠は変わりません。
 - 「動作確認済み」と言えるのは、この文書の **3章の実機確認がすべて済んだあと**です。それまでは「エミュレータと偽サーバーで確認済み」までです。
 
 ### 0.2 用語
@@ -244,7 +244,7 @@ curl -s "https://api.sellira.jp/api/ads?platform=android"
 
 詳しい内容は `docs/BILLING-OPERATIONS.md` の「Google Play」の節と「デプロイ前に必要な作業」にあります。ここでは流れだけを書きます。
 
-**進み具合(2026-12-23)**: プロジェクト `SellerLens` とサービスアカウント `play-billing-server`(ロールなし・鍵なし)を作成し、Google Play Android Developer API を有効にした(利用規約には持ち主が同意)。Play Console にも招待し、セラーレンズだけに下の3の権限(品質情報を含めて4つ)を付けた(状態は「有効」、アカウント全体の権限なし)。**鍵の作成と Secrets の登録はまだ。**
+**進み具合(2026-12-23)**: プロジェクト `SellerLens` とサービスアカウント `play-billing-server`(ロールなし)を作成し、Google Play Android Developer API を有効にした(利用規約には持ち主が同意)。Play Console にも招待し、セラーレンズだけに下の3の権限(品質情報を含めて4つ)を付けた(状態は「有効」、アカウント全体の権限なし)。鍵を作り、Secrets 2つを本番に登録した(持ち主が実施)。登録直後の1〜2分は 503 と 200 が混ざり、そのあと 200 で安定した。でたらめな購入番号には 400 `purchase_not_found` が返り、鍵は Google に通っている。**実際の購入の照会と承認は未確認(行10)。**
 
 1. Google Cloud で**セラーレンズ専用のプロジェクトを新しく作り**、Google Play Android Developer API を有効にする。2026-12-23 に画面で確認した時点で、あるのは別の用途のプロジェクト3つだけ。別の用途と混ぜると、片方を片付けたときに購入の確認まで止まる。Play Console とプロジェクトのリンクは不要(【確認済み】https://developers.google.com/android-publisher/getting_started )。
 2. サービスアカウントを作り(Google Cloud 側のロールは付けない)、JSON の鍵ファイルを作る。**鍵ファイルは git・チャット・ログに入れない。ダウンロードした JSON を、リポジトリのフォルダへ移さないでください。** このプロジェクトは変更のたびに自動でコミット・push する運用なので、置くと GitHub に載ります。JSON の名前の型は決まっていないので、`.gitignore` では防げません。**ダウンロード先のままにするか、リポジトリの外の専用フォルダへ置いてください。**
@@ -711,7 +711,7 @@ Google は、審査員が全機能を確かめられる方法を求めます(【
 **2026-12-23 に、アプリ内の審査用コードに決めました**(設計書 `docs/superpowers/specs/2026-12-23-review-access-code-design.md`)。設定の「コードをお持ちの方 (Access code)」にコードを入れると、購入せずに Pro になります。審査担当者向けの英文は `docs/play-console-answers.md` の5章です。
 
 - アプリとサーバーのコードは実装済みです。サーバーは 2026-12-23 に本番へ反映済みです。**`REVIEW_ACCESS_CODE` は未登録**です。
-- 使う前に、Google Play の Secrets 2つと `REVIEW_ACCESS_CODE` の登録が必要です(コードの作り方と登録は `docs/BILLING-OPERATIONS.md` の「審査用コード(Android)」。値は文書やチャットに書きません)。
+- Google Play の Secrets 2つは登録済みです。使う前に、`REVIEW_ACCESS_CODE` の登録が必要です(コードの作り方と登録は `docs/BILLING-OPERATIONS.md` の「審査用コード(Android)」。値は文書やチャットに書きません)。
 - Amazon 連携が要る機能は、このコードでは確かめられません(設計書の2章。申告の前に扱いを決めます)。
 
 下の (a)・(b) は、決める前の検討の記録です。

@@ -74,9 +74,9 @@ TestFlight/審査のSandboxも署名検証し、検証済みのSandbox購読はP
 - 認証401時の自動再送はGETだけ1回。Amazonへの出品POSTは自動再送しない。
 - ロールバック時は購読DOを削除しない。旧サーバーコードへ戻すと自己申告Proの脆弱性が再開するため、通常の障害フォールバックとしては行わない。
 
-## Google Play(Android版・2026-12-09追加、2026-12-11 本番デプロイ済み・Secrets 未登録)
+## Google Play(Android版・2026-12-09追加、2026-12-11 本番デプロイ済み・2026-12-23 Secrets 登録済み)
 
-状態: 2026-12-11 に本番の Worker へデプロイ済み(Version `0c352d95-cd21-41f8-b14c-7619457161ab`、前は `a2f47f16-f55b-4f9d-a195-42bcd0559c69`)。Secrets 2つの登録、KV `config-android` の作成、本物のGoogle Play APIでの検証はいずれも未実施(Secrets が無いため、Android の形のセッション作成は503 `billing_unavailable`)。`subscriptionState` のうち `ACTIVE` 以外(`IN_GRACE_PERIOD`、`CANCELED` など)の列挙名は公式リファレンスで完全には確認できていない。公開前にライセンステスターで実購入し、Proが付与されることを確認すること。
+状態: 2026-12-11 に本番の Worker へデプロイ済み(Version `0c352d95-cd21-41f8-b14c-7619457161ab`、前は `a2f47f16-f55b-4f9d-a195-42bcd0559c69`)。Secrets 2つは 2026-12-23 に本番へ登録済み。Android の形のセッション作成は200、でたらめな `purchaseToken` の検証は400 `purchase_not_found`(Google が鍵を受け入れ、購入が無いと答えた)を確認。KV `config-android` の作成と、実際の購入の照会・承認の確認は未実施。`subscriptionState` のうち `ACTIVE` 以外(`IN_GRACE_PERIOD`、`CANCELED` など)の列挙名は公式リファレンスで完全には確認できていない。公開前にライセンステスターで実購入し、Proが付与されることを確認すること。
 
 - API: `POST /api/billing/session`(本文 `{"platform":"android"}`)、`POST /api/billing/google/verify`(`X-Billing-Session`、JSON `purchaseToken`)。更新は共通の `POST /api/billing/refresh`。購読DOのキーは `subscription:google:<purchaseTokenのSHA-256>`。purchaseToken(1〜2,000文字)はDOに保存し、更新時の再照会に使う。
 - 必要なSecrets(名前のみ。値はGit・チャット・ログへ載せない): `GOOGLE_PLAY_SERVICE_ACCOUNT_EMAIL`(サービスアカウントのJSON鍵ファイルの `client_email` の値)、`GOOGLE_PLAY_SERVICE_ACCOUNT_KEY`(同じJSON鍵ファイルの `private_key` の値、つまりPEM本文。JSONファイル全体ではない。JSON全体を貼ると `billing_not_configured` になる)。`wrangler secret put NAME` の標準入力で登録する。どちらかが未設定だと `platform: android` のセッション作成は503(Appleの鍵の有無は見ない)。
@@ -113,7 +113,7 @@ TestFlight/審査のSandboxも署名検証し、検証済みのSandbox購読はP
 
 Google Play の審査担当者が、購入しないで Pro を確かめるためのコード。設計は `docs/superpowers/specs/2026-12-23-review-access-code-design.md`。
 
-状態: 2026-12-23 に本番の Worker へデプロイ済み(Version `8e463112-bbe6-4b02-a5f6-961773006760`、前は `fdecc9d1-4def-42cd-a106-ae630a6071f2`)。`REVIEW_ACCESS_CODE` は**未登録**。セッション付きの引き換えは400 `invalid_code`、セッションなしは401を確認。Android アプリでコードを使えるのは、Google Play の Secrets 2つ・`REVIEW_ACCESS_CODE` の登録のあと(Secrets 2つが無いと Android の形のセッション作成が503)。
+状態: 2026-12-23 に本番の Worker へデプロイ済み(Version `8e463112-bbe6-4b02-a5f6-961773006760`、前は `fdecc9d1-4def-42cd-a106-ae630a6071f2`)。`REVIEW_ACCESS_CODE` は**未登録**。セッション付きの引き換えは400 `invalid_code`、セッションなしは401を確認。Google Play の Secrets 2つは登録済みなので、`REVIEW_ACCESS_CODE` を登録すれば Android アプリでコードを使える。
 
 - API: `POST /api/billing/code/redeem`(`X-Billing-Session`、JSON `code`)。成功の応答は `/api/billing/google/verify` と同じ形。違うコード・未設定・短すぎる設定は400 `invalid_code`、セッション不正は401 `billing_unauthorized`。
 - 回数の制限: IP単位20回/分、セッション10回/分、正しいコードは全体で1つのコードにつき1日50回(`server/src/billing/service.js` の `REVIEW_CODE_GLOBAL_PER_DAY`)。超えると429 `billing_rate_limited`。更新は1日50回に数えない。
@@ -123,7 +123,7 @@ Google Play の審査担当者が、購入しないで Pro を確かめるため
 - 作り方と登録(持ち主が自分のターミナルで行う。画面には何も出ず、クリップボードに入る):
   1. `LC_ALL=C tr -dc 'ABCDEFGHJKMNPQRSTUVWXYZ23456789' < /dev/urandom | head -c 16 | fold -w4 | paste -sd- - | pbcopy`
   2. パスワード管理アプリなどに貼って控える。
-  3. `cd server && npx wrangler secret put REVIEW_ACCESS_CODE` を実行し、聞かれたら貼り付ける(本番の Worker に入る)。
+  3. コードをコピーした状態で、`cd server` のあと `V=$(pbpaste) && [ ${#V} -eq 19 ] && printf %s "$V" | npx wrangler secret put REVIEW_ACCESS_CODE` を実行する(本番の Worker に入る。`-` を入れて19文字でなければ何も送らない)。
   4. **登録や交換のたびに、アプリの設定でそのコードを入れて Pro になることを確かめる。** 貼り付けが欠けて16文字未満になっても `wrangler` は成功と出るが、サーバーは全部の入力を拒否し、ログでは打ち間違いと区別できない。交換のときは、前のコードが通らないことも見る。
 - 交換の手順(漏れた疑いがあるとき): 上の手順で新しいコードを作って `REVIEW_ACCESS_CODE` を上書きし、同じ日に Play Console の「ログインの詳細」のコードも直す。交換すると、前のコードで使っていた端末は全部 Pro が終わり、入れ直しになる。漏れたことを自動で気づく仕組みは無い。1日50回の上限に達すると審査担当者も使えなくなるので、そのときは交換する(回数はコードごとに数えるので、新しいコードは当日から使える。日の区切りは UTC)。
 - やめ方: `REVIEW_ACCESS_CODE` を削除する。新しい入力と更新が失敗し、使っていた端末のサーバー機能は最長15分で止まる。

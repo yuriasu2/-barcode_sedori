@@ -128,7 +128,7 @@ iOS 版の仕様に合わせて作っています。違う点は `docs/superpowe
   - サーバーは匿名セッション(1年)と、最長15分の署名付き利用資格を発行します。Pro 判定はこの検証済み資格だけを見ます。旧来の自己申告ヘッダー `X-App-Plan` は信用しません。
   - App Store Server Notifications V2 は `POST /api/apple/notifications` で受信します(Production / Sandbox とも登録済み)。
   - 購読状態は `BillingDO` に保存し、購読終了から90日後に削除します。Apple 側の障害時は検証済みの状態を最終照会から最大24時間まで再利用します。
-  - Android 版向けに Google Play の購入検証ルートをサーバーへ追加済み(2026-12-11 に本番へデプロイ済み。Google Play の Secrets は未登録のため、Android の形のセッション作成は 503 `billing_unavailable`)。`POST /api/billing/session` に `{ "platform": "android" }` を送ってセッションを作り、`POST /api/billing/google/verify`(本文 `purchaseToken`)で Google Play Developer API の購読状態を確認します。返す資格の形は `/api/billing/verify` と同じで、更新は共通の `/api/billing/refresh` です。Apple 向けの挙動・資格の中身は変えていません。
+  - Android 版向けに Google Play の購入検証ルートをサーバーへ追加済み(2026-12-11 に本番へデプロイ済み。Google Play の Secrets は 2026-12-23 に登録済みで、Android の形のセッション作成は 200)。`POST /api/billing/session` に `{ "platform": "android" }` を送ってセッションを作り、`POST /api/billing/google/verify`(本文 `purchaseToken`)で Google Play Developer API の購読状態を確認します。返す資格の形は `/api/billing/verify` と同じで、更新は共通の `/api/billing/refresh` です。Apple 向けの挙動・資格の中身は変えていません。
   - 運用の詳細は `docs/BILLING-OPERATIONS.md` を参照してください。
 
 ## アーキテクチャ
@@ -151,7 +151,7 @@ iOS 版の仕様に合わせて作っています。違う点は `docs/superpowe
      |--> Keepa API ................ 未連携ユーザーの検索・グラフ(共有キー or 利用者の自前キー)
      |--> Amazon SP-API (LWA OAuth) .. 連携済みユーザーの検索・手数料見積り・出品制限・出品
      |--> App Store Server API ..... 購読状態の照会(Apple からの通知 V2 も受信)
-     |--> Google Play (oauth2.googleapis.com / Play Developer API) .. Android の購読照会(本番デプロイ済み・Secrets 未登録)
+     |--> Google Play (oauth2.googleapis.com / Play Developer API) .. Android の購読照会(本番デプロイ済み・Secrets 登録済み)
      `--> Google (gstatic) .......... AdMob SSV 検証用の公開鍵取得
 ```
 
@@ -182,7 +182,7 @@ iOS 版の仕様に合わせて作っています。違う点は `docs/superpowe
 
 | 要素 | 役割 |
 |---|---|
-| エンドポイント | `GET /health`、`GET /api/search`、`GET /api/graph-data`、`GET /api/quota`、`GET /api/fees-estimate`、`GET /api/listings/restrictions`、`POST /api/listings`、`GET /api/ads`、`POST /api/ads/event`、`GET /api/notice`、`GET /api/admob/ssv`、`POST /api/billing/{session,verify,refresh}`、`POST /api/billing/google/verify`(Android 用・本番デプロイ済み・Secrets 未登録)、`POST /api/billing/code/redeem`(Android の審査用コード・本番デプロイ済み・コード未登録)、`POST /api/apple/notifications`、`GET /oauth/login`、`GET /oauth/callback`。ほかに検証用の `/api/spapi/test`、`/api/keepa-test`、`/api/keepa-throttle-demo/*`、管理用の `POST /api/admin/quota-reset`(`ADMIN_TOKEN` 必須)、旧仕様の `/api/graph` |
+| エンドポイント | `GET /health`、`GET /api/search`、`GET /api/graph-data`、`GET /api/quota`、`GET /api/fees-estimate`、`GET /api/listings/restrictions`、`POST /api/listings`、`GET /api/ads`、`POST /api/ads/event`、`GET /api/notice`、`GET /api/admob/ssv`、`POST /api/billing/{session,verify,refresh}`、`POST /api/billing/google/verify`(Android 用・本番デプロイ済み・Secrets 登録済み)、`POST /api/billing/code/redeem`(Android の審査用コード・本番デプロイ済み・コード未登録)、`POST /api/apple/notifications`、`GET /oauth/login`、`GET /oauth/callback`。ほかに検証用の `/api/spapi/test`、`/api/keepa-test`、`/api/keepa-throttle-demo/*`、管理用の `POST /api/admin/quota-reset`(`ADMIN_TOKEN` 必須)、旧仕様の `/api/graph` |
 | 検索の経路 | リクエストに SP-API 認証情報(利用者の refresh token)があれば SP-API 経路(自分の Amazon 枠で取得、無料枠消費なし、オファー一覧と `profitInputs` を同梱)。無ければ Keepa 経路(共有キーまたは `X-Keepa-Key` の自前キー、`history=1` でグラフ用データを先入れ) |
 | コード判定 | `server/src/instore/convert.js`。978/979 始まりは ISBN、チェックデジットが正しい13桁は JAN、191/192 始まり(書籍 JAN 2段目)と不正コードは未解決として扱う |
 | 認可 | `server/src/billing/service.js` が入口で署名を検証し、Pro 判定を提供。出品系は Pro + SP-API 連携 + 出品者 ID が必須 |
@@ -330,7 +330,7 @@ npx wrangler deploy
 | `KEEPA_API_KEY` | 共有 Keepa キー |
 | `ADMIN_TOKEN` | 無料枠リセット API 用。未設定だと 503、不一致は 403 |
 | `APPLE_IAP_PRIVATE_KEY` / `APPLE_IAP_KEY_ID` / `APPLE_IAP_ISSUER_ID` | App Store Server API 用の App 内課金キー(App Store Connect API の鍵とは別物) |
-| `GOOGLE_PLAY_SERVICE_ACCOUNT_EMAIL` / `GOOGLE_PLAY_SERVICE_ACCOUNT_KEY` | Google Play の購入検証用サービスアカウント(Android 版用。未登録。未設定だと `platform: android` のセッション作成は 503) |
+| `GOOGLE_PLAY_SERVICE_ACCOUNT_EMAIL` / `GOOGLE_PLAY_SERVICE_ACCOUNT_KEY` | Google Play の購入検証用サービスアカウント(Android 版用。2026-12-23 に本番へ登録済み。未設定だと `platform: android` のセッション作成は 503) |
 | `BILLING_TOKEN_KEYS` / `BILLING_TOKEN_KEY_ID` | 匿名セッション・利用資格の署名鍵(Apple や OAuth の鍵と共用しない) |
 | `REVIEW_ACCESS_CODE` | Google Play の審査担当者に渡すコード(未登録。未設定だと `/api/billing/code/redeem` は 400 `invalid_code`。詳細は `docs/BILLING-OPERATIONS.md`) |
 
@@ -539,6 +539,7 @@ LP(sellira.jp、プライバシーポリシー、お知らせページ、お問�
 
 新しいものを上に追記します(日付、1〜2行)。
 
+- 2026-12-23: Google Play の購入確認用の Secrets 2つを本番の Worker に登録。Android の形のセッション作成が 503 から 200 になり、でたらめな購入番号に 400 `purchase_not_found`(Google が鍵を受け入れた)を確認。iOS の応答は登録前と同じ。実際の購入での確認はまだ。
 - 2026-12-23: Android の購入確認用に、Google Cloud のプロジェクト `SellerLens` とサービスアカウントを作り、Google Play Android Developer API を有効化。Play Console に招待し、セラーレンズだけに購入の確認と承認の権限を付与。鍵の作成・Secrets の登録はまだ(`docs/android-release-guide.md` の行9)。
 - 2026-12-23: 審査用コードに対応したサーバー(`416fc55`)を本番の Worker `barcode-sedori-api` へデプロイ(Version `8e463112-bbe6-4b02-a5f6-961773006760`、前は `fdecc9d1-4def-42cd-a106-ae630a6071f2`)。iOS の課金・広告・告知の応答と、変数・Secrets・接続先は反映前と同じ。`REVIEW_ACCESS_CODE` と Google Play の Secrets 2つは未登録で、コードはまだ使えない。
 - 2026-12-23: Android の設定に審査用コードの入力欄を追加し、偽サーバーを対応させてエミュレータで通しで確認。サーバーは**未デプロイ**、`REVIEW_ACCESS_CODE` は**未登録**で、本番ではまだ使えない。
