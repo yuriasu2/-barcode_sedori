@@ -1,0 +1,31 @@
+<!doctype html><meta charset="utf-8">
+<!-- スマートフォン用スクリーンショット(1080×1920)。URL の ?n=1〜5 で切り替える。見出しは上 18%(350px)に収める。 -->
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:1080px;height:1920px;overflow:hidden}
+body{position:relative;background:#4169E1;background-image:radial-gradient(rgba(255,255,255,.09) 2.2px,transparent 2.8px);background-size:24px 24px;font-family:"Hiragino Sans";color:#fff}
+h1{position:absolute;left:60px;right:40px;top:58px;font-family:"Toppan Bunkyu Midashi Gothic";font-weight:800;font-size:98px;line-height:1.18;letter-spacing:-.01em;white-space:nowrap}
+h1 span{display:block}
+h1 .y{color:#FFD200}
+/* 撮った画面(1080×1920)の上 100px(通知バー)を隠し、残りを下端までちょうど入れる */
+.screen{position:absolute;left:74px;top:350px;width:932px;height:1570px;overflow:hidden;border-radius:36px 36px 0 0;box-shadow:16px 20px 0 rgba(0,20,80,.32);background:#fff}
+.screen img{position:absolute;left:0;top:-86px;width:932px}
+/* 2枚目: グラフのカードだけを切り出して並べる */
+.card{position:absolute;left:44px;width:992px;overflow:hidden;border-radius:30px;box-shadow:16px 20px 0 rgba(0,20,80,.32);background:#fff}
+.card img{position:absolute;width:1071px;left:-40px;top:-684px}
+.c1{top:356px;height:934px}.c2{top:1338px;height:700px}
+</style>
+<h1><span id="a"></span><span id="b" class="y"></span></h1>
+<div id="w"></div>
+<script>
+const D={
+1:['出品者ごとの価格を','送料込みで比較','01-detail'],
+2:['売れ行きと相場を','グラフで確認'],
+3:['手数料を引いた','粗利益を計算','03-form'],
+4:['条件に合う商品を','緑の枠でお知らせ','04b-history-alert'],
+5:['仕入れリストから','まとめて出品','05b-bulk-confirm']};
+const n=new URLSearchParams(location.search).get('n')||1,d=D[n];
+a.textContent=d[0];b.textContent=d[1];
+w.innerHTML=n==2?'<div class="card c1"><img src="../screens/02-graph-1y.png"></div><div class="card c2"><img src="../screens/02-graph-3m.png"></div>'
+ :`<div class="screen"><img src="../screens/${d[2]}.png"></div>`;
+</script>
