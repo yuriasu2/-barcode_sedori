@@ -17,17 +17,28 @@ object LinkUrlBuilder {
         return title
     }
 
-    /** [LinkButtonKind.PURCHASE] と、ASIN・検索語が足りないときは null。 */
-    fun url(kind: LinkButtonKind, asin: String?, keyword: String?): String? = when (kind) {
+    /**
+     * [LinkButtonKind.PURCHASE] と、ASIN・検索語が足りないときは null。
+     * [rakutenAffiliateId] は楽天市場だけに使い、前後の空白を除いて空でなければアフィリエイトのリンクにする。
+     */
+    fun url(kind: LinkButtonKind, asin: String?, keyword: String?, rakutenAffiliateId: String? = null): String? = when (kind) {
         LinkButtonKind.PURCHASE -> null
         LinkButtonKind.AMAZON -> asin?.let { "https://www.amazon.co.jp/dp/$it/ref=olp-opf-redir?aod=1" }
         LinkButtonKind.KEEPA -> asin?.let { "https://keepa.com/#!product/5-$it" }
         LinkButtonKind.MERCARI -> keyword?.let { "https://jp.mercari.com/search?keyword=${encode(it, Charsets.UTF_8)}" }
-        LinkButtonKind.RAKUTEN -> keyword?.let { "https://search.rakuten.co.jp/search/mall/${encode(it, Charsets.UTF_8)}/" }
+        LinkButtonKind.RAKUTEN -> keyword?.let { rakutenUrl(it, rakutenAffiliateId) }
         LinkButtonKind.YAHOO_SHOPPING -> keyword?.let { "https://shopping.yahoo.co.jp/search?p=${encode(it, Charsets.UTF_8)}" }
         LinkButtonKind.YAHOO_AUCTION -> keyword?.let { "https://auctions.yahoo.co.jp/search/search?p=${encode(it, Charsets.UTF_8)}" }
         LinkButtonKind.RAKUMA -> keyword?.let { "https://fril.jp/s?query=${encode(it, Charsets.UTF_8)}" }
         LinkButtonKind.KAKAKU -> keyword?.let { "https://kakaku.com/search_results/${encode(it, SHIFT_JIS)}/" }
+    }
+
+    private fun rakutenUrl(keyword: String, affiliateId: String?): String {
+        val searchUrl = "https://search.rakuten.co.jp/search/mall/${encode(keyword, Charsets.UTF_8)}/"
+        val id = affiliateId?.trim()
+        if (id.isNullOrEmpty()) return searchUrl
+        val target = encode(searchUrl, Charsets.UTF_8)
+        return "https://hb.afl.rakuten.co.jp/hgc/$id/?pc=$target&m=$target"
     }
 
     /** 押せるボタンか。仕入れは [purchaseEnabled] が true で ASIN があるときだけ。 */

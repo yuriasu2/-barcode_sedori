@@ -136,6 +136,7 @@ fun SearchTab(
     val purchaseItems by container.purchaseList.items.collectAsStateWithLifecycle()
     val linkKinds by container.settings.linkButtons.collectAsStateWithLifecycle()
     val searchByModelNumber by container.settings.linkSearchByModelNumber.collectAsStateWithLifecycle()
+    val affiliates by container.adsConfig.affiliates.collectAsStateWithLifecycle()
     val pendingDebugCode by container.navigation.pendingDebugSearchCode.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var searchText by rememberSaveable { mutableStateOf("") }
@@ -314,6 +315,7 @@ fun SearchTab(
                         onOpenAmazonLink = { container.navigation.setOpensAmazonLink(true) },
                         onOpenSettingsTab = { container.navigation.selectTab(3) },
                         onOpenLink = { openInBrowser(context, it) },
+                        rakutenAffiliateId = affiliates["rakuten"],
                         purchaseState = container.purchaseEntry.buttonState(state.latestResult?.asin, isPro, purchaseItems),
                         onPurchaseTap = { state.latestResult?.let { container.purchaseEntry.onTap(it, state.latestScannedCode ?: "") } },
                     )
@@ -415,6 +417,7 @@ private fun ResultArea(
     onOpenAmazonLink: () -> Unit,
     onOpenSettingsTab: () -> Unit,
     onOpenLink: (String) -> Unit,
+    rakutenAffiliateId: String?,
     purchaseState: PurchaseButtonState,
     onPurchaseTap: () -> Unit,
 ) {
@@ -443,6 +446,7 @@ private fun ResultArea(
             purchaseState = purchaseState,
             onPurchaseTap = onPurchaseTap,
             isListingRestricted = state.isListingRestricted,
+            rakutenAffiliateId = rakutenAffiliateId,
         )
         busy != null -> KeepaBusyCard(
             message = busy,

@@ -1,5 +1,6 @@
 package jp.sellira.sellerlens.ui.links
 
+import jp.sellira.sellerlens.models.LinkButtonKind
 import jp.sellira.sellerlens.models.LinkButtonKind.AMAZON
 import jp.sellira.sellerlens.models.LinkButtonKind.KAKAKU
 import jp.sellira.sellerlens.models.LinkButtonKind.KEEPA
@@ -47,6 +48,34 @@ class LinkUrlBuilderTest {
         assertEquals("https://search.rakuten.co.jp/search/mall/A%26B%2FC/", LinkUrlBuilder.url(RAKUTEN, null, "A&B/C"))
         assertEquals("https://kakaku.com/search_results/A%3FB/", LinkUrlBuilder.url(KAKAKU, null, "A😀B"))
         assertEquals("https://fril.jp/s?query=A-._~z9", LinkUrlBuilder.url(RAKUMA, null, "A-._~z9"))
+    }
+
+    @Test fun rakutenWithAffiliateId() {
+        val id = "aaaa1111.bbbb2222.cccc3333.dddd4444"
+        val book = "https%3A%2F%2Fsearch.rakuten.co.jp%2Fsearch%2Fmall%2F%25E6%259C%25AC%2F"
+        assertEquals("https://hb.afl.rakuten.co.jp/hgc/$id/?pc=$book&m=$book", LinkUrlBuilder.url(RAKUTEN, null, "本", id))
+        val symbols = "https%3A%2F%2Fsearch.rakuten.co.jp%2Fsearch%2Fmall%2FA%2526B%252FC%2F"
+        assertEquals("https://hb.afl.rakuten.co.jp/hgc/$id/?pc=$symbols&m=$symbols", LinkUrlBuilder.url(RAKUTEN, null, "A&B/C", id))
+        assertEquals(
+            "https://hb.afl.rakuten.co.jp/hgc/$id/?pc=$book&m=$book",
+            LinkUrlBuilder.url(RAKUTEN, null, "本", " \n $id \r\n"),
+        )
+    }
+
+    @Test fun rakutenWithoutAffiliateId() {
+        for (id in listOf(null, "", "  \n\t ")) {
+            assertEquals("https://search.rakuten.co.jp/search/mall/%E6%9C%AC/", LinkUrlBuilder.url(RAKUTEN, null, "本", id))
+        }
+        assertNull(LinkUrlBuilder.url(RAKUTEN, null, null, "aaaa1111.bbbb2222.cccc3333.dddd4444"))
+    }
+
+    @Test fun affiliateIdDoesNotAffectOtherKinds() {
+        for (kind in LinkButtonKind.entries.filter { it != RAKUTEN }) {
+            assertEquals(
+                LinkUrlBuilder.url(kind, "B012345678", "本"),
+                LinkUrlBuilder.url(kind, "B012345678", "本", "aaaa1111.bbbb2222.cccc3333.dddd4444"),
+            )
+        }
     }
 
     @Test fun nullWhenInsufficient() {

@@ -58,6 +58,8 @@ fun LatestResultCard(
     onPurchaseTap: () -> Unit = {},
     /** 出品に許可申請が要る商品か。true なら商品名の右に警告のバッジを出す。 */
     isListingRestricted: Boolean = false,
+    /** 楽天市場のリンクに使うアフィリエイト ID(広告設定)。null なら通常の検索ページ。 */
+    rakutenAffiliateId: String? = null,
 ) {
     val unresolved = result.codeType == CodeType.UNRESOLVED
     Row(
@@ -99,6 +101,7 @@ fun LatestResultCard(
                         purchaseState = purchaseState,
                         onPurchaseTap = onPurchaseTap,
                         alignEnd = true,
+                        rakutenAffiliateId = rakutenAffiliateId,
                     )
                 }
             }

@@ -64,6 +64,7 @@ fun LinkButtonsRow(
     purchaseState: PurchaseButtonState = PurchaseButtonState.HIDDEN,
     onPurchaseTap: () -> Unit = {},
     alignEnd: Boolean = false,
+    rakutenAffiliateId: String? = null,
 ) {
     val visible = kinds.filter { LinkUrlBuilder.isVisible(it, asin, keyword, purchaseState != PurchaseButtonState.HIDDEN) }
     if (visible.isEmpty()) return
@@ -80,7 +81,7 @@ fun LinkButtonsRow(
                 val onClick: () -> Unit = if (kind == LinkButtonKind.PURCHASE) {
                     onPurchaseTap
                 } else {
-                    { LinkUrlBuilder.url(kind, asin, keyword)?.let(onOpenLink) }
+                    { LinkUrlBuilder.url(kind, asin, keyword, rakutenAffiliateId)?.let(onOpenLink) }
                 }
                 LinkButton(kind, onClick, Modifier.width(buttonWidth), if (kind == LinkButtonKind.PURCHASE) purchaseState else PurchaseButtonState.HIDDEN)
             }

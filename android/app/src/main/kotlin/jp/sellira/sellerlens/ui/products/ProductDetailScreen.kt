@@ -104,6 +104,7 @@ fun ProductDetailScreen(
             // 詳細では設定に関わらず全種類(型番検索の設定も効かず、検索語は常にタイトル)。
             val isPro by container.entitlements.isPro.collectAsStateWithLifecycle()
             val purchaseItems by container.purchaseList.items.collectAsStateWithLifecycle()
+            val affiliates by container.adsConfig.affiliates.collectAsStateWithLifecycle()
             LinkButtonsRow(
                 kinds = LinkButtonKind.entries,
                 asin = asin,
@@ -111,6 +112,7 @@ fun ProductDetailScreen(
                 onOpenLink = { openInBrowser(context, it) },
                 purchaseState = container.purchaseEntry.buttonState(asin, isPro, purchaseItems),
                 onPurchaseTap = { container.purchaseEntry.onTap(item) },
+                rakutenAffiliateId = affiliates["rakuten"],
             )
             GraphSection(asin, container)
         }
