@@ -121,7 +121,8 @@ class BillingClient(
         mutex.withLock {
             // 読み込みは1回だけ: 読み直すと、読めなかった直後にコードの資格を消すことがある。
             val cred = load()
-            if (cred?.viaCode != true) dropGrant(cred)
+            // コードの資格は残し、表示を保存に合わせる(一時的に読めず非 Pro に落ちた表示を戻すため)。
+            if (cred?.viaCode == true) publish(cred.pro, true) else dropGrant(cred)
         }
     }
 
@@ -225,14 +226,14 @@ class BillingClient(
         var invalidated = false
         var granted = false
         try {
-            var cred = ensureSession(recreateOnDeadKey = true)
+            var cred = loadOrCreateSession(recreateOnDeadKey = true)
             val reply = try {
                 api.redeemCode(cred.session, code)
             } catch (e: BillingApiError) {
                 if (!(e is BillingApiError.Http && e.status == 401)) throw e
                 clearAll()
                 invalidated = true
-                cred = ensureSession(recreateOnDeadKey = true)
+                cred = loadOrCreateSession(recreateOnDeadKey = true)
                 api.redeemCode(cred.session, code)
             }
             // 利用証の無い Pro は保存しない(更新できず、コードを無効にしても消えなくなる)。
@@ -311,14 +312,17 @@ class BillingClient(
     private fun purchaseGrant(cred: Credentials, reply: GrantReply): Credentials =
         withGrant(cred, reply).copy(viaCode = false)
 
-    /** 保存済みのセッションを返す。無ければ作って保存する。 */
-    private suspend fun ensureSession(recreateOnDeadKey: Boolean): Credentials {
+    /** 購入の経路用の [loadOrCreateSession]。作成の失敗は [BillingPending]。 */
+    private suspend fun ensureSession(recreateOnDeadKey: Boolean): Credentials = try {
+        loadOrCreateSession(recreateOnDeadKey)
+    } catch (e: BillingApiError) {
+        throw BillingPending(diagnostic(e))
+    }
+
+    /** 保存済みのセッションを返す。無ければ作って保存する。作成の失敗は [BillingApiError] のまま投げる。 */
+    private suspend fun loadOrCreateSession(recreateOnDeadKey: Boolean): Credentials {
         load()?.let { return it }
-        val reply = try {
-            api.createSession()
-        } catch (e: BillingApiError) {
-            throw BillingPending(diagnostic(e))
-        }
+        val reply = api.createSession()
         val cred = Credentials(session = reply.session, appAccountToken = reply.appAccountToken)
         if (!save(cred, recreateOnDeadKey)) throw BillingPending("保存エラー")
         return cred

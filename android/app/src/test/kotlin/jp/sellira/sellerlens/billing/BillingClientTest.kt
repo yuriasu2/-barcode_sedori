@@ -6,6 +6,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
@@ -676,6 +677,22 @@ class BillingClientTest {
     }
 
     @Test
+    fun redeemSessionRateLimitedIsBusy() {
+        error(429, "billing_rate_limited")
+        val c = newClient()
+        assertEquals(RedeemResult.BUSY, redeem(c))
+        assertState(c, pro = false, viaCode = false)
+
+        // 401 のやり直しの中の session も同じ
+        session()
+        error(401, "billing_unauthorized")
+        error(429, "billing_rate_limited")
+        assertEquals(RedeemResult.BUSY, redeem(c))
+        assertState(c, pro = false, viaCode = false)
+        assertEquals(4, server.requestCount)
+    }
+
+    @Test
     fun redeemNetworkAndServerErrorsFail() {
         session()
         error(503, "billing_unavailable")
@@ -775,6 +792,9 @@ class BillingClientTest {
         runBlocking { c.markNotPro() }
         assertState(c, pro = false, viaCode = false)
         assertState(newClient(), pro = true, viaCode = true)
+        // 次に読めたときは、表示を保存に合わせて戻す
+        runBlocking { c.markNotPro() }
+        assertState(c, pro = true, viaCode = true)
     }
 
     @Test
@@ -855,23 +875,56 @@ class BillingClientTest {
 
     @Test
     fun codeDoesNotLeak() {
+        // 成功: 結果にも保存内容にもコードが入らない
         session()
-        error(400, "invalid_code", code)
-        session("s2")
-        error(503, "billing_unavailable", code)
-        val api = BillingApi({ serverUrl })
+        grant()
         val c = newClient()
         val result = redeem(c)
+        assertEquals(RedeemResult.SUCCESS, result)
         assertFalse(result.toString().contains(code))
-        val e = try {
-            runBlocking { api.redeemCode(api.createSession().session, code) }
-            throw AssertionError("BillingApiError が投げられるはず")
-        } catch (e: BillingApiError) {
-            e
-        }
-        assertFalse(e.toString().contains(code))
-        assertFalse((e.message ?: "").contains(code))
-        // 保存内容にもコードを残さない
         assertFalse(checkNotNull(secure.get(credKey)).contains(code))
+
+        // 失敗: サーバーの文言にコードがあっても、例外には入らない
+        val api = BillingApi({ serverUrl })
+        for ((status, name) in listOf(400 to "invalid_code", 401 to "billing_unauthorized", 429 to "billing_rate_limited")) {
+            error(status, name, code)
+            val e = try {
+                runBlocking { api.redeemCode("s1", code) }
+                throw AssertionError("BillingApiError が投げられるはず")
+            } catch (e: BillingApiError) {
+                e
+            }
+            assertEquals(name, (e as BillingApiError.Http).code)
+            assertFalse(e.toString().contains(code))
+            assertFalse((e.message ?: "").contains(code))
+            assertFalse(e.stackTraceToString().contains(code))
+        }
+    }
+
+    @Test
+    fun concurrentRedeemAndPurchaseStartShareOneSession() {
+        val sessions = java.util.concurrent.atomic.AtomicInteger()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                if (request.url.encodedPath == "/api/billing/session") {
+                    sessions.incrementAndGet()
+                    MockResponse.Builder().headersDelay(200, TimeUnit.MILLISECONDS)
+                        .body("""{"session":"s1","appAccountToken":"u1"}""").build()
+                } else {
+                    MockResponse.Builder()
+                        .body("""{"pro":true,"expiresAt":${now + 60_000},"accessToken":"acc1","refreshToken":"ref1"}""")
+                        .build()
+                }
+        }
+        val c = newClient()
+        runBlocking {
+            val redeeming = async { c.redeemCode(code) }
+            val token = async { c.appAccountToken() }
+            assertEquals(RedeemResult.SUCCESS, redeeming.await())
+            assertEquals("u1", token.await())
+        }
+        assertEquals(1, sessions.get())
+        assertState(newClient(), pro = true, viaCode = true)
+        assertEquals(bearer, runBlocking { c.authorization(false) })
     }
 }
