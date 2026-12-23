@@ -2,13 +2,15 @@
 
 Play Console の「メインのストアの掲載情報」に貼る文面。作成: 2026-12-23。機能の内容は README と Android 版のコードに合わせてある。
 
-文字数の数え方は、公式ページの説明が2通りある(全角も1文字と数えるという[ページ](https://support.google.com/googleplay/android-developer/answer/9859152?hl=ja)と、全角は半分までという[ページ](https://support.google.com/googleplay/android-developer/answer/13393723?hl=ja))。**どちらでも収まる長さ**にした。
+文字数の数え方は、公式ページの説明が2通りある(全角も1文字と数えるという[ページ](https://support.google.com/googleplay/android-developer/answer/9859152?hl=ja)と、全角は半分までという[ページ](https://support.google.com/googleplay/android-developer/answer/13393723?hl=ja))。簡単な説明と詳しい説明は、**どちらでも収まる長さ**にした。アプリ名だけは、全角を1文字と数える場合にしか収まらない(下の節)。
 
-## アプリ名(30文字、全角なら15文字まで)
+## アプリ名(30文字まで)
 
 ```text
-セラーレンズ せどり・仕入れ
+せどり・仕入れリサーチ - セラーレンズ
 ```
+
+iPhone 版と同じ名前(2026-12-23 に持ち主が決定)。20文字。全角を2文字と数えると37になり、30を超える。**Play Console の入力欄の文字数の表示で、入るかを確かめる。** 入らないときの代わりの案は「セラーレンズ せどり・仕入れ」(どちらの数え方でも収まる)。
 
 ## 簡単な説明(80文字、全角なら40文字まで)
 
