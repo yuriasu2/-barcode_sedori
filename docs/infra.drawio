@@ -50,4 +50,17 @@
       </root>
     </mxGraphModel>
   </diagram>
+  <diagram id="mail" name="問い合わせメール（2026-12-23）">
+    <mxGraphModel dx="1000" dy="600" grid="1" gridSize="10" page="1" pageWidth="1169" pageHeight="827">
+      <root>
+        <mxCell id="0"/><mxCell id="1" parent="0"/>
+        <mxCell id="m-user" value="利用者・ストアの審査担当など" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1"><mxGeometry x="40" y="100" width="220" height="90" as="geometry"/></mxCell>
+        <mxCell id="m-route" value="Cloudflare Email Routing&#xa;sellira.jp の MX / SPF / DKIM&#xa;ルール: support@sellira.jp だけ転送&#xa;(それ以外の宛先は受け取らない)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;" vertex="1" parent="1"><mxGeometry x="430" y="90" width="290" height="110" as="geometry"/></mxCell>
+        <mxCell id="m-gmail" value="運営者の Gmail" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1"><mxGeometry x="880" y="100" width="200" height="90" as="geometry"/></mxCell>
+        <mxCell id="m-e1" value="support@sellira.jp 宛て" edge="1" parent="1" source="m-user" target="m-route" style="endArrow=classic;"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="m-e2" value="転送" edge="1" parent="1" source="m-route" target="m-gmail" style="endArrow=classic;"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="m-e3" value="返信は Gmail から直接(相手には Gmail のアドレスが見える)" edge="1" parent="1" source="m-gmail" target="m-user" style="endArrow=classic;dashed=1;edgeStyle=orthogonalEdgeStyle;exitX=0.5;exitY=1;entryX=0.5;entryY=1;"><mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="980" y="280"/><mxPoint x="150" y="280"/></Array></mxGeometry></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
 </mxfile>
