@@ -80,7 +80,7 @@ TestFlight/審査のSandboxも署名検証し、検証済みのSandbox購読はP
 
 - API: `POST /api/billing/session`(本文 `{"platform":"android"}`)、`POST /api/billing/google/verify`(`X-Billing-Session`、JSON `purchaseToken`)。更新は共通の `POST /api/billing/refresh`。購読DOのキーは `subscription:google:<purchaseTokenのSHA-256>`。purchaseToken(1〜2,000文字)はDOに保存し、更新時の再照会に使う。
 - 必要なSecrets(名前のみ。値はGit・チャット・ログへ載せない): `GOOGLE_PLAY_SERVICE_ACCOUNT_EMAIL`(サービスアカウントのJSON鍵ファイルの `client_email` の値)、`GOOGLE_PLAY_SERVICE_ACCOUNT_KEY`(同じJSON鍵ファイルの `private_key` の値、つまりPEM本文。JSONファイル全体ではない。JSON全体を貼ると `billing_not_configured` になる)。`wrangler secret put NAME` の標準入力で登録する。どちらかが未設定だと `platform: android` のセッション作成は503(Appleの鍵の有無は見ない)。
-- サービスアカウントの権限: Play Consoleの「ユーザーと権限」へサービスアカウントを招待し、対象アプリ(`jp.sellira.sellerlens`)の購読の閲覧と承認(acknowledge)に必要な権限(財務データ/注文と購読の管理など)を付与する。権限の反映には時間がかかることがある。Google Cloud側ではAndroid Publisher APIを有効にする。購入は未承認だと3日で返金されるため、サーバーが有効な購読を初回照会時に承認する。
+- サービスアカウントの権限: Play Consoleの「ユーザーと権限」へサービスアカウントを招待し、対象アプリ(`jp.sellira.sellerlens`)の購読の閲覧と承認(acknowledge)に必要な権限(「売上データの表示」と「注文と定期購入の管理」。セラーレンズだけに付ける)を付与する。権限の反映には時間がかかることがある。Google Cloud側ではAndroid Publisher APIを有効にする。購入は未承認だと3日で返金されるため、サーバーが有効な購読を初回照会時に承認する。
 - 鍵の更新: Google Cloudで新しいJSON鍵を作成して `GOOGLE_PLAY_SERVICE_ACCOUNT_KEY` を登録し直し、購入検証が通ることを確認してから旧鍵を削除する。鍵が漏れた場合は即時に旧鍵を削除する。
 - 撤退手順: 購読の検証はSecretsが無いと更新(refresh)も503になるため、Androidの有効な購読者がいる間は止められない。先にAndroid版の販売を止め、既存の購読がすべて終了するのを待ってから、2つのSecretsを削除する(`platform: android` のセッション作成が503になる。Apple向けは影響なし)。購読者がいる間にSecretsを削除すると、refreshが503になり、有料のAndroidユーザー全員が最長15分でProを失う。購読DOの `subscription:google:*` は90日の保持期限で消える。Play Consoleでサービスアカウントの権限も外す。
 - 障害時: Googleへ照会できない(`google_unavailable`: 5xx、通信失敗、タイムアウト)場合は、検証済みの状態を最終照会から最大24時間まで暫定で返す(Appleと同じ)。未検証の購入は503 `billing_unavailable`。トークンエンドポイントの400/401(鍵とメールの不一致、削除済みの鍵、時計のずれなど)とPlay APIの401/403は `billing_not_configured`(503)になり、24時間の暫定期間は適用されない(誤った鍵・差し替え後の鍵ではAndroidの購読者が保護されない)。診断ログは `google_token`(トークンエンドポイント)と既存の `google_subscription_api` に、失敗種別とHTTPステータスだけが出る(本文・鍵・メールは出さない)。鍵が漏れた場合は、鍵の削除に加えてサービスアカウント自体を無効化する(発行済みのアクセストークンは最長1時間有効なまま残る可能性がある。未確認)。
@@ -102,7 +102,7 @@ TestFlight/審査のSandboxも署名検証し、検証済みのSandbox購読はP
 公開までの全体の順序と、依頼者が Play Console・AdMob・Google Cloud で行う操作は `docs/android-release-guide.md` にまとめてある(この節の項目は、Secrets の登録が行9、ステージング・本番のデプロイと `config-android` とキャッシュルールの確認が行4、購入の確認が行10に当たる。順序はこの節の並びと違い、手順書は本番を先に出す)。
 
 - 2つのSecretsを登録する。
-- Play Consoleでサービスアカウントに購読の閲覧と管理に必要な権限を付与し、Google CloudのプロジェクトでGoogle Play Android Developer APIを有効にする(正確な権限名は実際のコンソールで確認していない)。
+- Play Consoleでサービスアカウントに購読の閲覧と管理に必要な権限を付与し、Google CloudのプロジェクトでGoogle Play Android Developer APIを有効にする(権限名は `docs/android-release-guide.md` の行9。2026-12-23 に画面で確認)。
 - ステージングでライセンステスターの購入を使い、次を確認する: 購入でProになり承認(acknowledge)される / 15分後のrefreshでもProが続く / 支払い失敗後の猶予期間中もProが続く / 解約後に期限が切れたらProでなくなる。
 - Android版の公開前にKVのキー `config-android` を作る。
 - Cloudflareのキャッシュルールが、クエリ文字列を無視して `/api/ads` を配信していないことを確認する。
