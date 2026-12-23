@@ -84,7 +84,7 @@ Android 版は段階5 まで実装済みです(検索・バーコードと OCR �
 iOS 版の仕様に合わせて作っています。違う点は `docs/superpowers/specs/2026-12-09-android-version-design.md` の 8.3 と 8.4 にあります(計画から変えた点は 8.4 が正)。
 
 - **Pro 課金(Google Play Billing)**: 月額の定期購入 `jp.sellira.sellerlens.pro.monthly`。価格と無料体験の期間はコードに書かず、Play の商品情報から読みます(読めないときは価格を出さず購入ボタンを無効にし、「再読み込み」を出す)。Pro かどうかは**サーバーが返した `pro` だけ**で決め、端末の購入情報だけでは Pro 表示にしません(購入直後もサーバーの確認が取れるまで Pro にしない)。購入の承認(acknowledge)はサーバーだけが行い、アプリは呼びません。設定のプラン区画に「購入を復元」と、購入による Pro のときだけ「定期購入を管理」(Play の定期購入の画面を開く)があります。
-- **審査用コード**: Google Play の審査担当者が、購入せずに Pro を確かめるためのもの。無料のときは設定のプラン区画に「コードをお持ちの方 (Access code)」の行が出て、正しいコードを入れると Pro になります。コードで Pro の間は「コードで利用中です。料金はかかりません。」と出て、「定期購入を管理」は出しません。Google Play に購入が無くても Pro は続き、サーバー側でコードを交換・削除すると更新できなくなって無料に戻ります。Amazon 連携が要る機能は、このコードでは使えるようになりません。**サーバーは未デプロイ、`REVIEW_ACCESS_CODE` は未登録で、本番ではまだ使えません**(`docs/BILLING-OPERATIONS.md`)。
+- **審査用コード**: Google Play の審査担当者が、購入せずに Pro を確かめるためのもの。無料のときは設定のプラン区画に「コードをお持ちの方 (Access code)」の行が出て、正しいコードを入れると Pro になります。コードで Pro の間は「コードで利用中です。料金はかかりません。」と出て、「定期購入を管理」は出しません。Google Play に購入が無くても Pro は続き、サーバー側でコードを交換・削除すると更新できなくなって無料に戻ります。Amazon 連携が要る機能は、このコードでは使えるようになりません。サーバーは 2026-12-23 に本番デプロイ済み、`REVIEW_ACCESS_CODE` は**未登録**(`docs/BILLING-OPERATIONS.md`)。
 - **ペイウォール**: 画面全体。価格・無料体験・購入・復元・プライバシーポリシー(Android 用の利用規約ページがまだ無いので規約リンクは出さない)。無料枠切れの表示やスキャン・検索の入口の判定から開きます。
 - **広告(AdMob)**: 検索・履歴・仕入れ・設定の各タブのアダプティブバナーと、無料枠を使い切ったときの「動画を見てスキャンを続ける」(リワード)。配信設定は `GET /api/ads?platform=android`(KV の `config-android`)で、サーバーが `admob` と指定した枠だけ AdMob、`custom` の枠は自社広告の画像バナーです。リワードの付与は AdMob の SSV(`GET /api/admob/ssv`)をサーバーが検証して行い、アプリは付与がサーバーに届くまで残量を取り直して待ちます。Pro は広告なし。起動直後は最初の購入の確認が終わるまで(上限 3 秒)広告の SDK・枠・リワードの先読みを待たせます(再インストール直後の Pro の利用者に広告を出さないため)。Google Play が一時的に「購入なし」と答えたときは無料として扱われ、広告が動くことがあります。キーボード表示中は検索タブの広告を出しません。広告 SDK は次世代版(`ads-mobile-sdk` 1.7.0)です。
 - **行動計測(PostHog)**: 送るのは閉じた型 `AnalyticsEvent` の値だけ(`app_launched`、`search_succeeded`、`paywall_shown`、`pro_purchased`、`quota_exhausted`、`rewarded_ad_watched` など)。検索コード・ASIN・価格・出品者 ID・purchaseToken・エラー文言は型の上で入れられません。デバッグ版は送信せず logcat にイベント名だけ出します。iOS との見分けは PostHog が自動で付ける `$lib` / `$os_name` で行います(独自の `platform` は付けない)。PostHog の SDK が自動で付ける端末系のプロパティと、起動時の設定取得(キーだけを含む GET)は止められません(段階5の Data safety 申告で扱う)。
@@ -182,7 +182,7 @@ iOS 版の仕様に合わせて作っています。違う点は `docs/superpowe
 
 | 要素 | 役割 |
 |---|---|
-| エンドポイント | `GET /health`、`GET /api/search`、`GET /api/graph-data`、`GET /api/quota`、`GET /api/fees-estimate`、`GET /api/listings/restrictions`、`POST /api/listings`、`GET /api/ads`、`POST /api/ads/event`、`GET /api/notice`、`GET /api/admob/ssv`、`POST /api/billing/{session,verify,refresh}`、`POST /api/billing/google/verify`(Android 用・本番デプロイ済み・Secrets 未登録)、`POST /api/billing/code/redeem`(Android の審査用コード・未デプロイ)、`POST /api/apple/notifications`、`GET /oauth/login`、`GET /oauth/callback`。ほかに検証用の `/api/spapi/test`、`/api/keepa-test`、`/api/keepa-throttle-demo/*`、管理用の `POST /api/admin/quota-reset`(`ADMIN_TOKEN` 必須)、旧仕様の `/api/graph` |
+| エンドポイント | `GET /health`、`GET /api/search`、`GET /api/graph-data`、`GET /api/quota`、`GET /api/fees-estimate`、`GET /api/listings/restrictions`、`POST /api/listings`、`GET /api/ads`、`POST /api/ads/event`、`GET /api/notice`、`GET /api/admob/ssv`、`POST /api/billing/{session,verify,refresh}`、`POST /api/billing/google/verify`(Android 用・本番デプロイ済み・Secrets 未登録)、`POST /api/billing/code/redeem`(Android の審査用コード・本番デプロイ済み・コード未登録)、`POST /api/apple/notifications`、`GET /oauth/login`、`GET /oauth/callback`。ほかに検証用の `/api/spapi/test`、`/api/keepa-test`、`/api/keepa-throttle-demo/*`、管理用の `POST /api/admin/quota-reset`(`ADMIN_TOKEN` 必須)、旧仕様の `/api/graph` |
 | 検索の経路 | リクエストに SP-API 認証情報(利用者の refresh token)があれば SP-API 経路(自分の Amazon 枠で取得、無料枠消費なし、オファー一覧と `profitInputs` を同梱)。無ければ Keepa 経路(共有キーまたは `X-Keepa-Key` の自前キー、`history=1` でグラフ用データを先入れ) |
 | コード判定 | `server/src/instore/convert.js`。978/979 始まりは ISBN、チェックデジットが正しい13桁は JAN、191/192 始まり(書籍 JAN 2段目)と不正コードは未解決として扱う |
 | 認可 | `server/src/billing/service.js` が入口で署名を検証し、Pro 判定を提供。出品系は Pro + SP-API 連携 + 出品者 ID が必須 |
@@ -539,6 +539,7 @@ LP(sellira.jp、プライバシーポリシー、お知らせページ、お問�
 
 新しいものを上に追記します(日付、1〜2行)。
 
+- 2026-12-23: 審査用コードに対応したサーバー(`416fc55`)を本番の Worker `barcode-sedori-api` へデプロイ(Version `8e463112-bbe6-4b02-a5f6-961773006760`、前は `fdecc9d1-4def-42cd-a106-ae630a6071f2`)。iOS の課金・広告・告知の応答と、変数・Secrets・接続先は反映前と同じ。`REVIEW_ACCESS_CODE` と Google Play の Secrets 2つは未登録で、コードはまだ使えない。
 - 2026-12-23: Android の設定に審査用コードの入力欄を追加し、偽サーバーを対応させてエミュレータで通しで確認。サーバーは**未デプロイ**、`REVIEW_ACCESS_CODE` は**未登録**で、本番ではまだ使えない。
 - 2026-12-23: サーバーに審査用コードの API(`POST /api/billing/code/redeem`)を追加し、コードの交換・削除後は更新できないようにした。**未デプロイ**・`REVIEW_ACCESS_CODE` 未登録。Android の画面は未実装。
 - 2026-12-23: Google Play の審査担当者に Pro を見せる方法を、アプリ内の審査用コードに決定し、設計書を作成(`docs/superpowers/specs/2026-12-23-review-access-code-design.md`。実装は未着手)。Amazon 連携の3機能は、このコードでは見せられない。
