@@ -539,6 +539,7 @@ LP(sellira.jp、プライバシーポリシー、お知らせページ、お問�
 
 新しいものを上に追記します(日付、1〜2行)。
 
+- 2026-12-23: Android の購入確認用に、Google Cloud のプロジェクト `SellerLens` とサービスアカウントを作り、Google Play Android Developer API を有効化。Play Console への招待・鍵の作成・Secrets の登録はまだ(`docs/android-release-guide.md` の行9)。
 - 2026-12-23: 審査用コードに対応したサーバー(`416fc55`)を本番の Worker `barcode-sedori-api` へデプロイ(Version `8e463112-bbe6-4b02-a5f6-961773006760`、前は `fdecc9d1-4def-42cd-a106-ae630a6071f2`)。iOS の課金・広告・告知の応答と、変数・Secrets・接続先は反映前と同じ。`REVIEW_ACCESS_CODE` と Google Play の Secrets 2つは未登録で、コードはまだ使えない。
 - 2026-12-23: Android の設定に審査用コードの入力欄を追加し、偽サーバーを対応させてエミュレータで通しで確認。サーバーは**未デプロイ**、`REVIEW_ACCESS_CODE` は**未登録**で、本番ではまだ使えない。
 - 2026-12-23: サーバーに審査用コードの API(`POST /api/billing/code/redeem`)を追加し、コードの交換・削除後は更新できないようにした。**未デプロイ**・`REVIEW_ACCESS_CODE` 未登録。Android の画面は未実装。

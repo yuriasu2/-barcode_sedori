@@ -244,7 +244,7 @@ curl -s "https://api.sellira.jp/api/ads?platform=android"
 
 詳しい内容は `docs/BILLING-OPERATIONS.md` の「Google Play」の節と「デプロイ前に必要な作業」にあります。ここでは流れだけを書きます。
 
-**進み具合(2026-12-23)**: プロジェクト `SellerLens` と、サービスアカウント `play-billing-server`(ロールなし・鍵なし)は作成済み。**API の有効化(利用規約への同意を伴う)、鍵の作成、Play Console への招待、Secrets の登録はまだ。**
+**進み具合(2026-12-23)**: プロジェクト `SellerLens` とサービスアカウント `play-billing-server`(ロールなし・鍵なし)を作成し、Google Play Android Developer API を有効にした(利用規約には持ち主が同意)。**Play Console への招待、鍵の作成、Secrets の登録はまだ。**
 
 1. Google Cloud で**セラーレンズ専用のプロジェクトを新しく作り**、Google Play Android Developer API を有効にする。2026-12-23 に画面で確認した時点で、あるのは別の用途のプロジェクト3つだけ。別の用途と混ぜると、片方を片付けたときに購入の確認まで止まる。Play Console とプロジェクトのリンクは不要(【確認済み】https://developers.google.com/android-publisher/getting_started )。
 2. サービスアカウントを作り(Google Cloud 側のロールは付けない)、JSON の鍵ファイルを作る。**鍵ファイルは git・チャット・ログに入れない。ダウンロードした JSON を、リポジトリのフォルダへ移さないでください。** このプロジェクトは変更のたびに自動でコミット・push する運用なので、置くと GitHub に載ります。JSON の名前の型は決まっていないので、`.gitignore` では防げません。**ダウンロード先のままにするか、リポジトリの外の専用フォルダへ置いてください。**
