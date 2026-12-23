@@ -14,7 +14,8 @@ const env = { ...GOOGLE_ENV, REVIEW_ACCESS_CODE: CODE };
 const redeem = (h, session, code, ip) => h.router.fetchHandler()(new Request('https://test/api/billing/code/redeem', {
   method: 'POST', headers: { ...(session ? { 'x-billing-session': session } : {}), ...(ip ? { 'cf-connecting-ip': ip } : {}) }, body: JSON.stringify({ code }) }));
 const limitName = key => `limit:${createHash('sha256').update(key).digest('hex')}`;
-const GLOBAL = limitName('review-code-global:day');
+const globalKey = code => `review-code-global:day:${createHash('sha256').update(code.replaceAll('-', '')).digest('hex')}`;
+const GLOBAL = limitName(globalKey(CODE));
 const usedGlobal = h => h.limitCalls.filter(c => c.name === GLOBAL).length;
 const expectError = async (response, status, error, label = error) => {
   assert.equal(response.status, status, label);
@@ -89,7 +90,7 @@ test('審査用コード: セッションが無い・壊れていると 401', as
 });
 
 test('審査用コード: セッションごと・IP ごと・全体の上限で 429', async () => {
-  for (const [key, code] of [['session', 'WRONG'], ['ip:203.0.113.5', CODE], ['review-code-global:day', CODE]]) {
+  for (const [key, code] of [['session', 'WRONG'], ['ip:203.0.113.5', CODE], [globalKey(CODE), CODE]]) {
     await harness({ env }, async h => {
       const s = await h.session('android');
       h.refuse.add(limitName(key === 'session' ? `session:${s.appAccountToken}` : key));
@@ -98,16 +99,27 @@ test('審査用コード: セッションごと・IP ごと・全体の上限で
   }
 });
 
+// セッションと IP の上限に当たらないように、毎回変えて入力する。
+const redeemAsNewDevice = async (h, i, code) => {
+  const s = await (await h.router.fetchHandler()(new Request('https://test/api/billing/session', {
+    method: 'POST', headers: { 'cf-connecting-ip': `198.51.100.${i}` }, body: JSON.stringify({ platform: 'android' }) }))).json();
+  return redeem(h, s.session, code, `198.51.100.${i}`);
+};
+
 test('審査用コード: 正しいコードは全体で1日50回まで', async () => {
   await harness({ env }, async h => {
-    const attempt = async i => {
-      // セッションと IP の上限に当たらないように、毎回変える。
-      const s = await (await h.router.fetchHandler()(new Request('https://test/api/billing/session', {
-        method: 'POST', headers: { 'cf-connecting-ip': `198.51.100.${i}` }, body: JSON.stringify({ platform: 'android' }) }))).json();
-      return redeem(h, s.session, CODE, `198.51.100.${i}`);
-    };
+    const attempt = i => redeemAsNewDevice(h, i, CODE);
     for (let i = 0; i < 50; i++) assert.equal((await attempt(i)).status, 200, `${i + 1}回目`);
     await expectError(await attempt(50), 429, 'billing_rate_limited');
+  });
+});
+
+test('審査用コード: 全体の上限に達しても、コードを交換すれば当日も使える', async () => {
+  await harness({ env }, async h => {
+    for (let i = 0; i < 50; i++) assert.equal((await redeemAsNewDevice(h, i, CODE)).status, 200, `${i + 1}回目`);
+    await expectError(await redeemAsNewDevice(h, 50, CODE), 429, 'billing_rate_limited');
+    process.env.REVIEW_ACCESS_CODE = OTHER;
+    assert.equal((await redeemAsNewDevice(h, 51, OTHER)).status, 200);
   });
 });
 

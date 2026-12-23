@@ -97,7 +97,8 @@ function register(router) {
     await limit(`session:${s.sid}`, 10);
     const codeId = reviewCode.matches(req.body?.code);
     if (!codeId) throw new Error('invalid_code');
-    await limit('review-code-global:day', REVIEW_CODE_GLOBAL_PER_DAY, true);
+    // 鍵にコードの ID を含め、交換すれば当日の回数が新しくなるようにする。
+    await limit(`review-code-global:day:${codeId}`, REVIEW_CODE_GLOBAL_PER_DAY, true);
     return reviewEntitlement(s, codeId);
   });
   route('/api/billing/google/verify', async req => {

@@ -340,7 +340,7 @@ npx wrangler deploy
 ### サーバー
 
 ```bash
-cd server && npm test        # node --test test/*.test.js。552件(2026-12-23 時点ですべて成功)
+cd server && npm test        # node --test test/*.test.js。553件(2026-12-23 時点ですべて成功)
 ```
 
 購入検証のうち Workers 上の Apple 署名検証は、テスト用 Worker で別途確認します(テスト用ルート証明書を使うため、この Worker は絶対にデプロイしない)。

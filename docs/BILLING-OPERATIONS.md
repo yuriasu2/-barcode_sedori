@@ -116,11 +116,11 @@ Google Play の審査担当者が、購入しないで Pro を確かめるため
 状態: 2026-12-23 にサーバーへ実装。**未デプロイ**で、`REVIEW_ACCESS_CODE` は未登録。コードを使えるのは、本番へのデプロイと、Google Play の Secrets 2つ・`REVIEW_ACCESS_CODE` の登録のあと(Secrets 2つが無いと Android の形のセッション作成が503)。
 
 - API: `POST /api/billing/code/redeem`(`X-Billing-Session`、JSON `code`)。成功の応答は `/api/billing/google/verify` と同じ形。違うコード・未設定・短すぎる設定は400 `invalid_code`、セッション不正は401 `billing_unauthorized`。
-- 回数の制限: IP単位20回/分、セッション10回/分、正しいコードは全体で1日50回(`server/src/billing/service.js` の `REVIEW_CODE_GLOBAL_PER_DAY`)。超えると429 `billing_rate_limited`。更新は1日50回に数えない。
+- 回数の制限: IP単位20回/分、セッション10回/分、正しいコードは全体で1つのコードにつき1日50回(`server/src/billing/service.js` の `REVIEW_CODE_GLOBAL_PER_DAY`)。超えると429 `billing_rate_limited`。更新は1日50回に数えない。
 - 利用証: `provider: 'review'`。`POST /api/billing/refresh` は、利用証のコードがいまの設定と一致するときだけ更新し、交換後・削除後は400 `purchase_not_found`。
 - Secret: `REVIEW_ACCESS_CODE`(1つだけ)。値はリポジトリ・アプリ・文書・チャット・ログへ載せない。`wrangler secret put REVIEW_ACCESS_CODE` の標準入力で、持ち主が登録する。
 - コードの形: 乱数で作る英大文字と数字16文字以上。紛らわしい `0 O 1 I L` は使わない。読みやすいように4文字ごとに `-` を入れてよい(照合の前に英数字以外は除き、大文字・小文字と全角・半角は区別しない)。`-` などを除いて16文字未満の設定は無効になる。
-- 交換の手順(漏れた疑いがあるとき): 新しいコードを作って `REVIEW_ACCESS_CODE` を上書きし、同じ日に Play Console の「ログインの詳細」のコードも直す。漏れたことを自動で気づく仕組みは無い。1日50回の上限に達すると審査担当者も使えなくなるので、そのときは交換する(上限の回数は交換しても戻らず、UTC の日付が変わるまで待つ)。
+- 交換の手順(漏れた疑いがあるとき): 新しいコードを作って `REVIEW_ACCESS_CODE` を上書きし、同じ日に Play Console の「ログインの詳細」のコードも直す。漏れたことを自動で気づく仕組みは無い。1日50回の上限に達すると審査担当者も使えなくなるので、そのときは交換する(回数はコードごとに数えるので、新しいコードは当日から使える。日の区切りは UTC)。
 - やめ方: `REVIEW_ACCESS_CODE` を削除する。新しい入力と更新が失敗し、使っていた端末のサーバー機能は最長15分で止まる。
 
 ## プライバシー説明の更新
