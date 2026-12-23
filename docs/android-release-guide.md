@@ -160,7 +160,7 @@ npx wrangler kv key put "config-android" --binding ADS_CONFIG --remote --path <�
 ```
 
    **`config`(iOS 用)には書かないでください。** README のコマンドをそのまま写すと、本番の iOS 利用者の広告設定を上書きします。`--remote` を付け忘れない。自社広告の画像の URL は **https** にする(アプリは http も表示するため、https に限るのは運用で守る。設計書 8.4)。**本番デプロイのあと、`config-android` が書かれるまでの間は、Android の全枠が非表示**になる。
-10. Cloudflare のキャッシュルールが、クエリ文字列を無視して `/api/ads` を配信していないか確認する(`BILLING-OPERATIONS.md` の項目)。
+10. Cloudflare のキャッシュルールが、クエリ文字列を無視して `/api/ads` を配信していないか確認する(`BILLING-OPERATIONS.md` の項目)。**2026-12-23 に本番で確認済み**: `?platform=android` は空の設定、指定なしと `?platform=ios` は iOS 用の設定が返り、混ざらない。`config-android` を書いたあとに、iOS 用の応答が変わっていないことをもう一度確かめる。
 
 ##### 出したあと: iOS が壊れていないこと
 
@@ -291,14 +291,16 @@ curl -s "https://api.sellira.jp/api/ads?platform=android"
 
 #### 行11: アプリのコンテンツと掲載情報
 
+**写せる形の回答案は `docs/play-console-answers.md`**(アプリのコンテンツ、データ セーフティ、ストアの設定、テスターの募集文、審査員向けの英文、Amazon への確認文)。
+
 Play Console の「アプリのコンテンツ」に当たるページで、次を埋めます。全アプリで必須のもの: プライバシーポリシーの URL、広告の有無、ターゲット層とコンテンツ、コンテンツのレーティング、データ セーフティ。【確認済み】https://support.google.com/googleplay/android-developer/answer/9859455
 
 - **プライバシーポリシーの URL**: アプリ内のリンクは `https://sellira.jp/privacy/`(`SupportLinks.kt`)。2026-12-23 に Android 版の説明を足して公開済み(5章)。
 - **広告**: あり(AdMob)。
-- **データ セーフティ**: 4章の表を材料に、**回答はあなたが画面の質問を読んで決める**。
+- **データ セーフティ**: 回答案は `docs/play-console-answers.md` の2章。根拠は4章の表。**最後は、あなたが画面の質問を読んで決める**。
 - **アプリへのアクセス**: 6章の下書き。【確認済み】ログインや購読で機能が制限されるときは、審査員が全機能を確かめられる方法を、いつでも使える形で、英語で書く。第三者のログインはアカウントの情報と手順を添える。https://support.google.com/googleplay/android-developer/answer/15748846
 - **広告 ID**: このアプリは `com.google.android.gms.permission.AD_ID` を宣言している(広告 SDK が自動で足す。4章)。API 33 以上を対象にするアプリは宣言が要る。【確認済み】https://support.google.com/googleplay/android-developer/answer/6048248 Play Console 側の申告の手順は【未確認】。
-- **金融・健康・政府・ニュースなどの申告**: 全アプリで必須かは【未確認】。質問文を読み、当てはまらなければ「いいえ」を選ぶ想定ですが、これは【推測】です。
+- **金融・健康の申告**: 機能が無いアプリも、クローズドテストの段階から提出が必須。「提供していない」と申告する。【確認済み】https://support.google.com/googleplay/android-developer/answer/13849271 ・ https://support.google.com/googleplay/android-developer/answer/14738291 (2026-12-23)。政府・ニュースの申告が全アプリで必須かは【未確認】。
 - **日本向けの要件**(価格の表示、特定商取引法の表示など): 【未確認】。
 
 掲載情報の素材:
