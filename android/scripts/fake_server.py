@@ -10,11 +10,14 @@ GET /debug/listing?fees=ok|unavailable|fail&restricted=0|1&restrictions=ok|fail&
 &delay=N&invalid_asin=<ASIN> で応答を切り替える(引数なしで既定に戻す)。受信記録はパスと status だけ。
 GET /api/listings/dangerous-goods?asin=(出品系と同じゲート)の応答は GET /debug/dg?mode=none|battery|hazmat|caution|fail で切り替える(引数なしで none)。
 GET /debug/dg?submit422=1 で、FBA の POST /api/listings を dangerousGoods の中身にかかわらず 422 にする(0 で戻す)。
+GET /debug/samples?on=1 で、架空の商品6件の検索・グラフをストア画像用の見本データにする(on=0 で戻す。既定はオフ)。
+画像は GET /img/item-<1〜6>.png(design/playstore/samples/ のもの)。
 """
 import base64
 import gzip
 import html
 import json
+import random
 import re
 import subprocess
 import sys
@@ -24,6 +27,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 FIXTURES = Path(__file__).resolve().parent.parent / "app/src/test/resources/fixtures"
+SAMPLE_IMAGES = Path(__file__).resolve().parents[2] / "design/playstore/samples"
 # 8x8 の単色(青)PNG。商品画像の読み込み成功の表示を確かめるため。
 TEST_PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOwbvqGFTEMLQkAT35swc7BrU0AAAAASUVORK5CYII="
@@ -170,6 +174,121 @@ def rich_graph():
     }
 
 
+# ストア画像用の見本(すべて架空)。GET /debug/samples?on=1|0。
+# (JAN, 商品名, 参考価格, 順位, 新品の人数, 新品の最安, 中古の人数, 中古の最安, 発売日, 型番)。価格は送料込み。
+samples_on = False
+SAMPLES = (
+    ("4901234500013", "ステンレスタンブラー 450ml 真空断熱 ふた付き グリーン", 3980, 5074, 12, 2680, 4, 1780, "2024-03-15", "TB-450GR"),
+    ("4901234500020", "はじめての水彩画 基本の塗り方と練習帳", 2420, 18250, 5, 2980, 9, 1980, "2022-10-07", None),
+    ("4901234500037", "木製つみき 24ピース 知育玩具 1歳から", 3300, 3412, 8, 2450, 3, 1650, "2023-06-20", "WB-24N"),
+    ("4901234500044", "LEDデスクライト 調光5段階 折りたたみ ホワイト", 4500, 9836, 14, 3280, 6, 2150, "2024-09-05", "DL-500W"),
+    ("4901234500051", "ボードゲーム 星めぐりの旅 日本語版", 3850, 7205, 6, 5480, 5, 4200, "2021-11-26", "HMT-01J"),
+    ("4901234500068", "珈琲ドリッパー 陶器 1〜4杯用 ネイビー", 2200, 12690, 9, 1880, 2, 1280, "2023-02-14", "CD-14NV"),
+)
+
+
+def sample_number(code=None, asin=None):
+    """見本の商品番号(1〜6)。該当しなければ None。"""
+    for n, item in enumerate(SAMPLES, 1):
+        if item[0] == code or "B0" + item[0][-8:] == asin:
+            return n
+    return None
+
+
+def sample_offers(n):
+    """新品・中古のオファー(送料込みの安い順、各8件まで)。先頭が表の最安。"""
+    _, _, list_price, _, new_count, new_low, used_count, used_low, release, _ = SAMPLES[n - 1]
+    rng = random.Random(100 + n)
+
+    def offers(count, low, conditions):
+        result, landed = [], low
+        for i in range(min(count, 8)):
+            shipping = (0, 350, 0, 450, 600, 0, 410, 500)[(i + n) % 8]
+            result.append({"price": landed - shipping, "shipping": shipping, "landed": landed,
+                           "condition": conditions[i % len(conditions)], "isBuyBox": False, "isAmazon": False})
+            landed += rng.randrange(3, 16) * 10
+        return result
+
+    new = offers(new_count, new_low, ("new",))
+    new[0]["isBuyBox"] = True
+    new[2]["isAmazon"] = True
+    used = offers(used_count, used_low, ("very_good", "good", "like_new", "acceptable", "good", "very_good"))
+    return {"source": "spapi", "referencePrice": list_price, "newCount": new_count, "usedCount": used_count,
+            "releaseDate": release, "new": new, "used": used}
+
+
+def sample_search(n, linked):
+    code, title, list_price, rank, new_count, new_low, used_count, used_low, release, model = SAMPLES[n - 1]
+
+    def break_even(landed):
+        # /api/fees-estimate の偽の手数料(販売手数料15%・成約料80円・FBA 434円・消費税)を引いた額。
+        fees = round(landed * 15 / 100) + 80 + 434
+        return landed - fees - round(fees * 0.10)
+
+    data = {"codeType": "jan", "asin": "B0" + code[-8:], "title": title, "isbn13": None,
+            "imageUrl": f"http://10.0.2.2:8787/img/item-{n}.png", "salesRank": rank, "releaseDate": release,
+            "modelNumber": model, "prices": {"cart": new_low, "new": new_low, "used": used_low},
+            "profitInputs": {"listPrice": list_price, "sellerCounts": {"new": new_count, "used": used_count},
+                             "breakEven": {"new": break_even(new_low), "used": break_even(used_low)}},
+            "source": "spapi" if linked else "keepa"}
+    if linked:
+        data["offers"] = sample_offers(n)
+    else:
+        data["landedPrices"] = {"new": new_low, "used": used_low}
+    return data
+
+
+def sample_graph(n):
+    """400日分の階段状データ。乱数の種は商品番号。最後の点は表の値(Amazon はオファーの Amazon の価格)。"""
+    _, _, _, rank_last, new_count, new_low, used_count, used_low, _, _ = SAMPLES[n - 1]
+    amazon_last = sample_offers(n)["new"][2]["landed"]
+    rng = random.Random(n)
+    now = int(time.time())
+    day = 86400
+    days = [400]
+    while days[-1] > 3:
+        days.append(days[-1] - rng.choice((1, 2, 2, 3)))
+    days.append(0)
+    times = [now - d * day for d in days]
+
+    def steps(last, spread, unit, floor, hold):
+        # 最後(今)から過去へ向かって作る: hold の確率で同じ値を続け、変わるときは last の近くで上下する。
+        values, value = [], last
+        for _ in times:
+            values.append(value)
+            if rng.random() > hold:
+                value += rng.choice((-2, -1, 1, 2)) * unit
+                value = min(max(value, floor), last + spread)
+        return values[::-1]
+
+    new = steps(new_low, new_low // 4, max(10, new_low // 100 * 3), new_low * 9 // 10, 0.7)
+    used = steps(used_low, used_low // 3, max(10, used_low // 100 * 4), used_low * 85 // 100, 0.65)
+    amazon = steps(amazon_last, amazon_last // 8, max(10, amazon_last // 100 * 2), amazon_last * 95 // 100, 0.85)
+    amazon = [max(a, p + 60) for a, p in zip(amazon, new)]
+    amazon[-1] = amazon_last
+    for start, end in ((290, 262), (58, 44)):
+        amazon = [-1 if end < d < start else v for d, v in zip(days, amazon)]
+    rank, value = [], rank_last * 1.3
+    for _ in times:
+        if rng.random() < 0.14 or value > rank_last * 2.6:
+            value *= rng.uniform(0.3, 0.6)  # 売れて順位が急に上がる(数字が小さくなる)。
+        else:
+            value *= rng.uniform(1.05, 1.22)
+        value = max(value, rank_last * 0.35)
+        rank.append(int(value))
+    rank[-1] = rank_last
+    counts = [steps(last, 5, 1, 1, 0.8) for last in (new_count, used_count)]
+    collectible = steps(1, 2, 1, 0, 0.93)
+
+    def points(values):
+        return [[t, v] for t, v in zip(times, values)]
+
+    return {"series": {"amazon": points(amazon), "new": points(new), "used": points(used), "rank": points(rank),
+                       "newCount": points(counts[0]), "usedCount": points(counts[1]),
+                       "collectibleCount": points(collectible)},
+            "quota": {"unitsRemaining": remaining}}
+
+
 def shifted_graph():
     """時刻が古いと3ヶ月の表示が直線だけになるので、最後の点が今になるようにずらす。"""
     data = fixture("graph-data.json")
@@ -213,7 +332,7 @@ class Handler(BaseHTTPRequestHandler):
         return True
 
     def do_GET(self):
-        global remaining, rank_override, title_long, notice_override, billing_mode, billing_fail_next, ads_mode, rewarded_mode, grant_after, offers_many
+        global remaining, rank_override, title_long, notice_override, billing_mode, billing_fail_next, ads_mode, rewarded_mode, grant_after, offers_many, samples_on
         url = urlparse(self.path)
         query = parse_qs(url.query)
         # 連携の経路は pk・戻りの URL・連携のヘッダーの値を出さない(有無だけ)。
@@ -231,6 +350,16 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200, b"ok", "text/plain")
         elif url.path == "/img/test.png":
             self.reply(200, TEST_PNG, "image/png")
+        elif re.fullmatch(r"/img/item-[1-6]\.png", url.path):
+            image = SAMPLE_IMAGES / url.path.rsplit("/", 1)[1]
+            if image.is_file():
+                self.reply(200, image.read_bytes(), "image/png")
+            else:
+                self.reply(404, {"error": "not_found"})
+        elif url.path == "/debug/samples":
+            if query.get("on", [""])[0] in ("0", "1"):
+                samples_on = query["on"][0] == "1"
+            self.reply(200, {"on": samples_on})
         elif url.path == "/api/ads":
             self.reply(200, ads_response(ads_mode, query.get("platform", [""])[0]))
         elif url.path == "/debug/ads":
@@ -314,10 +443,14 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(502, b"<html><body>Bad Gateway</body></html>", "text/html")
             else:
                 linked = link_token == FAKE_REFRESH_TOKEN
-                data = fixture("search-spapi.json" if linked else "search-keepa.json")
-                data["imageUrl"] = "http://10.0.2.2:8787/img/test.png"
-                if code != "4901234567894" and code.isdigit() and len(code) == 13:
-                    data["asin"] = "B0" + code[-8:]  # 既定のコード以外は別の ASIN にする(同じ ASIN は仕入れリストに重ねて追加できないため)。
+                sample = sample_number(code=code) if samples_on else None
+                if sample is not None:
+                    data = sample_search(sample, linked)
+                else:
+                    data = fixture("search-spapi.json" if linked else "search-keepa.json")
+                    data["imageUrl"] = "http://10.0.2.2:8787/img/test.png"
+                    if code != "4901234567894" and code.isdigit() and len(code) == 13:
+                        data["asin"] = "B0" + code[-8:]  # 既定のコード以外は別の ASIN にする(同じ ASIN は仕入れリストに重ねて追加できないため)。
                 # 連携の検索は自分の Amazon の枠で行われる: quota を付けず、残量も減らさない。
                 if pro or linked:
                     data.pop("quota", None)
@@ -367,7 +500,11 @@ class Handler(BaseHTTPRequestHandler):
             if graph_fail:
                 self.reply(500, {"error": "internal"})
             else:
-                data = rich_graph() if graph_rich else shifted_graph()
+                sample = sample_number(asin=query.get("asin", [""])[0]) if samples_on else None
+                if sample is not None:
+                    data = sample_graph(sample)
+                else:
+                    data = rich_graph() if graph_rich else shifted_graph()
                 # 本物と同じ: Pro は quota なし。連携済みの無料利用者は(SP-API 経路の検索はグラフを先入れしないので)
                 # 1 ユニット消費し、残量 0 以下なら 429。未連携は(Keepa 経路の検索が先入れ済みとみなして)消費せず今の残量を付ける。
                 if pro:
