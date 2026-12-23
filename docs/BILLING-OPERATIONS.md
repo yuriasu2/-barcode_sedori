@@ -113,14 +113,19 @@ TestFlight/審査のSandboxも署名検証し、検証済みのSandbox購読はP
 
 Google Play の審査担当者が、購入しないで Pro を確かめるためのコード。設計は `docs/superpowers/specs/2026-12-23-review-access-code-design.md`。
 
-状態: 2026-12-23 にサーバーへ実装。**未デプロイ**で、`REVIEW_ACCESS_CODE` は未登録。コードを使えるのは、本番へのデプロイと、Google Play の Secrets 2つ・`REVIEW_ACCESS_CODE` の登録のあと(Secrets 2つが無いと Android の形のセッション作成が503)。
+状態: 2026-12-23 にサーバーへ実装。**未デプロイ**で、`REVIEW_ACCESS_CODE` は未登録。Android アプリでコードを使えるのは、本番へのデプロイと、Google Play の Secrets 2つ・`REVIEW_ACCESS_CODE` の登録のあと(Secrets 2つが無いと Android の形のセッション作成が503)。
 
 - API: `POST /api/billing/code/redeem`(`X-Billing-Session`、JSON `code`)。成功の応答は `/api/billing/google/verify` と同じ形。違うコード・未設定・短すぎる設定は400 `invalid_code`、セッション不正は401 `billing_unauthorized`。
 - 回数の制限: IP単位20回/分、セッション10回/分、正しいコードは全体で1つのコードにつき1日50回(`server/src/billing/service.js` の `REVIEW_CODE_GLOBAL_PER_DAY`)。超えると429 `billing_rate_limited`。更新は1日50回に数えない。
 - 利用証: `provider: 'review'`。`POST /api/billing/refresh` は、利用証のコードがいまの設定と一致するときだけ更新し、交換後・削除後は400 `purchase_not_found`。
 - Secret: `REVIEW_ACCESS_CODE`(1つだけ)。値はリポジトリ・アプリ・文書・チャット・ログへ載せない。`wrangler secret put REVIEW_ACCESS_CODE` の標準入力で、持ち主が登録する。
 - コードの形: 乱数で作る英大文字と数字16文字以上。紛らわしい `0 O 1 I L` は使わない。読みやすいように4文字ごとに `-` を入れてよい(照合の前に英数字以外は除き、大文字・小文字と全角・半角は区別しない)。`-` などを除いて16文字未満の設定は無効になる。
-- 交換の手順(漏れた疑いがあるとき): 新しいコードを作って `REVIEW_ACCESS_CODE` を上書きし、同じ日に Play Console の「ログインの詳細」のコードも直す。漏れたことを自動で気づく仕組みは無い。1日50回の上限に達すると審査担当者も使えなくなるので、そのときは交換する(回数はコードごとに数えるので、新しいコードは当日から使える。日の区切りは UTC)。
+- 作り方と登録(持ち主が自分のターミナルで行う。画面には何も出ず、クリップボードに入る):
+  1. `LC_ALL=C tr -dc 'ABCDEFGHJKMNPQRSTUVWXYZ23456789' < /dev/urandom | head -c 16 | fold -w4 | paste -sd- - | pbcopy`
+  2. パスワード管理アプリなどに貼って控える。
+  3. `cd server && npx wrangler secret put REVIEW_ACCESS_CODE` を実行し、聞かれたら貼り付ける(本番の Worker に入る)。
+  4. **登録や交換のたびに、アプリの設定でそのコードを入れて Pro になることを確かめる。** 貼り付けが欠けて16文字未満になっても `wrangler` は成功と出るが、サーバーは全部の入力を拒否し、ログでは打ち間違いと区別できない。交換のときは、前のコードが通らないことも見る。
+- 交換の手順(漏れた疑いがあるとき): 上の手順で新しいコードを作って `REVIEW_ACCESS_CODE` を上書きし、同じ日に Play Console の「ログインの詳細」のコードも直す。交換すると、前のコードで使っていた端末は全部 Pro が終わり、入れ直しになる。漏れたことを自動で気づく仕組みは無い。1日50回の上限に達すると審査担当者も使えなくなるので、そのときは交換する(回数はコードごとに数えるので、新しいコードは当日から使える。日の区切りは UTC)。
 - やめ方: `REVIEW_ACCESS_CODE` を削除する。新しい入力と更新が失敗し、使っていた端末のサーバー機能は最長15分で止まる。
 
 ## プライバシー説明の更新

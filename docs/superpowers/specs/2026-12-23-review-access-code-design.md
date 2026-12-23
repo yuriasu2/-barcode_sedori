@@ -1,7 +1,7 @@
 # 審査用コードの設計(Android 版)
 
 - 日付: 2026-12-23
-- 状態: 2026-12-23 承認済み(実装は未着手)
+- 状態: 2026-12-23 承認済み・実装済み(サーバーは未デプロイ、`REVIEW_ACCESS_CODE` は未登録)
 - 対象: `server/`(課金の API)と `android/`(設定画面・課金)。`ios/` は変えない
 
 ## 1. 目的
@@ -118,7 +118,7 @@ Play Console の「ログインの詳細」は、有料を含む機能の確か�
 - 違うとき・未設定のときは、どちらも 400 `invalid_code`。`diagnostics.js` の許可リストにも足す。
 - 利用証は既存の `grant()` で作る。`provider: 'review'`、`environment: 'Production'`、`originalTransactionId` はコードの SHA-256。access は15分、refresh は90日で、購入者と同じ。
 
-1日50回の上限は、漏れたときに広がる速さを抑えるため。更新は数えないので、すでに使っている端末は止まらない。漏れた日に上限へ達すると、審査担当者も使えなくなる。そのときはコードを交換する。
+1日50回の上限は、漏れたときに広がる速さを抑えるため。回数はコードごとに数えるので、交換すれば当日から使える。更新は数えないので、すでに使っている端末は止まらない。漏れた日に上限へ達すると、審査担当者も使えなくなる。そのときはコードを交換する。
 
 ### `/api/billing/refresh`
 
@@ -126,7 +126,7 @@ Play Console の「ログインの詳細」は、有料を含む機能の確か�
 
 ### 前提
 
-Android の `/api/billing/session` は、本番の `GOOGLE_PLAY_SERVICE_ACCOUNT_EMAIL` と `GOOGLE_PLAY_SERVICE_ACCOUNT_KEY` が無いと失敗する。**コードを使えるのは、この2つを登録したあと。** 公開にはどのみち必要なので、この条件は緩めない。
+Android の `/api/billing/session` は、本番の `GOOGLE_PLAY_SERVICE_ACCOUNT_EMAIL` と `GOOGLE_PLAY_SERVICE_ACCOUNT_KEY` が無いと失敗する。**Android アプリでコードを使えるのは、この2つを登録したあと。** 公開にはどのみち必要なので、この条件は緩めない。
 
 ## 6. Android
 
@@ -165,7 +165,7 @@ No login is needed. The UI is Japanese.
 1. Open the rightmost tab "設定" (Settings).
 2. To see the purchase screen, tap "Proにアップグレード", then close it.
 3. Tap "コードをお持ちの方 (Access code)", enter the code below and tap "使う".
-4. "現在のプラン" (Current plan) changes to "Pro". All Pro features are now unlocked, with no payment.
+4. "現在のプラン" (Current plan) changes to "Pro". All Pro features that do not need an Amazon account are now unlocked, with no payment.
 Code: [CODE]
 The code is reusable, does not expire and works in any region.
 ```

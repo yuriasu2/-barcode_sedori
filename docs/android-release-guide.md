@@ -665,7 +665,8 @@ FEATURES BY ACCESS LEVEL
    and profit alerts, own Keepa key, no ads.
    Pro is an auto-renewing subscription (product ID: jp.sellira.sellerlens.pro.monthly,
    1,980 JPY per month, 7-day free trial for new subscribers).
-   [Add how a reviewer can access these. See the options in 6.2.]
+   To review Pro without payment, use the access code under Settings (see the
+   "SellerLens Pro (access code)" instructions).
 3) Needs the user's own Amazon Seller Central account (third-party login), free or Pro:
    the per-seller offer list (without linking, a simple price and a blurred sample are shown),
    and unlimited searches (a linked account is not limited by the free allowance).
