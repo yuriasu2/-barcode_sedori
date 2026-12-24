@@ -76,7 +76,7 @@ TestFlight/審査のSandboxも署名検証し、検証済みのSandbox購読はP
 
 ## Google Play(Android版・2026-12-09追加、2026-12-11 本番デプロイ済み・2026-12-23 Secrets 登録済み)
 
-状態: 2026-12-11 に本番の Worker へデプロイ済み(Version `0c352d95-cd21-41f8-b14c-7619457161ab`、前は `a2f47f16-f55b-4f9d-a195-42bcd0559c69`)。Secrets 2つは 2026-12-23 に本番へ登録済み。Android の形のセッション作成は200、でたらめな `purchaseToken` の検証は400 `purchase_not_found`(Google が鍵を受け入れ、購入が無いと答えた)を確認。KV `config-android` の作成と、実際の購入の照会・承認の確認は未実施。`subscriptionState` のうち `ACTIVE` 以外(`IN_GRACE_PERIOD`、`CANCELED` など)の列挙名は公式リファレンスで完全には確認できていない。公開前にライセンステスターで実購入し、Proが付与されることを確認すること。
+状態: 2026-12-11 に本番の Worker へデプロイ済み(Version `0c352d95-cd21-41f8-b14c-7619457161ab`、前は `a2f47f16-f55b-4f9d-a195-42bcd0559c69`)。Secrets 2つは 2026-12-23 に本番へ登録済み。Android の形のセッション作成は200、でたらめな `purchaseToken` の検証は400 `purchase_not_found`(Google が鍵を受け入れ、購入が無いと答えた)を確認。KV `config-android` は 2026-12-24 に作成済み。実際の購入の照会・承認の確認は未実施。`subscriptionState` のうち `ACTIVE` 以外(`IN_GRACE_PERIOD`、`CANCELED` など)の列挙名は公式リファレンスで完全には確認できていない。公開前にライセンステスターで実購入し、Proが付与されることを確認すること。
 
 - API: `POST /api/billing/session`(本文 `{"platform":"android"}`)、`POST /api/billing/google/verify`(`X-Billing-Session`、JSON `purchaseToken`)。更新は共通の `POST /api/billing/refresh`。購読DOのキーは `subscription:google:<purchaseTokenのSHA-256>`。purchaseToken(1〜2,000文字)はDOに保存し、更新時の再照会に使う。
 - 必要なSecrets(名前のみ。値はGit・チャット・ログへ載せない): `GOOGLE_PLAY_SERVICE_ACCOUNT_EMAIL`(サービスアカウントのJSON鍵ファイルの `client_email` の値)、`GOOGLE_PLAY_SERVICE_ACCOUNT_KEY`(同じJSON鍵ファイルの `private_key` の値、つまりPEM本文。JSONファイル全体ではない。JSON全体を貼ると `billing_not_configured` になる)。`wrangler secret put NAME` の標準入力で登録する。どちらかが未設定だと `platform: android` のセッション作成は503(Appleの鍵の有無は見ない)。
@@ -97,14 +97,14 @@ TestFlight/審査のSandboxも署名検証し、検証済みのSandbox購読はP
 - 前面復帰の再確認の間引き(2026-12-10 全体レビュー): 起動後の最初の再確認、購入、復元、購入の通知は必ず verify を呼ぶ。前面復帰(と起動時の再確認)は、Play が返した purchaseToken がこのプロセスで最後に確認に成功したものと同じで、その応答が Pro で、確認から 15 分未満なら verify を省く(メモリだけに持つ。サーバーが Google へ照会し直す間隔が 15 分のため)。Play が「購入なし」「確認待ちだけ」と答えたとき、確認に失敗したとき、`pro` が false になったときは覚えた内容を捨てる。失効の反映は最大 15 分遅れる。
 - 401 の扱い(同): verify が 401 のときは、保存を消し、新しいセッションで 1 回だけやり直す(`pro` はやり直しが失敗するまで変えない)。更新(refresh)が 401 のときは、保存を消して Play に問い合わせ直し、Pro になれなければ非 Pro にする。やり直しが成功する場合に、一瞬だけ無料扱いになって広告が動くのを避けるため。
 
-### デプロイ前に必要な作業(2026-12-11 時点: 本番デプロイは済み。Secrets・config-android などは未実施)
+### デプロイ前に必要な作業(2026-12-11 時点: 本番デプロイは済み。Secrets は 2026-12-23、config-android は 2026-12-24 に実施済み)
 
 公開までの全体の順序と、依頼者が Play Console・AdMob・Google Cloud で行う操作は `docs/android-release-guide.md` にまとめてある(この節の項目は、Secrets の登録が行9、ステージング・本番のデプロイと `config-android` とキャッシュルールの確認が行4、購入の確認が行10に当たる。順序はこの節の並びと違い、手順書は本番を先に出す)。
 
 - 2つのSecretsを登録する。
 - Play Consoleでサービスアカウントに購読の閲覧と管理に必要な権限を付与し、Google CloudのプロジェクトでGoogle Play Android Developer APIを有効にする(権限名は `docs/android-release-guide.md` の行9。2026-12-23 に画面で確認)。
 - ステージングでライセンステスターの購入を使い、次を確認する: 購入でProになり承認(acknowledge)される / 15分後のrefreshでもProが続く / 支払い失敗後の猶予期間中もProが続く / 解約後に期限が切れたらProでなくなる。
-- Android版の公開前にKVのキー `config-android` を作る。
+- Android版の公開前にKVのキー `config-android` を作る(2026-12-24 に作成済み)。
 - Cloudflareのキャッシュルールが、クエリ文字列を無視して `/api/ads` を配信していないことを確認する。
 - 実際のAmazonで、4要素のOAuth `state`(約250文字)が往復で保たれることを確認する。
 - sidと購入の `obfuscatedExternalAccountId` の一致は要求しない(再インストール後の復元でsidが変わるため。Appleと同じ扱い)。

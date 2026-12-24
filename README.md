@@ -481,7 +481,7 @@ npx wrangler kv key get "config" --binding ADS_CONFIG --remote --text   # 現在
 npx wrangler kv key put "config" --binding ADS_CONFIG --remote --path <編集したファイル>
 ```
 
-Android 版向けの設定は別キー `config-android`(形式は `config` と同じ)で、アプリは `GET /api/ads?platform=android` で取得します。`config-android` が無い・JSON が壊れているときは空の設定(`{"version":0,"slots":{},"affiliates":{}}`)を返し、iOS 用の `config` へはフォールバックしません(iOS の広告ユニット ID を Android に配らないため)。`platform` が無い、または `android` 以外なら従来どおり `config` を返します。iOS 用と Android 用は別々に60秒キャッシュします。`config-android` キーは KV にまだ作成していません。
+Android 版向けの設定は別キー `config-android`(形式は `config` と同じ)で、アプリは `GET /api/ads?platform=android` で取得します。`config-android` が無い・JSON が壊れているときは空の設定(`{"version":0,"slots":{},"affiliates":{}}`)を返し、iOS 用の `config` へはフォールバックしません(iOS の広告ユニット ID を Android に配らないため)。`platform` が無い、または `android` 以外なら従来どおり `config` を返します。iOS 用と Android 用は別々に60秒キャッシュします。`config-android` キーは 2026-12-24 に本番の KV に作成済みです(AdMob の5枠と楽天)。
 
 本番の広告ユニットを自分でタップしないでください(無効トラフィックとして AdMob アカウント停止のリスクがあります)。`https://sellira.jp/app-ads.txt` は LP リポジトリ側で配信しています。
 
@@ -539,6 +539,7 @@ LP(sellira.jp、プライバシーポリシー、お知らせページ、お問�
 
 新しいものを上に追記します(日付、1〜2行)。
 
+- 2026-12-24: Android 用の広告設定(KV の `config-android`)を本番に書き込み。`?platform=android` に5枠と楽天が返り、iOS 用の `config` と応答は書き込み前と同じ。アプリでの広告の表示はまだ確かめていない。
 - 2026-12-24: 審査用コード `REVIEW_ACCESS_CODE` を持ち主が本番の Worker に登録。仮のコードは 400 `invalid_code` で拒否され、iOS の応答は登録前と同じ。本物のコードで Pro になるかは、内部テスト版での確認がまだ。
 - 2026-12-23: Google Play の購入確認用の Secrets 2つを本番の Worker に登録。Android の形のセッション作成が 503 から 200 になり、でたらめな購入番号に 400 `purchase_not_found`(Google が鍵を受け入れた)を確認。iOS の応答は登録前と同じ。実際の購入での確認はまだ。
 - 2026-12-23: Android の購入確認用に、Google Cloud のプロジェクト `SellerLens` とサービスアカウントを作り、Google Play Android Developer API を有効化。Play Console に招待し、セラーレンズだけに購入の確認と承認の権限を付与。鍵の作成・Secrets の登録はまだ(`docs/android-release-guide.md` の行9)。
