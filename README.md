@@ -84,7 +84,7 @@ Android 版は段階5 まで実装済みです(検索・バーコードと OCR �
 iOS 版の仕様に合わせて作っています。違う点は `docs/superpowers/specs/2026-12-09-android-version-design.md` の 8.3 と 8.4 にあります(計画から変えた点は 8.4 が正)。
 
 - **Pro 課金(Google Play Billing)**: 月額の定期購入 `jp.sellira.sellerlens.pro.monthly`。価格と無料体験の期間はコードに書かず、Play の商品情報から読みます(読めないときは価格を出さず購入ボタンを無効にし、「再読み込み」を出す)。Pro かどうかは**サーバーが返した `pro` だけ**で決め、端末の購入情報だけでは Pro 表示にしません(購入直後もサーバーの確認が取れるまで Pro にしない)。購入の承認(acknowledge)はサーバーだけが行い、アプリは呼びません。設定のプラン区画に「購入を復元」と、購入による Pro のときだけ「定期購入を管理」(Play の定期購入の画面を開く)があります。
-- **審査用コード**: Google Play の審査担当者が、購入せずに Pro を確かめるためのもの。無料のときは設定のプラン区画に「コードをお持ちの方 (Access code)」の行が出て、正しいコードを入れると Pro になります。コードで Pro の間は「コードで利用中です。料金はかかりません。」と出て、「定期購入を管理」は出しません。Google Play に購入が無くても Pro は続き、サーバー側でコードを交換・削除すると更新できなくなって無料に戻ります。Amazon 連携が要る機能は、このコードでは使えるようになりません。サーバーは 2026-12-23 に本番デプロイ済み、`REVIEW_ACCESS_CODE` は**未登録**(`docs/BILLING-OPERATIONS.md`)。
+- **審査用コード**: Google Play の審査担当者が、購入せずに Pro を確かめるためのもの。無料のときは設定のプラン区画に「コードをお持ちの方 (Access code)」の行が出て、正しいコードを入れると Pro になります。コードで Pro の間は「コードで利用中です。料金はかかりません。」と出て、「定期購入を管理」は出しません。Google Play に購入が無くても Pro は続き、サーバー側でコードを交換・削除すると更新できなくなって無料に戻ります。Amazon 連携が要る機能は、このコードでは使えるようになりません。サーバーは 2026-12-23 に本番デプロイ済み、`REVIEW_ACCESS_CODE` は 2026-12-24 に登録済み。本物のコードで Pro になることは**未確認**(`docs/BILLING-OPERATIONS.md`)。
 - **ペイウォール**: 画面全体。価格・無料体験・購入・復元・プライバシーポリシー(Android 用の利用規約ページがまだ無いので規約リンクは出さない)。無料枠切れの表示やスキャン・検索の入口の判定から開きます。
 - **広告(AdMob)**: 検索・履歴・仕入れ・設定の各タブのアダプティブバナーと、無料枠を使い切ったときの「動画を見てスキャンを続ける」(リワード)。配信設定は `GET /api/ads?platform=android`(KV の `config-android`)で、サーバーが `admob` と指定した枠だけ AdMob、`custom` の枠は自社広告の画像バナーです。リワードの付与は AdMob の SSV(`GET /api/admob/ssv`)をサーバーが検証して行い、アプリは付与がサーバーに届くまで残量を取り直して待ちます。Pro は広告なし。起動直後は最初の購入の確認が終わるまで(上限 3 秒)広告の SDK・枠・リワードの先読みを待たせます(再インストール直後の Pro の利用者に広告を出さないため)。Google Play が一時的に「購入なし」と答えたときは無料として扱われ、広告が動くことがあります。キーボード表示中は検索タブの広告を出しません。広告 SDK は次世代版(`ads-mobile-sdk` 1.7.0)です。
 - **行動計測(PostHog)**: 送るのは閉じた型 `AnalyticsEvent` の値だけ(`app_launched`、`search_succeeded`、`paywall_shown`、`pro_purchased`、`quota_exhausted`、`rewarded_ad_watched` など)。検索コード・ASIN・価格・出品者 ID・purchaseToken・エラー文言は型の上で入れられません。デバッグ版は送信せず logcat にイベント名だけ出します。iOS との見分けは PostHog が自動で付ける `$lib` / `$os_name` で行います(独自の `platform` は付けない)。PostHog の SDK が自動で付ける端末系のプロパティと、起動時の設定取得(キーだけを含む GET)は止められません(段階5の Data safety 申告で扱う)。
@@ -182,7 +182,7 @@ iOS 版の仕様に合わせて作っています。違う点は `docs/superpowe
 
 | 要素 | 役割 |
 |---|---|
-| エンドポイント | `GET /health`、`GET /api/search`、`GET /api/graph-data`、`GET /api/quota`、`GET /api/fees-estimate`、`GET /api/listings/restrictions`、`POST /api/listings`、`GET /api/ads`、`POST /api/ads/event`、`GET /api/notice`、`GET /api/admob/ssv`、`POST /api/billing/{session,verify,refresh}`、`POST /api/billing/google/verify`(Android 用・本番デプロイ済み・Secrets 登録済み)、`POST /api/billing/code/redeem`(Android の審査用コード・本番デプロイ済み・コード未登録)、`POST /api/apple/notifications`、`GET /oauth/login`、`GET /oauth/callback`。ほかに検証用の `/api/spapi/test`、`/api/keepa-test`、`/api/keepa-throttle-demo/*`、管理用の `POST /api/admin/quota-reset`(`ADMIN_TOKEN` 必須)、旧仕様の `/api/graph` |
+| エンドポイント | `GET /health`、`GET /api/search`、`GET /api/graph-data`、`GET /api/quota`、`GET /api/fees-estimate`、`GET /api/listings/restrictions`、`POST /api/listings`、`GET /api/ads`、`POST /api/ads/event`、`GET /api/notice`、`GET /api/admob/ssv`、`POST /api/billing/{session,verify,refresh}`、`POST /api/billing/google/verify`(Android 用・本番デプロイ済み・Secrets 登録済み)、`POST /api/billing/code/redeem`(Android の審査用コード・本番デプロイ済み・コード登録済み)、`POST /api/apple/notifications`、`GET /oauth/login`、`GET /oauth/callback`。ほかに検証用の `/api/spapi/test`、`/api/keepa-test`、`/api/keepa-throttle-demo/*`、管理用の `POST /api/admin/quota-reset`(`ADMIN_TOKEN` 必須)、旧仕様の `/api/graph` |
 | 検索の経路 | リクエストに SP-API 認証情報(利用者の refresh token)があれば SP-API 経路(自分の Amazon 枠で取得、無料枠消費なし、オファー一覧と `profitInputs` を同梱)。無ければ Keepa 経路(共有キーまたは `X-Keepa-Key` の自前キー、`history=1` でグラフ用データを先入れ) |
 | コード判定 | `server/src/instore/convert.js`。978/979 始まりは ISBN、チェックデジットが正しい13桁は JAN、191/192 始まり(書籍 JAN 2段目)と不正コードは未解決として扱う |
 | 認可 | `server/src/billing/service.js` が入口で署名を検証し、Pro 判定を提供。出品系は Pro + SP-API 連携 + 出品者 ID が必須 |
@@ -332,7 +332,7 @@ npx wrangler deploy
 | `APPLE_IAP_PRIVATE_KEY` / `APPLE_IAP_KEY_ID` / `APPLE_IAP_ISSUER_ID` | App Store Server API 用の App 内課金キー(App Store Connect API の鍵とは別物) |
 | `GOOGLE_PLAY_SERVICE_ACCOUNT_EMAIL` / `GOOGLE_PLAY_SERVICE_ACCOUNT_KEY` | Google Play の購入検証用サービスアカウント(Android 版用。2026-12-23 に本番へ登録済み。未設定だと `platform: android` のセッション作成は 503) |
 | `BILLING_TOKEN_KEYS` / `BILLING_TOKEN_KEY_ID` | 匿名セッション・利用資格の署名鍵(Apple や OAuth の鍵と共用しない) |
-| `REVIEW_ACCESS_CODE` | Google Play の審査担当者に渡すコード(未登録。未設定だと `/api/billing/code/redeem` は 400 `invalid_code`。詳細は `docs/BILLING-OPERATIONS.md`) |
+| `REVIEW_ACCESS_CODE` | Google Play の審査担当者に渡すコード(登録済み。未設定だと `/api/billing/code/redeem` は 400 `invalid_code`。詳細は `docs/BILLING-OPERATIONS.md`) |
 
 `LWA_REFRESH_TOKEN` はどの環境にも置きません。利用者ごとの refresh token を端末から都度受け取る方式(BYO)です。公開値の `MARKETPLACE_ID`、`SPAPI_ENDPOINT`、`LWA_REDIRECT_URI` などは `wrangler.jsonc` の `vars` にあります。
 
@@ -539,6 +539,7 @@ LP(sellira.jp、プライバシーポリシー、お知らせページ、お問�
 
 新しいものを上に追記します(日付、1〜2行)。
 
+- 2026-12-24: 審査用コード `REVIEW_ACCESS_CODE` を持ち主が本番の Worker に登録。仮のコードは 400 `invalid_code` で拒否され、iOS の応答は登録前と同じ。本物のコードで Pro になるかは、内部テスト版での確認がまだ。
 - 2026-12-23: Google Play の購入確認用の Secrets 2つを本番の Worker に登録。Android の形のセッション作成が 503 から 200 になり、でたらめな購入番号に 400 `purchase_not_found`(Google が鍵を受け入れた)を確認。iOS の応答は登録前と同じ。実際の購入での確認はまだ。
 - 2026-12-23: Android の購入確認用に、Google Cloud のプロジェクト `SellerLens` とサービスアカウントを作り、Google Play Android Developer API を有効化。Play Console に招待し、セラーレンズだけに購入の確認と承認の権限を付与。鍵の作成・Secrets の登録はまだ(`docs/android-release-guide.md` の行9)。
 - 2026-12-23: 審査用コードに対応したサーバー(`416fc55`)を本番の Worker `barcode-sedori-api` へデプロイ(Version `8e463112-bbe6-4b02-a5f6-961773006760`、前は `fdecc9d1-4def-42cd-a106-ae630a6071f2`)。iOS の課金・広告・告知の応答と、変数・Secrets・接続先は反映前と同じ。`REVIEW_ACCESS_CODE` と Google Play の Secrets 2つは未登録で、コードはまだ使えない。

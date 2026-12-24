@@ -113,7 +113,7 @@ TestFlight/審査のSandboxも署名検証し、検証済みのSandbox購読はP
 
 Google Play の審査担当者が、購入しないで Pro を確かめるためのコード。設計は `docs/superpowers/specs/2026-12-23-review-access-code-design.md`。
 
-状態: 2026-12-23 に本番の Worker へデプロイ済み(Version `8e463112-bbe6-4b02-a5f6-961773006760`、前は `fdecc9d1-4def-42cd-a106-ae630a6071f2`)。`REVIEW_ACCESS_CODE` は**未登録**。セッション付きの引き換えは400 `invalid_code`、セッションなしは401を確認。Google Play の Secrets 2つは登録済みなので、`REVIEW_ACCESS_CODE` を登録すれば Android アプリでコードを使える。
+状態: 2026-12-23 に本番の Worker へデプロイ済み(Version `8e463112-bbe6-4b02-a5f6-961773006760`、前は `fdecc9d1-4def-42cd-a106-ae630a6071f2`)。`REVIEW_ACCESS_CODE` は 2026-12-24 に持ち主が登録済み(Google Play の Secrets 2つも登録済み)。登録後に、仮のコードの引き換えは400 `invalid_code`、セッションなしは401を確認。**本物のコードで Pro になることは未確認**(下の手順4。設定が短すぎる場合も同じ400になるので、仮のコードでは見分けられない)。
 
 - API: `POST /api/billing/code/redeem`(`X-Billing-Session`、JSON `code`)。成功の応答は `/api/billing/google/verify` と同じ形。違うコード・未設定・短すぎる設定は400 `invalid_code`、セッション不正は401 `billing_unauthorized`。
 - 回数の制限: IP単位20回/分、セッション10回/分、正しいコードは全体で1つのコードにつき1日50回(`server/src/billing/service.js` の `REVIEW_CODE_GLOBAL_PER_DAY`)。超えると429 `billing_rate_limited`。更新は1日50回に数えない。

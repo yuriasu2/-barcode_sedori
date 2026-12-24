@@ -710,8 +710,8 @@ Google は、審査員が全機能を確かめられる方法を求めます(【
 
 **2026-12-23 に、アプリ内の審査用コードに決めました**(設計書 `docs/superpowers/specs/2026-12-23-review-access-code-design.md`)。設定の「コードをお持ちの方 (Access code)」にコードを入れると、購入せずに Pro になります。審査担当者向けの英文は `docs/play-console-answers.md` の5章です。
 
-- アプリとサーバーのコードは実装済みです。サーバーは 2026-12-23 に本番へ反映済みです。**`REVIEW_ACCESS_CODE` は未登録**です。
-- Google Play の Secrets 2つは登録済みです。使う前に、`REVIEW_ACCESS_CODE` の登録が必要です(コードの作り方と登録は `docs/BILLING-OPERATIONS.md` の「審査用コード(Android)」。値は文書やチャットに書きません)。
+- アプリとサーバーのコードは実装済みです。サーバーは 2026-12-23 に本番へ反映済みです。`REVIEW_ACCESS_CODE` は 2026-12-24 に登録済みです。
+- Google Play の Secrets 2つは登録済みです。**審査に出す前に、内部テスト版で本物のコードを入れて Pro になることを確かめます(まだ)**(コードの作り方・登録・交換は `docs/BILLING-OPERATIONS.md` の「審査用コード(Android)」。値は文書やチャットに書きません)。
 - Amazon 連携が要る機能は、このコードでは確かめられません(設計書の2章。申告の前に扱いを決めます)。
 
 下の (a)・(b) は、決める前の検討の記録です。
