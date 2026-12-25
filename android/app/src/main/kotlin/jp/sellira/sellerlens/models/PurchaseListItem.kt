@@ -79,7 +79,7 @@ data class PurchaseListItem(
             )
         }
 
-        /** 履歴から作る下書き。手数料率・送料込み最安値は履歴に無いので入らない。 */
+        /** 履歴から作る下書き。手数料率・送料込み最安値は履歴に無いので入らない(出品価格の自動入力は、オファーが無ければ plainPrices を使う)。 */
         fun draft(history: ScanHistoryItem, id: String, nowMs: Long): PurchaseListItem? {
             val asin = history.asin?.takeIf { it.isNotBlank() } ?: return null
             return PurchaseListItem(
@@ -94,6 +94,7 @@ data class PurchaseListItem(
                 listPrice = history.listPrice,
                 releaseDate = history.releaseDate,
                 offersResult = history.offersResult,
+                plainPrices = history.prices?.let { LandedPrices(new = it.new, used = it.used) },
             )
         }
     }

@@ -20,6 +20,9 @@ import jp.sellira.sellerlens.models.ListingConditionType
 import jp.sellira.sellerlens.models.Offer
 import jp.sellira.sellerlens.models.OffersResult
 import jp.sellira.sellerlens.models.PurchaseListItem
+import jp.sellira.sellerlens.models.CodeType
+import jp.sellira.sellerlens.models.ScanHistoryItem
+import jp.sellira.sellerlens.models.SearchPrices
 import jp.sellira.sellerlens.models.SkuComponent
 import jp.sellira.sellerlens.store.EntitlementStore
 import jp.sellira.sellerlens.store.ListingSettingsStore
@@ -292,7 +295,7 @@ class PurchaseFormViewModelTest {
     fun editFormKeepsSavedValuesAndDoesNotAutoFill() {
         val saved = seedEdit {
             it.copy(
-                price = null, condition = null, conditionNote = null, quantity = 2, sku = "MY-SKU", useFba = true,
+                price = 1800, condition = null, conditionNote = null, quantity = 2, sku = "MY-SKU", useFba = true,
                 shippingIncome = 111, shippingCost = 222, purchasePrice = 700, purchaseDate = at(9),
                 supplier = "消えた店", memo = "メモ",
             )
@@ -302,7 +305,7 @@ class PurchaseFormViewModelTest {
         val s = newVm(PurchaseFormRequest.Edit(saved.id)).ui()
         assertFalse(s.isNew)
         assertEquals(saved.id, s.item?.id)
-        assertEquals("", s.priceText)
+        assertEquals("1800", s.priceText)
         assertEquals(ListingConditionType.USED_GOOD, s.condition)
         assertEquals(listing.template(ListingConditionType.USED_GOOD), s.conditionNote)
         assertEquals(2, s.quantity)
@@ -510,6 +513,112 @@ class PurchaseFormViewModelTest {
         vm.setSku("   ")
         assertNull(vm.ui().skuWarning)
         assertFalse(vm.ui().canSave)
+    }
+
+    // ---- 出品価格が無い項目の編集 ----
+
+    /** 「配送料を引く」を入にし、配送料 300 の項目(価格は未保存)を仕入れリストへ入れる。 */
+    private fun seedUnpriced(transform: (PurchaseListItem) -> PurchaseListItem = { it }): PurchaseListItem {
+        listing.setSubtractShippingFromLowest(true)
+        return seedEdit { transform(it.copy(price = null, useFba = false, shippingIncome = 300)) }
+    }
+
+    @Test
+    fun newFormFromHistoryDraftFillsPrice() {
+        val history = ScanHistoryItem(
+            id = "h", scannedAt = 1, scannedCode = "4900000000000", codeType = CodeType.JAN, asin = "B000000001",
+            prices = SearchPrices(new = 1500, used = 600),
+        )
+        val item = PurchaseListItem.draft(history, "id-h", at(11))!!
+        assertNull(item.offersResult)
+        assertEquals("600", newVm(PurchaseFormRequest.New(item)).ui().priceText)
+    }
+
+    @Test
+    fun editOfUnpricedItemFillsPrice() {
+        val saved = seedUnpriced()
+        assertEquals("600", newVm(PurchaseFormRequest.Edit(saved.id)).ui().priceText)
+        // 開いただけでは保存しない。
+        assertNull(store.items.value.first { it.id == saved.id }.price)
+
+        val fba = seedUnpriced { it.copy(id = "fba", useFba = true) }
+        assertEquals("900", newVm(PurchaseFormRequest.Edit(fba.id)).ui().priceText)
+
+        val brandNew = seedUnpriced { it.copy(id = "new", condition = ListingConditionType.NEW_NEW) }
+        assertEquals("1700", newVm(PurchaseFormRequest.Edit(brandNew.id)).ui().priceText)
+
+        val noData = seedUnpriced { it.copy(id = "none", offersResult = null) }
+        assertEquals("", newVm(PurchaseFormRequest.Edit(noData.id)).ui().priceText)
+
+        listing.setSubtractShippingFromLowest(false)
+        assertEquals("900", newVm(PurchaseFormRequest.Edit(saved.id)).ui().priceText)
+    }
+
+    @Test
+    fun editDoesNotAutoFillSavedPriceOrListedItem() {
+        val priced = seedUnpriced { it.copy(price = 1500) }
+        val pricedVm = newVm(PurchaseFormRequest.Edit(priced.id))
+        assertEquals("1500", pricedVm.ui().priceText)
+        pricedVm.setUseFba(true)
+        assertEquals("1500", pricedVm.ui().priceText)
+
+        val listed = seedUnpriced { it.copy(id = "listed", isListed = true) }
+        val listedVm = newVm(PurchaseFormRequest.Edit(listed.id))
+        assertEquals("", listedVm.ui().priceText)
+        listedVm.setCondition(ListingConditionType.NEW_NEW)
+        listedVm.setUseFba(true)
+        assertEquals("", listedVm.ui().priceText)
+    }
+
+    @Test
+    fun editRefillsAutoPriceOnConditionAndFbaChange() {
+        val saved = seedUnpriced()
+        val vm = newVm(PurchaseFormRequest.Edit(saved.id))
+        vm.setCondition(ListingConditionType.NEW_NEW)
+        assertEquals("1700", vm.ui().priceText)
+        vm.setUseFba(true)
+        assertEquals("2000", vm.ui().priceText)
+        vm.setUseFba(false)
+        assertEquals("1700", vm.ui().priceText)
+
+        // 空欄どうし: 求められるようになったら入れる。
+        val newOnly = seedUnpriced { it.copy(id = "newonly", offersResult = OffersResult(used = listOf(Offer(landed = 900)))) }
+        val blank = newVm(PurchaseFormRequest.Edit(newOnly.id))
+        blank.setCondition(ListingConditionType.NEW_NEW)
+        assertEquals("", blank.ui().priceText)
+        blank.setCondition(ListingConditionType.USED_GOOD)
+        assertEquals("600", blank.ui().priceText)
+    }
+
+    @Test
+    fun editKeepsManualPriceOnConditionAndFbaChange() {
+        val saved = seedUnpriced()
+        val vm = newVm(PurchaseFormRequest.Edit(saved.id))
+        vm.setPriceText("5000")
+        vm.setCondition(ListingConditionType.NEW_NEW)
+        assertEquals("5000", vm.ui().priceText)
+        vm.setUseFba(true)
+        assertEquals("5000", vm.ui().priceText)
+
+        // 消して空欄にしたのも、手での書き換え。
+        val cleared = newVm(PurchaseFormRequest.Edit(saved.id))
+        cleared.setPriceText("")
+        cleared.setCondition(ListingConditionType.NEW_NEW)
+        cleared.setUseFba(true)
+        assertEquals("", cleared.ui().priceText)
+    }
+
+    @Test
+    fun editRefillFetchesFeesForNewPrice() {
+        val saved = seedUnpriced()
+        val vm = readyVm(PurchaseFormRequest.Edit(saved.id))
+        vm.onShown()
+        pump { vm.ui().fees is FeesState.Loaded }
+        assertEquals("600", feesRequests[0].url.queryParameter("price"))
+        vm.setCondition(ListingConditionType.NEW_NEW)
+        elapse(500)
+        pump { feesRequests.size == 2 }
+        assertEquals("1700", feesRequests[1].url.queryParameter("price"))
     }
 
     // ---- 手数料 ----

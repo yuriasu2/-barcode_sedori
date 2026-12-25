@@ -60,6 +60,18 @@ class PurchaseListItemTest {
         assertNull(PurchaseListItem.draft(h.copy(asin = null), "id3", 99L))
     }
 
+    @Test fun draftFromHistoryCarriesPricesAsPlainPrices() {
+        val h = ScanHistoryItem(
+            id = "h", scannedAt = 1, scannedCode = "4900000000000", codeType = CodeType.JAN, asin = "B000000001",
+            prices = SearchPrices(cart = 2000, new = 1500, used = 600),
+        )
+        val item = PurchaseListItem.draft(h, "id2", 99L)!!
+        assertEquals(LandedPrices(1500, 600), item.plainPrices)
+        assertNull(item.landedPrices)
+        assertNull(item.price)
+        assertNull(PurchaseListItem.draft(h.copy(prices = null), "id3", 99L)!!.plainPrices)
+    }
+
     @Test fun roundTrip() {
         val item = PurchaseListItem(id = "a", addedAt = 5, asin = "B1")
         val json = apiJson.encodeToString(PurchaseListItem.serializer(), item)

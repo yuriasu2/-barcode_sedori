@@ -123,6 +123,12 @@ class PurchaseFormViewModel(
     /** 編集で開いた項目が、前回の出品結果を確認できていない(SKU を変えると二重に出品されうる)。 */
     private val isUnconfirmed: Boolean = !isNew && source != null && !source.isListed && !source.unconfirmedSubmitSku.isNullOrEmpty()
 
+    /** 出品価格が未保存・未出品の項目の編集。開いたときに価格を自動入力し、手で書き換えるまでは入れ直す。 */
+    private val isUnpricedEdit: Boolean = !isNew && source != null && !source.isListed && source.price == null
+
+    /** 上の項目で直近に自動入力した価格の文字列。いまの価格がこれと同じときだけ入れ直す。 */
+    private var lastAutoPriceText = ""
+
     /** 直近に自動で作った SKU。いまの SKU がこれと同じ文字列のときだけ、数量の変更で作り直す。 */
     private var lastAutoSku: String
 
@@ -183,8 +189,11 @@ class PurchaseFormViewModel(
             lastAutoSku = SkuGenerator.forItem(skuFormat, source.copy(sku = null), zone)
             val suppliers = listingSettings.suppliers.value
             val saved = source.supplier
+            if (isUnpricedEdit) {
+                lastAutoPriceText = autoFillPrice(condition, fba, openedShippingIncome)?.toString() ?: ""
+            }
             initial = UiState(
-                isNew = false, item = source, priceText = source.price?.toString() ?: "",
+                isNew = false, item = source, priceText = source.price?.toString() ?: lastAutoPriceText,
                 purchasePriceText = source.purchasePrice?.toString() ?: "",
                 shippingIncome = openedShippingIncome, shippingCost = openedShippingCost,
                 condition = condition, conditionNote = source.conditionNote ?: listingSettings.template(condition),
@@ -225,16 +234,19 @@ class PurchaseFormViewModel(
     fun setCondition(condition: ListingConditionType) {
         val current = _uiState.value
         if (current.condition == condition) return
-        // 説明文は常にテンプレートで上書きする。価格の再計算は新規だけ(編集では保存値や入力を守る)。
+        // 説明文は常にテンプレートで上書きする。価格の再計算は新規と、価格が未保存で自動入力のままの編集だけ
+        // (保存値や手での入力は守る)。
+        val refill = isUnpricedEdit && current.priceText == lastAutoPriceText
         change {
             var next = it.copy(condition = condition, conditionNote = listingSettings.template(condition))
-            if (isNew) {
+            if (isNew || refill) {
                 val price = autoFillPrice(condition, it.useFba, it.shippingIncome)
                 next = next.copy(priceText = price?.toString() ?: "")
+                if (refill) lastAutoPriceText = next.priceText
             }
             next
         }
-        if (isNew) scheduleFeesFetch()
+        if (isNew || _uiState.value.priceText != current.priceText) scheduleFeesFetch()
         startRestrictionCheck()
     }
 
@@ -259,14 +271,18 @@ class PurchaseFormViewModel(
     fun setUseFba(value: Boolean) {
         val current = _uiState.value
         if (current.useFba == value) return
+        val refill = isUnpricedEdit && current.priceText == lastAutoPriceText
         change {
             val income = if (value) 0 else if (isNew) listingSettings.presets(ShippingKind.INCOME).value.selectedAmount else openedShippingIncome
             val cost = if (value) 0 else if (isNew) listingSettings.presets(ShippingKind.COST).value.selectedAmount else openedShippingCost
             var next = it.copy(useFba = value, shippingIncome = income, shippingCost = cost)
-            // FBA の切り替えで「配送料を引くか」が変わるので、新規だけ価格を入れ直す。
+            // FBA の切り替えで「配送料を引くか」が変わるので、新規と自動入力のままの編集は価格を入れ直す。
             // 求められないとき(オファーが無い)は、手入力の価格を消さない。
-            if (isNew && subtractShipping) {
-                autoFillPrice(it.condition, value, income)?.let { price -> next = next.copy(priceText = price.toString()) }
+            if ((isNew || refill) && subtractShipping) {
+                autoFillPrice(it.condition, value, income)?.let { price ->
+                    next = next.copy(priceText = price.toString())
+                    if (refill) lastAutoPriceText = next.priceText
+                }
             }
             next
         }

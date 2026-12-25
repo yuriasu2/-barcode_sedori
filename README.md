@@ -361,7 +361,7 @@ cd android && source scripts/env.sh
 ./gradlew connectedDebugAndroidTest  # Keystore の暗号化テスト。エミュレータ(または実機)が起動している必要がある
 ```
 
-単体テストは 1058 件(2026-12-23 時点でそのコミットではすべて成功)。コミット前は `./gradlew testDebugUnitTest assembleDebug assembleRelease lint -q` で、リリースビルドも通します(lint の既知の指摘は、新しい版が出たことを知らせる種類だけ(`GradleDependency`・`AndroidGradlePluginVersion`・`NewerVersionAvailable`。件数は外の版の公開で変わる。依存の版は上げていない))。
+単体テストは 1065 件(2026-12-25 時点でそのコミットではすべて成功)。コミット前は `./gradlew testDebugUnitTest assembleDebug assembleRelease lint -q` で、リリースビルドも通します(lint の既知の指摘は、新しい版が出たことを知らせる種類だけ(`GradleDependency`・`AndroidGradlePluginVersion`・`NewerVersionAvailable`。件数は外の版の公開で変わる。依存の版は上げていない))。
 
 アプリのアイコン(adaptive icon の前景 PNG と Play ストア用 512px)は、iOS のアイコン画像から次のコマンドで作り直せます(追加の導入は不要。背景のグラデーションの2色が標準出力に出るので、`res/drawable/ic_launcher_background.xml` の色と合わせます。最後の引数は確認用の見本の出力先で、リポジトリの外のフォルダを指定します): `xcrun swift android/scripts/make_icon.swift ios/BarcodeSedori/Assets.xcassets/AppIcon.appiconset/AppIcon1024.png android/app/src/main/res design/android <見本の出力先>`
 
@@ -539,6 +539,7 @@ LP(sellira.jp、プライバシーポリシー、お知らせページ、お問�
 
 新しいものを上に追記します(日付、1〜2行)。
 
+- 2026-12-25: Android で、履歴から追加した商品にも仕入れフォームの出品価格が自動で入るようにした(価格が未保存・未出品の項目の編集も同じ)。versionCode 2。内部テストへは未アップロード。iOS は同じ動きのままで未対応。
 - 2026-12-25: Android の実機(内部テスト版)で、バーコードのスキャンと本番の検索が問題なく動くことを持ち主が確認(Pro の状態)。
 - 2026-12-25: 本物の審査用コードで Pro になり、広告と余白が消えることを、持ち主が Android の実機(内部テスト版)で確認。
 - 2026-12-25: Android の実機で、テスト購入の期限切れ後に無料へ戻ることを持ち主が確認。無料に戻ったあと広告は出たり出なかったりする(枠は正常に置かれている。AdMob がストア未登録のため「要審査・配信を制限」で、これが原因と推測。アプリの修正なし)。
