@@ -16,8 +16,9 @@ final class ScanQuotaStore: ObservableObject {
     /// サーバー側はKVでこの値を変更できる(quota-limits)ため、実際に文言へ出す値は
     /// `baseDailyUnitsToday` を使うこと。ここはサーバー値が未取得のときのフォールバック。
     static let baseDailyUnits = 5
-    /// 無料プランでOCR読み取りを試せる1日上限(お試し枠、ユニットとは別枠)。
-    static let freeOcrDailyLimit = 5
+    /// 無料プランでOCR検索を試せる1日上限(お試し枠、ユニットとは別枠)。
+    /// 数えるのは商品が見つかったときだけ(`shouldCountOcrUse`)。
+    static let freeOcrDailyLimit = 1
 
     private enum Keys {
         static let date = "scanQuota.date"   // "yyyy-MM-dd"
@@ -184,16 +185,19 @@ final class ScanQuotaStore: ObservableObject {
         ocrUsesToday < Self.freeOcrDailyLimit
     }
 
-    /// OCR読み取りを1件記録する。上限内なら記録してtrue、上限到達済みならfalse(記録しない)。
-    @discardableResult
-    func registerOcrUseIfAllowed() -> Bool {
-        let today = Self.todayString()
-        let currentDate = defaults.string(forKey: Keys.ocrDate)
-        var count = (currentDate == today) ? defaults.integer(forKey: Keys.ocrCount) : 0
-        guard count < Self.freeOcrDailyLimit else { return false }
-        count += 1
-        defaults.set(today, forKey: Keys.ocrDate)
+    /// この検索を無料のOCR枠として数えるか。
+    /// 読み間違いや該当商品なしでその日の1回が無くならないよう、商品(ASIN)が見つかったときだけ数える。
+    nonisolated static func shouldCountOcrUse(isOcr: Bool, isPro: Bool, asin: String?) -> Bool {
+        guard isOcr, !isPro, let asin else { return false }
+        return !asin.isEmpty
+    }
+
+    /// OCR検索を1件記録する。上限の判定はしない(可否は読み取り時に `canUseOcrToday` で見る。
+    /// 記録する時点では検索が終わって結果が出ているため)。
+    func recordOcrUse() {
+        // 日付が変わっていれば ocrUsesToday が0を返すので、そこから数え直す。
+        let count = ocrUsesToday + 1
+        defaults.set(Self.todayString(), forKey: Keys.ocrDate)
         defaults.set(count, forKey: Keys.ocrCount)
-        return true
     }
 }

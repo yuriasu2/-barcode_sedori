@@ -137,6 +137,13 @@ final class SearchTabViewModel: ObservableObject {
         do {
             let result = try await apiClient.search(code: code)
             latestResult = result
+            // 無料のOCR枠は商品が見つかったときだけ消費する。latestResultの更新と同じ同期区間で
+            // 記録することで、再描画されるモード切替の鍵表示がすぐ新しい残り回数になる。
+            if ScanQuotaStore.shouldCountOcrUse(
+                isOcr: source == .ocr, isPro: EntitlementStore.shared.isPro, asin: result.asin
+            ) {
+                ScanQuotaStore.shared.recordOcrUse()
+            }
             isSearching = false
             ReviewPromptController.shared.recordSearchSucceeded()
             // 検索経路(バーコード/OCR/手入力)のみを送る。コード自体・商品名は送らない(DPP制約)。
@@ -301,7 +308,7 @@ struct SearchTabView: View {
     @State private var showsInvalidCodeAlert = false
     /// フリーミアム: 各ゲート(オファー等)から提示するペイウォール。
     @State private var showPaywall = false
-    /// OCRの無料枠(1日5回)を使い切った際のポップアップ(スキャン時・モード切替タップ時とも共通)。
+    /// OCRの無料枠(1日1回)を使い切った際のポップアップ(スキャン時・モード切替タップ時とも共通)。
     @State private var showOcrLimitAlert = false
     /// 「仕入れリストへ追加」タップで開く仕入れフォーム(新規追加モード)の下書き。
     /// 保存(緑チェック)されるまでPurchaseListStoreへは登録しない。
@@ -553,9 +560,10 @@ struct SearchTabView: View {
     private var topContent: some View {
         ScannerView(
             onScan: { scanned in
-                // OCRモードの無料お試し枠(1日5回)。超過でOCR専用ポップアップ。Amazon連携のお試し中は無制限。
+                // OCRモードの無料お試し枠(1日1回)。超過でOCR専用ポップアップ。Amazon連携のお試し中は無制限。
+                // ここでは判定だけ行う。記録は商品が見つかった後(SearchTabViewModel.search)。
                 if viewModel.scanMode.isOCRMode && !entitlements.isPro
-                    && !ScanQuotaStore.shared.registerOcrUseIfAllowed() {
+                    && !ScanQuotaStore.shared.canUseOcrToday {
                     showOcrLimitAlert = true
                     return
                 }
@@ -908,7 +916,7 @@ struct SearchTabView: View {
         HStack(spacing: 0) {
             ForEach(ScanMode.allCases) { mode in
                 let isSelected = viewModel.scanMode == mode
-                // フリーミアム: OCRは無料でも1日5回まで試せる。使い切ると鍵表示→タップでOCR専用ポップアップ。
+                // フリーミアム: OCRは無料でも1日1回(商品が見つかった分)まで試せる。使い切ると鍵表示→タップでOCR専用ポップアップ。
                 let ocrExhausted = (mode == .ocr && !entitlements.isPro && !ScanQuotaStore.shared.canUseOcrToday)
                 Button {
                     if ocrExhausted {
