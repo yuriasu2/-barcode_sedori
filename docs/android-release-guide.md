@@ -449,7 +449,7 @@ source scripts/env.sh
 
 ### 2.5 バージョン
 
-- `android/app/build.gradle.kts` の `versionCode`(いまは `1`)を、**AAB を上げ直すたびに1つ増やす**。`versionName`(いまは `1.0.0`)は利用者に見える表示。同じ `versionCode` の AAB が上げられないかを公式ページでは確かめていません(通例。**【未確認】**)。
+- `android/app/build.gradle.kts` の `versionCode`(いまは `2`。内部テストに上げてあるのは `1`)を、**AAB を上げ直すたびに1つ増やす**。`versionName`(いまは `1.0.0`)は利用者に見える表示。同じ `versionCode` の AAB が上げられないかを公式ページでは確かめていません(通例。**【未確認】**)。
 - 新しいアプリと更新の対象 API レベルは、2026-08-31 以降 36 以上が必要。このアプリは `targetSdk = 36` で満たしている。【確認済み】https://support.google.com/googleplay/android-developer/answer/11926878
 
 ---
