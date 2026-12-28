@@ -54,6 +54,8 @@ final class SettingsStore: ObservableObject {
         static let profitAlertHapticsEnabled = "settings.profitAlert.hapticsEnabled"
         /// バーコード/OCR読み取り成功時の一瞬の振動(ScannerView)。利益アラートの振動とは別設定。
         static let scanSuccessHapticsEnabled = "settings.scanSuccessHapticsEnabled"
+        /// スキャン時のメインカメラと超広角の自動切り替え(ScannerView)。
+        static let autoLensSwitchingEnabled = "settings.autoLensSwitchingEnabled"
 
         // 出品(Phase 2): コンディション別説明文テンプレート。
         static let listingTemplateNew = "settings.listing.template.new"
@@ -297,6 +299,14 @@ final class SettingsStore: ObservableObject {
     @Published var scanSuccessHapticsEnabled: Bool {
         didSet {
             defaults.set(scanSuccessHapticsEnabled, forKey: Keys.scanSuccessHapticsEnabled)
+        }
+    }
+
+    /// スキャン時にメインカメラ(広角)と超広角を自動で切り替えるか。既定はfalse(広角固定)。
+    /// 対応機種かどうかは ScannerCameraSupport で判定する。
+    @Published var autoLensSwitchingEnabled: Bool {
+        didSet {
+            defaults.set(autoLensSwitchingEnabled, forKey: Keys.autoLensSwitchingEnabled)
         }
     }
 
@@ -565,6 +575,7 @@ final class SettingsStore: ObservableObject {
         self.profitAlertListPriceEnabled = defaults.bool(forKey: Keys.profitAlertListPriceEnabled)
         self.profitAlertHapticsEnabled = (defaults.object(forKey: Keys.profitAlertHapticsEnabled) as? Bool) ?? true
         self.scanSuccessHapticsEnabled = (defaults.object(forKey: Keys.scanSuccessHapticsEnabled) as? Bool) ?? true
+        self.autoLensSwitchingEnabled = (defaults.object(forKey: Keys.autoLensSwitchingEnabled) as? Bool) ?? false
 
         // 出品説明文テンプレート(Phase 2)。未設定時は既定文で読み込む。
         self.listingTemplateNew =

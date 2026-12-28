@@ -571,6 +571,7 @@ struct SearchTabView: View {
             },
             isOCRMode: viewModel.scanMode.isOCRMode,
             isActive: isScannerActive,
+            isAutoLensSwitchingEnabled: settings.autoLensSwitchingEnabled,
             // クールダウンの判定根拠は searchCooldown / consumesSharedKeepaToken のドキュメントを参照。
             emitCooldown: searchCooldown,
             cooldownNotice: cooldownNotice,

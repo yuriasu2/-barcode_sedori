@@ -606,6 +606,14 @@ struct SettingsView: View {
             // 誰でも(無料でも)発生するため常にここに出す。
             Toggle("バイブレーション", isOn: $settings.scanSuccessHapticsEnabled)
 
+            // 対応機種(オートフォーカスできる超広角がある機種)でだけ出す。
+            if ScannerCameraSupport.supportsAutoLensSwitching {
+                Toggle("カメラの自動切り替え", isOn: $settings.autoLensSwitchingEnabled)
+                Text("近い距離は超広角、遠い距離はメインカメラで読み込むのでどの距離でもバーコードを認識しやすくなります。カメラの切り替えのとき一瞬画角が変わります。")
+                    .font(.footnote)
+                    .foregroundColor(.secondary)
+            }
+
             Button(role: .destructive) {
                 showHistoryDeleteConfirm = true
             } label: {

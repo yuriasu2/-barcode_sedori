@@ -9,6 +9,18 @@ struct ScannedBarcode: Equatable {
     let symbology: AVMetadataObject.ObjectType
 }
 
+/// カメラの自動切り替えに対応する機種かどうか。スキャナと設定画面の両方で使う。
+/// (デバイスの問い合わせだけなので、カメラ権限は要求しない)
+enum ScannerCameraSupport {
+    /// オートフォーカスできる超広角があり、超広角と広角をまとめた仮想デバイスがある。
+    /// 固定焦点の超広角は、切り替わるとぼやけるおそれがあるため対象外。
+    static let supportsAutoLensSwitching: Bool = {
+        guard let ultraWide = AVCaptureDevice.default(.builtInUltraWideCamera, for: .video, position: .back),
+              ultraWide.isFocusModeSupported(.continuousAutoFocus) else { return false }
+        return AVCaptureDevice.default(.builtInDualWideCamera, for: .video, position: .back) != nil
+    }()
+}
+
 /// AVCaptureMetadataOutputでEAN13を検出するカメラビュー(CHANGES-v2.md準拠)。
 /// - 対応シンボロジーはEAN-13のみ。
 /// - 192/191始まりのコード(日本図書コード2段目)はdelegate段階で無視する(ハイライトもコールバックもしない)。
@@ -23,6 +35,8 @@ struct ScannerView: UIViewRepresentable {
     var isOCRMode: Bool
     /// true: 検索タブ表示中でカメラを動かす / false: 非表示なのでセッションを止めて電力節約
     var isActive: Bool
+    /// true: 対応機種でメインカメラと超広角を自動で切り替える / false: 広角固定
+    var isAutoLensSwitchingEnabled: Bool
     /// 読み取り確定から次の読み取りまでのクールダウン秒数(未連携7秒 / 連携済み1秒)。
     var emitCooldown: TimeInterval
     /// 手入力検索がクールダウンで弾かれたときに、カメラ上の「あと◯秒」オーバーレイを
@@ -46,6 +60,7 @@ struct ScannerView: UIViewRepresentable {
         view.emitCooldown = emitCooldown
         view.cooldownHint = cooldownHint
         view.isActiveState = isActive
+        view.isAutoLensSwitchingEnabled = isAutoLensSwitchingEnabled
         if isActive { view.startSession() }
         return view
     }
@@ -55,6 +70,7 @@ struct ScannerView: UIViewRepresentable {
         uiView.isOCRMode = isOCRMode
         uiView.emitCooldown = emitCooldown
         uiView.cooldownHint = cooldownHint
+        uiView.isAutoLensSwitchingEnabled = isAutoLensSwitchingEnabled
         uiView.setActive(isActive)
         uiView.applyCooldownNotice(cooldownNotice)
     }
@@ -89,6 +105,21 @@ final class ScannerContainerView: UIView {
         }
     }
     private let isOCRModeBox = BoolBox(false)
+
+    /// カメラの自動切り替え設定。SwiftUI側(メインスレッド)から書き込まれ、sessionQueueから読み取る。
+    /// 値が変わったときは、構成済みのセッションのカメラを差し替える。
+    var isAutoLensSwitchingEnabled: Bool {
+        get { isAutoLensSwitchingEnabledBox.value }
+        set {
+            let oldValue = isAutoLensSwitchingEnabledBox.value
+            isAutoLensSwitchingEnabledBox.value = newValue
+            guard oldValue != newValue else { return }
+            sessionQueue.async { [weak self] in
+                self?.replaceCaptureInputIfNeeded()
+            }
+        }
+    }
+    private let isAutoLensSwitchingEnabledBox = BoolBox(false)
 
     private let captureSession = AVCaptureSession()
     private var previewLayer: AVCaptureVideoPreviewLayer?
@@ -307,9 +338,7 @@ final class ScannerContainerView: UIView {
         if captureSession.canAddOutput(metadataOutput) {
             captureSession.addOutput(metadataOutput)
             metadataOutput.setMetadataObjectsDelegate(self, queue: DispatchQueue.main)
-            metadataOutput.metadataObjectTypes = [.ean13, .ean8].filter {
-                metadataOutput.availableMetadataObjectTypes.contains($0)
-            }
+            configureMetadataObjectTypes()
         }
 
         // OCR用のビデオフレーム出力(OCRモード時のみ有効化。既定は無効)
@@ -333,16 +362,56 @@ final class ScannerContainerView: UIView {
         }
     }
 
+    /// 読み取るシンボロジーを設定する。初回構成と入力の差し替えで共通。
+    private func configureMetadataObjectTypes() {
+        metadataOutput.metadataObjectTypes = [.ean13, .ean8].filter {
+            metadataOutput.availableMetadataObjectTypes.contains($0)
+        }
+    }
+
+    /// 設定の変更に合わせて、構成済みセッションのカメラ入力だけを差し替える(sessionQueue上で呼ぶ)。
+    /// 未構成なら何もしない(次の startSession で反映される)。
+    private func replaceCaptureInputIfNeeded() {
+        guard
+            let oldInput = captureSession.inputs.compactMap({ $0 as? AVCaptureDeviceInput }).first,
+            let newDevice = makeCaptureDevice(),
+            newDevice.uniqueID != oldInput.device.uniqueID,
+            let newInput = try? AVCaptureDeviceInput(device: newDevice)
+        else { return }
+
+        captureSession.beginConfiguration()
+        captureSession.removeInput(oldInput)
+        let device: AVCaptureDevice
+        if captureSession.canAddInput(newInput) {
+            captureSession.addInput(newInput)
+            device = newDevice
+        } else {
+            // 新しい入力を足せなければ元へ戻す。
+            captureSession.addInput(oldInput)
+            device = oldInput.device
+        }
+        configureFocus(for: device)
+        captureSession.commitConfiguration()
+
+        // 入力の差し替えで消える場合に備えて設定し直す。
+        configureMetadataObjectTypes()
+        configureAutoSwitching(for: device)
+
+        DispatchQueue.main.async { [weak self] in
+            self?.updateRectOfInterest()
+        }
+    }
+
     /// スキャンに使う背面カメラを選ぶ。
     ///
-    /// オートフォーカスできる超広角があれば、超広角と広角をまとめた仮想デバイス
-    /// (.builtInDualWideCamera)を使い、近くは超広角、離れたら広角へiOSに自動で切り替えさせる。
+    /// 既定は広角固定。設定「カメラの自動切り替え」がオンで対応機種(ScannerCameraSupport)なら、
+    /// 超広角と広角をまとめた仮想デバイス(.builtInDualWideCamera)を使い、
+    /// 近くは超広角、離れたら広角へiOSに自動で切り替えさせる。
     /// - 広角固定は、機種によって最短撮影距離が長く、近いバーコードに合焦しない。
     /// - 超広角固定+2倍は、30cmほど離すと読めなかった(2026-12-28、iPhone 17 Pro Max実機)。
-    /// - 固定焦点の超広角は、切り替わるとぼやけるおそれがあるため対象外(広角を使う)。
     private func makeCaptureDevice() -> AVCaptureDevice? {
-        if let ultraWide = AVCaptureDevice.default(.builtInUltraWideCamera, for: .video, position: .back),
-           ultraWide.isFocusModeSupported(.continuousAutoFocus),
+        if isAutoLensSwitchingEnabled,
+           ScannerCameraSupport.supportsAutoLensSwitching,
            let dualWide = AVCaptureDevice.default(.builtInDualWideCamera, for: .video, position: .back) {
             return dualWide
         }
