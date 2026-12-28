@@ -373,13 +373,15 @@ struct SearchTabView: View {
             .alert("入力が間違っています。10桁or13桁で入力してください。", isPresented: $showsInvalidCodeAlert) {
                 Button("OK", role: .cancel) {}
             }
-            .alert("OCR機能を無制限に使うにはProにアップグレードしてください。", isPresented: $showOcrLimitAlert) {
+            .alert("OCRは1日1回までです。", isPresented: $showOcrLimitAlert) {
                 Button("アップグレード") {
                     ReviewPromptController.shared.recordNegativeEvent()
                     Analytics.shared.capture(.paywallShown(trigger: .ocrLimitAlert))
                     showPaywall = true
                 }
                 Button("閉じる", role: .cancel) {}
+            } message: {
+                Text("無制限でスキャンするにはProプランにアップグレードしてください。")
             }
             // 無料枠を使い切った瞬間にOCRモードのままだと、カメラ停止後もOCRトグルが選択された
             // 見た目のまま残ってしまうため、枠切れになったらバーコードモードへ強制的に戻す。
