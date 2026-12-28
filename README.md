@@ -15,7 +15,7 @@ Android 版は段階5 まで実装済みです(検索・バーコードと OCR �
 | アプリ名 | セラーレンズ(旧「アマレンズ」、さらに前は「バーコードせどり」。2026-08-14 に改名) |
 | 配信状態 | App Store で公開中。App ID `6801570852` |
 | Bundle ID | `jp.sellira.sellerlens`(`ios/BarcodeSedori/project.yml`) |
-| バージョン | `project.yml` 上は 1.0.4 (build 28、未アップロード・審査未提出)。App Store で公開中なのは 1.0.3 (build 23) |
+| バージョン | `project.yml` 上は 1.0.4 (build 28、2026-12-28 に App Store の審査へ提出・審査待ち)。App Store で公開中なのは 1.0.3 (build 23) |
 | 対象OS | iOS 16.0 以上、iPhone 専用(`TARGETED_DEVICE_FAMILY: 1`)、縦向きのみ |
 | 運営 | sellira(LP: https://sellira.jp/sellerlens/ ) |
 | API | https://api.sellira.jp(Cloudflare Workers、Worker 名 `barcode-sedori-api`) |
@@ -539,6 +539,7 @@ LP(sellira.jp、プライバシーポリシー、お知らせページ、お問�
 
 新しいものを上に追記します(日付、1〜2行)。
 
+- 2026-12-28: iOS 1.0.4 (28) を App Store の審査へ提出(承認後に自動公開)。審査メモの先頭に、カメラの設定が機種によって表示されないことの説明を追加した。
 - 2026-12-28: iOS の OCR の無料枠を使い切ったときのポップアップを「OCRは1日1回までです。無制限でスキャンするにはProプランにアップグレードしてください。」に変更した(build 28)。
 - 2026-12-28: build 27 のカメラの動作は、持ち主が実機(iPhone 17 Pro Max・17e)で確認して了承。
 - 2026-12-28: iOS の「カメラの自動切り替え」がオフ(既定)のときを、対応機種では広角固定から超広角固定+2倍拡大に変更した(非対応機種は広角固定のまま)。build 27、実機は未確認。
