@@ -14,6 +14,10 @@ final class BillingClient {
         var accessToken: String?
         var refreshToken: String?
         var expiresAt: Double = 0
+        #if DEBUG
+        /// 開発用ビルドの審査用コードで得た資格。Optionalなので以前の保存内容も読める。
+        var viaCode: Bool?
+        #endif
     }
     private struct SessionReply: Decodable { let session: String; let appAccountToken: UUID }
     private struct Reply: Decodable {
@@ -24,6 +28,10 @@ final class BillingClient {
     }
     struct Pending: LocalizedError {
         var diagnostic: String? = nil
+        #if DEBUG
+        var status: Int? = nil
+        var serverCode: String? = nil
+        #endif
         var errorDescription: String? {
             let message = "購入状態を確認しています。再購入は不要です。通信環境をご確認のうえ、しばらくしてから再度お試しください。"
             #if DEBUG
@@ -66,7 +74,12 @@ final class BillingClient {
             let code = body?["error"] as? String ?? ""
             let allowed = ["invalid_purchase", "purchase_not_found", "invalid_environment", "billing_unavailable", "billing_unauthorized", "billing_rate_limited"]
             let detail = allowed.contains(code) ? " / " + code : ""
-            throw Pending(diagnostic: "\(path) HTTP \(http.statusCode)\(detail)")
+            var failure = Pending(diagnostic: "\(path) HTTP \(http.statusCode)\(detail)")
+            #if DEBUG
+            failure.status = http.statusCode
+            failure.serverCode = code
+            #endif
+            throw failure
         }
         return try JSONDecoder().decode(T.self, from: data)
     }
@@ -89,6 +102,15 @@ final class BillingClient {
     func synchronize(_ signedTransaction: String) async throws -> Bool {
         var value = try await credentials()
         let result: Reply = try await post("/api/billing/verify", body: ["signedTransaction": signedTransaction], session: value.session)
+        #if DEBUG
+        // コードのProは、購入側がProでない応答では上書きしない(期限切れ購入が起動時に届くため)。
+        // 通信中にコードが登録される場合があるので、保存内容を読み直して判定する。
+        if !result.pro, hasCodeAccess {
+            EntitlementStore.shared.serverSynchronizationCompleted()
+            return false
+        }
+        value.viaCode = nil
+        #endif
         value.accessToken = result.accessToken
         value.refreshToken = result.refreshToken
         value.expiresAt = result.expiresAt
@@ -99,8 +121,47 @@ final class BillingClient {
     func clearAccess() {
         guard var value = load() else { return }
         value.accessToken = nil; value.refreshToken = nil; value.expiresAt = 0
+        #if DEBUG
+        value.viaCode = nil
+        #endif
         try? save(value)
     }
+    #if DEBUG
+    enum CodeResult { case success, invalidCode, rateLimited, failed }
+    var hasCodeAccess: Bool {
+        let value = load()
+        return value?.viaCode == true && value?.refreshToken != nil
+    }
+    /// 開発用ビルド専用。入力されたコードは保存せず、ログやエラー文言にも出さない。
+    func redeemCode(_ code: String) async -> CodeResult {
+        // 進行中の購入資格の更新が、後からコードの資格を上書きしないように待つ。
+        if let task { _ = try? await task.value }
+        do {
+            do { return try await submitCode(code) }
+            catch let error as Pending where error.status == 401 {
+                // postが資格を消すので、新しいセッションで1回だけやり直す。
+                return try await submitCode(code)
+            }
+        } catch {
+            let failure = error as? Pending
+            if failure?.status == 400, failure?.serverCode == "invalid_code" { return .invalidCode }
+            if failure?.status == 429 { return .rateLimited }
+            return .failed
+        }
+    }
+    private func submitCode(_ code: String) async throws -> CodeResult {
+        var value = try await credentials()
+        let result: Reply = try await post("/api/billing/code/redeem", body: ["code": code], session: value.session)
+        guard result.pro, let token = result.accessToken else { return .failed }
+        value.accessToken = token
+        value.refreshToken = result.refreshToken
+        value.expiresAt = result.expiresAt
+        value.viaCode = true
+        try save(value)
+        EntitlementStore.shared.serverSynchronizationCompleted()
+        return .success
+    }
+    #endif
     func authorization(force: Bool = false) async throws -> [String: String] {
         if let task { return try await task.value }
         let work = Task { @MainActor in try await self.obtainAuthorization(force: force) }
@@ -116,6 +177,12 @@ final class BillingClient {
         if var value = load(), let refresh = value.refreshToken {
             do {
                 let result: Reply = try await post("/api/billing/refresh", body: ["refreshToken": refresh], session: value.session)
+                #if DEBUG
+                // 更新中にコードが登録されていたら、古い購入の資格で上書きしない。
+                if value.viaCode != true, hasCodeAccess, let current = load(), let token = current.accessToken {
+                    return ["Authorization": "Bearer " + token, "X-Billing-Session": current.session]
+                }
+                #endif
                 value.accessToken = result.accessToken; value.refreshToken = result.refreshToken; value.expiresAt = result.expiresAt
                 try save(value)
                 EntitlementStore.shared.serverSynchronizationCompleted()
@@ -125,7 +192,19 @@ final class BillingClient {
                 return [:]
             } catch {
                 // A revoked/expired session can be rebuilt using Apple's verified proof.
-                if load() != nil { throw Pending() }
+                var rebuild = load() == nil
+                #if DEBUG
+                if value.viaCode == true {
+                    // コードが交換・削除されたらコードの資格を捨て、StoreKitの購入の確認へ戻る。
+                    if (error as? Pending)?.serverCode == "purchase_not_found" {
+                        clearAccess()
+                        rebuild = true
+                    }
+                    // refreshEntitlementsはauthorizationを呼ばないので、自分のtaskを待つことはない。
+                    if rebuild { await EntitlementStore.shared.refreshEntitlements() }
+                }
+                #endif
+                if !rebuild { throw Pending() }
             }
         }
         for await result in Transaction.currentEntitlements {

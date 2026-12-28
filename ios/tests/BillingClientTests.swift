@@ -20,6 +20,10 @@ final class SettingsStore {
     static let shared = EntitlementStore()
     static let proProductID = "jp.sellira.sellerlens.pro.monthly"
     func serverSynchronizationCompleted() {}
+    #if DEBUG
+    var refreshes = 0
+    func refreshEntitlements() async { refreshes += 1 }
+    #endif
 }
 final class BillingProtocol: URLProtocol {
     static var respond: (URLRequest) -> (Int, [String: Any]) = { _ in fatalError("unexpected request") }
@@ -91,6 +95,145 @@ final class BillingProtocol: URLProtocol {
         BillingProtocol.respond = { _ in (200, ["pro": true, "accessToken": "new", "refreshToken": "refresh", "expiresAt": 123]) }
         do { _ = try await client.synchronize("proof"); fatalError("Keychain failure must not acknowledge delivery") }
         catch is BillingClient.Pending {}
+        KeychainStore.failWrites = false
+        #if DEBUG
+        try await codeTests(client, uuid: uuid)
+        #endif
         print("BillingClient: session coalescing, synchronization, cached access, outage, revocation, persistence failure passed")
     }
 }
+
+#if DEBUG
+extension BillingClientTests {
+    /// 審査用コード(開発ビルド専用)。
+    @MainActor static func codeTests(_ client: BillingClient, uuid: String) async throws {
+        let key = "billing.credentials.v1.https://billing.test"
+        let later = Date().timeIntervalSince1970 * 1000 + 120000
+        func reply(_ pro: Bool, _ access: String?) -> (Int, [String: Any]) {
+            (200, ["pro": pro, "accessToken": access as Any? ?? NSNull(), "refreshToken": "r-" + (access ?? "none"), "expiresAt": later])
+        }
+        func stored() -> [String: Any] {
+            try! JSONSerialization.jsonObject(with: Data(KeychainStore.values[key]!.utf8)) as! [String: Any]
+        }
+        func body(_ request: URLRequest) -> [String: String] {
+            var data = request.httpBody ?? Data()
+            if let stream = request.httpBodyStream {
+                stream.open(); defer { stream.close() }
+                var buffer = [UInt8](repeating: 0, count: 1024)
+                while stream.hasBytesAvailable {
+                    let count = stream.read(&buffer, maxLength: buffer.count)
+                    if count <= 0 { break }
+                    data.append(contentsOf: buffer[0..<count])
+                }
+            }
+            return try! JSONDecoder().decode([String: String].self, from: data)
+        }
+
+        // viaCodeの無い以前の保存内容が読める。
+        KeychainStore.values = [key: "{\"session\":\"old-session\",\"appAccountToken\":\"\(uuid)\",\"accessToken\":\"old-access\",\"refreshToken\":\"old-refresh\",\"expiresAt\":\(later)}"]
+        BillingProtocol.respond = { _ in fatalError("fresh access must not fetch") }
+        let old = try await client.authorization()
+        precondition(old["Authorization"] == "Bearer old-access" && !client.hasCodeAccess)
+
+        // 失敗の種類。どれもコードの資格は作らない。
+        BillingProtocol.respond = { _ in (400, ["error": "invalid_code"]) }
+        var result = await client.redeemCode("WRONG")
+        precondition(result == .invalidCode && !client.hasCodeAccess)
+        BillingProtocol.respond = { _ in (429, ["error": "billing_rate_limited"]) }
+        result = await client.redeemCode("WRONG")
+        precondition(result == .rateLimited && !client.hasCodeAccess)
+        BillingProtocol.respond = { _ in (503, ["error": "billing_unavailable"]) }
+        result = await client.redeemCode("WRONG")
+        precondition(result == .failed && !client.hasCodeAccess)
+        BillingProtocol.respond = { _ in reply(false, nil) }
+        result = await client.redeemCode("WRONG")
+        precondition(result == .failed && !client.hasCodeAccess)
+
+        // 成功と送信内容。
+        BillingProtocol.respond = { request in
+            precondition(request.url!.path == "/api/billing/code/redeem" && request.httpMethod == "POST")
+            precondition(request.value(forHTTPHeaderField: "X-Billing-Session") == "old-session")
+            precondition(body(request) == ["code": "TEST-CODE"])
+            return reply(true, "code-access")
+        }
+        result = await client.redeemCode("TEST-CODE")
+        precondition(result == .success && client.hasCodeAccess)
+        precondition(!KeychainStore.values.values.contains { $0.contains("TEST-CODE") }, "code must not be stored")
+
+        // 401は新しいセッションで1回だけやり直す。
+        var paths: [String] = []
+        BillingProtocol.respond = { request in
+            paths.append(request.url!.path)
+            if request.url!.path == "/api/billing/session" { return (200, ["session": "new-session", "appAccountToken": uuid]) }
+            if request.value(forHTTPHeaderField: "X-Billing-Session") == "old-session" { return (401, ["error": "billing_unauthorized"]) }
+            return reply(true, "code-access")
+        }
+        result = await client.redeemCode("TEST-CODE")
+        precondition(result == .success && client.hasCodeAccess)
+        precondition(paths == ["/api/billing/code/redeem", "/api/billing/session", "/api/billing/code/redeem"])
+        var redeemCalls = 0
+        BillingProtocol.respond = { request in
+            if request.url!.path == "/api/billing/session" { return (200, ["session": "new-session", "appAccountToken": uuid]) }
+            redeemCalls += 1
+            return (401, ["error": "billing_unauthorized"])
+        }
+        result = await client.redeemCode("TEST-CODE")
+        precondition(result == .failed && redeemCalls == 2 && !client.hasCodeAccess)
+
+        BillingProtocol.respond = { request in
+            if request.url!.path == "/api/billing/session" { return (200, ["session": "new-session", "appAccountToken": uuid]) }
+            return reply(true, "code-access")
+        }
+        result = await client.redeemCode("TEST-CODE")
+        precondition(result == .success)
+
+        // 期限切れ購入の確認・通信エラーではコードの資格が残る。
+        BillingProtocol.respond = { _ in reply(false, nil) }
+        let expired = try await client.synchronize("expired-proof")
+        precondition(!expired && client.hasCodeAccess && stored()["accessToken"] as? String == "code-access")
+        BillingProtocol.respond = { _ in (400, ["error": "invalid_purchase"]) }
+        do { _ = try await client.synchronize("bad-proof"); fatalError("invalid proof must fail") }
+        catch is BillingClient.Pending {}
+        precondition(client.hasCodeAccess)
+        BillingProtocol.respond = { _ in (503, ["error": "billing_unavailable"]) }
+        do { _ = try await client.authorization(force: true); fatalError("outage must remain pending") }
+        catch is BillingClient.Pending {}
+        precondition(client.hasCodeAccess)
+
+        // 有効な購入なら置き換わる。
+        BillingProtocol.respond = { _ in reply(true, "purchase-access") }
+        let active = try await client.synchronize("active-proof")
+        precondition(active && !client.hasCodeAccess && stored()["viaCode"] == nil)
+        precondition(stored()["accessToken"] as? String == "purchase-access")
+
+        // コードの交換・削除後(purchase_not_found)と401で資格が消え、再評価する。
+        for (status, code) in [(400, "purchase_not_found"), (401, "billing_unauthorized")] {
+            BillingProtocol.respond = { request in
+                if request.url!.path == "/api/billing/session" { return (200, ["session": "new-session", "appAccountToken": uuid]) }
+                return reply(true, "code-access")
+            }
+            result = await client.redeemCode("TEST-CODE")
+            precondition(result == .success)
+            let before = EntitlementStore.shared.refreshes
+            BillingProtocol.respond = { request in
+                precondition(request.url!.path == "/api/billing/refresh")
+                return (status, ["error": code])
+            }
+            let headers = try await client.authorization(force: true)
+            precondition(headers.isEmpty && !client.hasCodeAccess)
+            precondition(EntitlementStore.shared.refreshes == before + 1)
+        }
+
+        // clearAccessはviaCodeも消す。
+        BillingProtocol.respond = { request in
+            if request.url!.path == "/api/billing/session" { return (200, ["session": "new-session", "appAccountToken": uuid]) }
+            return reply(true, "code-access")
+        }
+        result = await client.redeemCode("TEST-CODE")
+        precondition(result == .success)
+        client.clearAccess()
+        precondition(!client.hasCodeAccess && stored()["viaCode"] == nil && stored()["refreshToken"] == nil)
+        print("BillingClient: review access code cases passed")
+    }
+}
+#endif

@@ -259,6 +259,10 @@ struct SettingsView: View {
     @State private var demoTokensText = ""
     @State private var demoRatePerMinText = ""
     @State private var demoRefillPerMinText = ""
+    /// 審査用コードの入力欄(保存しない)。
+    @State private var reviewCodeText = ""
+    @State private var reviewCodeInProgress = false
+    @State private var reviewCodeErrorText: String?
     #endif
 
     var body: some View {
@@ -384,6 +388,7 @@ struct SettingsView: View {
                         .onChange(of: debugForcePro) { newValue in
                             entitlements.debugForcePro = newValue
                         }
+                    reviewCodeRows
                     Toggle("Keepaスロットルのデバッグ表示", isOn: $settings.keepaThrottleDebugEnabled)
 
                     Toggle("Keepaデモインスタンスを使う", isOn: $settings.keepaThrottleDemoEnabled)
@@ -503,6 +508,62 @@ struct SettingsView: View {
         }
         .navigationViewStyle(.stack)
     }
+
+    #if DEBUG
+    // MARK: - 審査用コード(開発ビルド専用)
+
+    @ViewBuilder
+    private var reviewCodeRows: some View {
+        if entitlements.isUsingReviewCode {
+            Text("審査用コードで利用中(出品制限の確認にも使えます)")
+            Button("コードの利用をやめる") {
+                Task { await entitlements.stopUsingReviewCode() }
+            }
+        } else {
+            TextField("審査用コード", text: $reviewCodeText)
+                .autocorrectionDisabled()
+                .keyboardType(.asciiCapable)
+                .textInputAutocapitalization(.characters)
+                .onChange(of: reviewCodeText) { newValue in
+                    if newValue.count > 64 { reviewCodeText = String(newValue.prefix(64)) }
+                }
+            Button {
+                Task { await redeemReviewCode() }
+            } label: {
+                HStack {
+                    Text("使う")
+                    if reviewCodeInProgress {
+                        Spacer()
+                        ProgressView()
+                    }
+                }
+            }
+            .disabled(reviewCodeText.isEmpty || reviewCodeInProgress)
+
+            if let reviewCodeErrorText {
+                Text(reviewCodeErrorText)
+                    .font(.footnote)
+                    .foregroundColor(.red)
+            }
+        }
+    }
+
+    private func redeemReviewCode() async {
+        reviewCodeInProgress = true
+        reviewCodeErrorText = nil
+        defer { reviewCodeInProgress = false }
+        switch await entitlements.redeemReviewCode(reviewCodeText) {
+        case .success:
+            reviewCodeText = ""
+        case .invalidCode:
+            reviewCodeErrorText = "コードを確認できませんでした。入力内容をご確認ください。"
+        case .rateLimited:
+            reviewCodeErrorText = "確認が集中しています。しばらくしてから再度お試しください。"
+        case .failed:
+            reviewCodeErrorText = "確認できませんでした。通信環境をご確認のうえ再度お試しください。"
+        }
+    }
+    #endif
 
     // MARK: - 利益アラート
 

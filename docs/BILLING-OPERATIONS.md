@@ -113,6 +113,8 @@ TestFlight/審査のSandboxも署名検証し、検証済みのSandbox購読はP
 
 Google Play の審査担当者が、購入しないで Pro を確かめるためのコード。設計は `docs/superpowers/specs/2026-12-23-review-access-code-design.md`。
 
+iOSの開発用ビルド(Debug)でも、設定の「開発者向け」から同じコードを使える(2026-12-28)。App Store版(Release)には含めない(App Review 3.1.1)。
+
 状態: 2026-12-23 に本番の Worker へデプロイ済み(Version `8e463112-bbe6-4b02-a5f6-961773006760`、前は `fdecc9d1-4def-42cd-a106-ae630a6071f2`)。`REVIEW_ACCESS_CODE` は 2026-12-24 に持ち主が登録済み(Google Play の Secrets 2つも登録済み)。登録後に、仮のコードの引き換えは400 `invalid_code`、セッションなしは401を確認。**本物のコードで Pro になることは未確認**(下の手順4。設定が短すぎる場合も同じ400になるので、仮のコードでは見分けられない)。
 
 - API: `POST /api/billing/code/redeem`(`X-Billing-Session`、JSON `code`)。成功の応答は `/api/billing/google/verify` と同じ形。違うコード・未設定・短すぎる設定は400 `invalid_code`、セッション不正は401 `billing_unauthorized`。
@@ -145,6 +147,13 @@ iOS同期クライアント（ネットワーク・Keychainをテスト専用実
 ```
 swiftc -parse-as-library -module-cache-path /tmp/sellerlens-swift-cache ios/BarcodeSedori/Sources/API/BillingClient.swift ios/tests/BillingClientTests.swift -o /tmp/sellerlens-billing-client-tests
 /tmp/sellerlens-billing-client-tests
+```
+
+開発用ビルド限定の分岐(審査用コード)は `-D DEBUG` を付けて確かめる。
+
+```
+swiftc -D DEBUG -parse-as-library -module-cache-path /tmp/sellerlens-swift-cache ios/BarcodeSedori/Sources/API/BillingClient.swift ios/tests/BillingClientTests.swift -o /tmp/sellerlens-billing-client-tests-debug
+/tmp/sellerlens-billing-client-tests-debug
 ```
 
 WorkersでのApple署名検証・API JWT署名:

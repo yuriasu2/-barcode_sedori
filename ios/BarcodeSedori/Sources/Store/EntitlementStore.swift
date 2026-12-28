@@ -93,6 +93,21 @@ final class EntitlementStore: ObservableObject {
             }
         }
     }
+
+    /// 審査用コードで利用中か(開発ビルド専用。画面の表示に使う)。
+    @Published private(set) var isUsingReviewCode = false
+
+    /// 審査用コードを使う。購入ではないので `.proPurchased` は送らない。
+    func redeemReviewCode(_ code: String) async -> BillingClient.CodeResult {
+        let result = await BillingClient.shared.redeemCode(code)
+        if result == .success { await refreshEntitlements() }
+        return result
+    }
+
+    func stopUsingReviewCode() async {
+        BillingClient.shared.clearAccess()
+        await refreshEntitlements()
+    }
     #endif
 
     private init() {}
@@ -156,10 +171,17 @@ final class EntitlementStore: ObservableObject {
     /// 現在有効なエンタイトルメントから `isPro` を再評価する。
     func refreshEntitlements() async {
         #if DEBUG
+        isUsingReviewCode = BillingClient.shared.hasCodeAccess
         // 開発用のPro強制がオンの間は実エンタイトルメントで上書きしない
         // (StoreKitの監視や起動時の再評価でfalseへ戻ってしまうのを防ぐ)。
         if debugForcePro {
             setIsPro(true)
+            return
+        }
+        // 審査用コードの利用中はStoreKitの購入が無くてもPro(clearAccessを呼ばせない)。
+        if isUsingReviewCode {
+            setIsPro(true)
+            isPurchaseSyncPending = false
             return
         }
         #endif
@@ -180,6 +202,15 @@ final class EntitlementStore: ObservableObject {
                 }
             }
         }
+        #if DEBUG
+        // 購入の確認中にコードが登録された場合も、コードの資格を消さない。
+        isUsingReviewCode = BillingClient.shared.hasCodeAccess
+        if isUsingReviewCode {
+            setIsPro(true)
+            isPurchaseSyncPending = false
+            return
+        }
+        #endif
         setIsPro(active)
         isPurchaseSyncPending = pending
         if !active { BillingClient.shared.clearAccess() }

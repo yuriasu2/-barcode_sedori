@@ -33,6 +33,11 @@ struct Transaction {
     func synchronize(_ proof: String) async throws -> Bool { calls += 1; return try result.get() }
     func appAccountToken() async throws -> UUID { UUID() }
     func clearAccess() {}
+    #if DEBUG
+    enum CodeResult { case success, invalidCode, rateLimited, failed }
+    var hasCodeAccess = false
+    func redeemCode(_ code: String) async -> CodeResult { .failed }
+    #endif
 }
 final class Analytics {
     static let shared = Analytics()
