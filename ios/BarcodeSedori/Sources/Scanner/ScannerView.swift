@@ -137,9 +137,6 @@ final class ScannerContainerView: UIView {
     /// videoDataQueue上でのみ更新し、OCR確定時に値としてmainへ渡す(共有状態にしない)。
     private var lastUprightAspect: CGFloat = 1080.0 / 1920.0
 
-    /// 超広角カメラを使うときの拡大率。超広角(13mm相当)を2倍にすると、広角の等倍に近い画角になる。
-    private static let ultraWideZoomFactor: CGFloat = 2.0
-
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .black
@@ -328,7 +325,7 @@ final class ScannerContainerView: UIView {
         captureSession.commitConfiguration()
 
         // プリセットの適用で倍率が戻らないよう、構成の確定後に設定する。
-        applyUltraWideZoom(to: device)
+        configureAutoSwitching(for: device)
 
         DispatchQueue.main.async { [weak self] in
             self?.attachPreviewLayerIfNeeded()
@@ -336,23 +333,26 @@ final class ScannerContainerView: UIView {
         }
     }
 
-    /// スキャンに使う背面カメラを選ぶ。オートフォーカスできる超広角があれば超広角に固定する。
+    /// スキャンに使う背面カメラを選ぶ。
     ///
-    /// 広角は機種によって最短撮影距離が長く、近いバーコードに合焦できないため。
-    /// 超広角が無い機種と、超広角が固定焦点の機種は広角を使う。
-    /// 仮想デバイス(.builtInDualWideCamera等)による自動切り替えは使わない。
+    /// オートフォーカスできる超広角があれば、超広角と広角をまとめた仮想デバイス
+    /// (.builtInDualWideCamera)を使い、近くは超広角、離れたら広角へiOSに自動で切り替えさせる。
+    /// - 広角固定は、機種によって最短撮影距離が長く、近いバーコードに合焦しない。
+    /// - 超広角固定+2倍は、30cmほど離すと読めなかった(2026-12-28、iPhone 17 Pro Max実機)。
+    /// - 固定焦点の超広角は、切り替わるとぼやけるおそれがあるため対象外(広角を使う)。
     private func makeCaptureDevice() -> AVCaptureDevice? {
         if let ultraWide = AVCaptureDevice.default(.builtInUltraWideCamera, for: .video, position: .back),
-           ultraWide.isFocusModeSupported(.continuousAutoFocus) {
-            return ultraWide
+           ultraWide.isFocusModeSupported(.continuousAutoFocus),
+           let dualWide = AVCaptureDevice.default(.builtInDualWideCamera, for: .video, position: .back) {
+            return dualWide
         }
         return AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
     }
 
-    /// 超広角を使うときだけ拡大する(広角の倍率には触れない)。
-    /// 拡大なしの超広角固定は2026-08-13に試して戻したため、広角の等倍に近い画角にそろえる。
-    private func applyUltraWideZoom(to device: AVCaptureDevice) {
-        guard device.deviceType == .builtInUltraWideCamera else { return }
+    /// 仮想デバイスを使うときだけ、画角と自動切り替えを設定する(単眼の広角には触れない)。
+    private func configureAutoSwitching(for device: AVCaptureDevice) {
+        guard device.isVirtualDevice,
+              let switchOver = device.virtualDeviceSwitchOverVideoZoomFactors.first else { return }
         do {
             try device.lockForConfiguration()
         } catch {
@@ -360,16 +360,20 @@ final class ScannerContainerView: UIView {
         }
         defer { device.unlockForConfiguration() }
 
+        // 仮想デバイスの倍率1.0は超広角の画角になるため、最初の切り替え倍率(=広角の等倍)に合わせる。
+        let factor = CGFloat(truncating: switchOver)
         device.videoZoomFactor = min(
-            max(Self.ultraWideZoomFactor, device.minAvailableVideoZoomFactor),
+            max(factor, device.minAvailableVideoZoomFactor),
             device.maxAvailableVideoZoomFactor
         )
+        // 被写体が近いときに超広角へ切り替える判断はiOSに任せる。
+        device.setPrimaryConstituentDeviceSwitchingBehavior(.auto, restrictedSwitchingBehaviorConditions: [])
     }
 
     /// バーコードスキャン向けにオートフォーカスを設定する。
     /// 遠景を探しに行かせず(.near)、動画向けの緩慢な合焦(smooth AF)もやめることで、
     /// 近距離の被写体へ素早く確実に合焦させる。
-    /// 超広角・広角のどちらにも同じ設定を使う。
+    /// 仮想デバイス・広角のどちらにも同じ設定を使う。
     private func configureFocus(for device: AVCaptureDevice) {
         do {
             try device.lockForConfiguration()
