@@ -137,6 +137,9 @@ final class ScannerContainerView: UIView {
     /// videoDataQueue上でのみ更新し、OCR確定時に値としてmainへ渡す(共有状態にしない)。
     private var lastUprightAspect: CGFloat = 1080.0 / 1920.0
 
+    /// 超広角カメラを使うときの拡大率。超広角(13mm相当)を2倍にすると、広角の等倍に近い画角になる。
+    private static let ultraWideZoomFactor: CGFloat = 2.0
+
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .black
@@ -293,7 +296,7 @@ final class ScannerContainerView: UIView {
         captureSession.sessionPreset = .high
 
         guard
-            let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
+            let device = makeCaptureDevice(),
             let input = try? AVCaptureDeviceInput(device: device),
             captureSession.canAddInput(input)
         else {
@@ -324,16 +327,49 @@ final class ScannerContainerView: UIView {
 
         captureSession.commitConfiguration()
 
+        // プリセットの適用で倍率が戻らないよう、構成の確定後に設定する。
+        applyUltraWideZoom(to: device)
+
         DispatchQueue.main.async { [weak self] in
             self?.attachPreviewLayerIfNeeded()
             self?.updateRectOfInterest()
         }
     }
 
+    /// スキャンに使う背面カメラを選ぶ。オートフォーカスできる超広角があれば超広角に固定する。
+    ///
+    /// 広角は機種によって最短撮影距離が長く、近いバーコードに合焦できないため。
+    /// 超広角が無い機種と、超広角が固定焦点の機種は広角を使う。
+    /// 仮想デバイス(.builtInDualWideCamera等)による自動切り替えは使わない。
+    private func makeCaptureDevice() -> AVCaptureDevice? {
+        if let ultraWide = AVCaptureDevice.default(.builtInUltraWideCamera, for: .video, position: .back),
+           ultraWide.isFocusModeSupported(.continuousAutoFocus) {
+            return ultraWide
+        }
+        return AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
+    }
+
+    /// 超広角を使うときだけ拡大する(広角の倍率には触れない)。
+    /// 拡大なしの超広角固定は2026-08-13に試して戻したため、広角の等倍に近い画角にそろえる。
+    private func applyUltraWideZoom(to device: AVCaptureDevice) {
+        guard device.deviceType == .builtInUltraWideCamera else { return }
+        do {
+            try device.lockForConfiguration()
+        } catch {
+            return
+        }
+        defer { device.unlockForConfiguration() }
+
+        device.videoZoomFactor = min(
+            max(Self.ultraWideZoomFactor, device.minAvailableVideoZoomFactor),
+            device.maxAvailableVideoZoomFactor
+        )
+    }
+
     /// バーコードスキャン向けにオートフォーカスを設定する。
     /// 遠景を探しに行かせず(.near)、動画向けの緩慢な合焦(smooth AF)もやめることで、
     /// 近距離の被写体へ素早く確実に合焦させる。
-    /// デジタルズームによる補正は行わない(画角を犠牲にしないことを優先した設計判断)。
+    /// 超広角・広角のどちらにも同じ設定を使う。
     private func configureFocus(for device: AVCaptureDevice) {
         do {
             try device.lockForConfiguration()
