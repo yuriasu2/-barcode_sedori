@@ -138,7 +138,7 @@ fun HistoryRow(
 @Composable
 internal fun SelectionMark(selected: Boolean, description: String, tint: androidx.compose.ui.graphics.Color) {
     Icon(
-        imageVector = if (selected) IosIcons.CheckmarkCircleFill else IosIcons.SelectionCircle,
+        imageVector = if (selected) IosIcons.CheckmarkCircleFill else IosIcons.Circle,
         contentDescription = description,
         tint = tint,
         modifier = Modifier.size(22.dp),

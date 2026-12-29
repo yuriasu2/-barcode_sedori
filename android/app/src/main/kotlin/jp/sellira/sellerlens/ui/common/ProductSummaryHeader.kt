@@ -54,6 +54,8 @@ fun ProductSummaryHeader(
     dateLabel: String,
     dateMillis: Long?,
     modifier: Modifier = Modifier,
+    /** 商品名の行数の上限。仕入れフォームは iOS の実画面に合わせて1行。 */
+    titleMaxLines: Int = 4,
 ) {
     Column(modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(IosTheme.colors.card)) {
         Row(modifier = Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -61,7 +63,7 @@ fun ProductSummaryHeader(
             IosText(
                 text = title ?: stringResource(R.string.result_title_unknown),
                 style = IosTheme.type.subheadline.copy(fontWeight = FontWeight.SemiBold),
-                maxLines = 4,
+                maxLines = titleMaxLines,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )

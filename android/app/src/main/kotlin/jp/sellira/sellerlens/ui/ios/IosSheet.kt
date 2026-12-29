@@ -66,12 +66,14 @@ interface IosSheetScope : ColumnScope {
  * 下の端はナビゲーションバーの分だけ内側に置く。キーボードは中身の側で imePadding する
  * (仕入れフォームと同じく、スクロールの枠に付ける)。
  * [dismissible] が false なら、戻る操作・引き下げでは閉じない。
+ * [underNavigationBar] が true なら下の端まで中身を描く(下のナビゲーションバーの余白は中身の側で付ける)。
  */
 @Composable
 fun IosSheet(
     onDismissRequest: () -> Unit,
     dismissible: Boolean = true,
     containerColor: Color = Color.Unspecified,
+    underNavigationBar: Boolean = false,
     content: @Composable IosSheetScope.() -> Unit,
 ) {
     val currentDismiss by rememberUpdatedState(onDismissRequest)
@@ -135,7 +137,7 @@ fun IosSheet(
                     .background(containerColor.takeOrElse { colors.groupedBackground })
                     .windowInsetsPadding(
                         WindowInsets.navigationBars.union(WindowInsets.displayCutout)
-                            .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
+                            .only(if (underNavigationBar) WindowInsetsSides.Horizontal else WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
                     ),
             ) {
                 val velocityLimit = with(LocalDensity.current) { 800.dp.toPx() }

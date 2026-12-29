@@ -427,9 +427,6 @@ object IosIcons {
     /** 未選択の丸(22dp)。 */
     val Circle: ImageVector by lazy { icon("Circle", 22) { stroke(4f) { circle(33f, 33f, 30f) } } }
 
-    /** 選択モードの未選択の丸(22dp。直径は約 21.4)。 */
-    val SelectionCircle: ImageVector by lazy { icon("SelectionCircle", 22) { stroke(4f) { circle(33f, 33f, 30f) } } }
-
     /** 画像が無い・読めないときの絵(山と丸の入った横長の枠。50×39dp)。 */
     val Photo: ImageVector by lazy {
         icon("Photo", 50f, 39f) {
@@ -458,6 +455,21 @@ object IosIcons {
                 plus(154f, 36f, 22f, 4.5f)
             }
         }
+    }
+
+    /** 開閉の行の閉じた印「>」(7.5×14.5dp。本文と同じ色で使う)。 */
+    val DisclosureRight: ImageVector by lazy {
+        icon("DisclosureRight", 7.5f, 14.5f) { stroke(6.6f) { moveTo(3.5f, 3.5f); lineTo(19f, 21.75f); lineTo(3.5f, 40f) } }
+    }
+
+    /** 開閉の行の開いた印「v」(13×8dp)。 */
+    val DisclosureDown: ImageVector by lazy {
+        icon("DisclosureDown", 13f, 8f) { stroke(6.6f) { moveTo(3.5f, 3.5f); lineTo(19.5f, 20f); lineTo(35.5f, 3.5f) } }
+    }
+
+    /** 見出しの保存のチェック(22dp)。 */
+    val CheckmarkToolbar: ImageVector by lazy {
+        icon("CheckmarkToolbar", 22) { stroke(6f) { moveTo(7f, 37f); lineTo(24f, 58f); lineTo(58f, 7f) } }
     }
 
     // Material のアイコンで十分近いもの。

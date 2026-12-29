@@ -31,6 +31,13 @@ object IosTheme {
         @Composable @ReadOnlyComposable get() = LocalIosType.current
 }
 
+/** シートの中の色にする(暗い画面だけ [IosDarkElevatedColors])。 */
+@Composable
+fun IosElevatedColors(content: @Composable () -> Unit) {
+    val colors = if (IosTheme.colors.isDark) IosDarkElevatedColors else IosTheme.colors
+    CompositionLocalProvider(LocalIosColors provides colors, content = content)
+}
+
 /** Pro の表示と利益アラートの枠に使う緑(iOS の .green と同じ)。 */
 val AlertGreen: Color
     @Composable @ReadOnlyComposable get() = IosTheme.colors.green

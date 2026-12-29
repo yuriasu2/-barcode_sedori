@@ -88,3 +88,15 @@ val IosDarkColors = IosColors(
     alertButton = Color(0xFF3A3A3C),
     pressed = Color(0x1FFFFFFF),
 )
+
+/** 暗い画面のシートの中の色(iOS はシートの中で地とカードが1段明るくなる。実測)。明るい画面は変わらない。 */
+val IosDarkElevatedColors = IosDarkColors.copy(
+    groupedBackground = Color(0xFF1C1C1E),
+    card = Color(0xFF2C2C2E),
+    secondaryBackground = Color(0xFF2C2C2E),
+    separator = Color(0xFF404043),
+    plainSeparator = Color(0xFF444447),
+    segmentTrack = Color(0xFF3E3E42),
+    segmentThumb = Color(0xFF717178),
+    glass = Color(0xFF3A3A3C),
+)
