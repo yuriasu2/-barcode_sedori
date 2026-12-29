@@ -8,6 +8,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextMotion
 import androidx.compose.ui.unit.sp
 import jp.sellira.sellerlens.R
 
@@ -29,6 +30,8 @@ private fun style(size: Int, lineHeight: Int, weight: FontWeight = FontWeight.No
     fontFeatureSettings = "palt",
     // 端末の言語が日本語でなくても、漢字は日本の字形にする。
     localeList = LocaleList("ja-JP"),
+    // 字の送りを整数 px に丸めない(丸めると大きさによって行の幅が iOS から数 dp ずれる)。
+    textMotion = TextMotion.Animated,
     lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
     platformStyle = PlatformTextStyle(includeFontPadding = false),
 )

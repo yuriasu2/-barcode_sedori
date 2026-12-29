@@ -34,11 +34,14 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import jp.sellira.sellerlens.ui.theme.IosTheme
+
+private val PhraseBreak = LineBreak(LineBreak.Strategy.Simple, LineBreak.Strictness.Strict, LineBreak.WordBreak.Phrase)
 
 enum class IosAlertRole { Default, Cancel, Destructive }
 
@@ -94,7 +97,9 @@ fun IosAlert(
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 Column(Modifier.fillMaxWidth().padding(start = 30.dp, end = 30.dp, top = 22.dp)) {
                     if (title != null) {
-                        IosText(title, style = if (compact) IosTheme.type.body else IosTheme.type.headline, color = colors.label, modifier = Modifier.semantics { heading() })
+                        // iOS と同じく題は文節で折り返す(API 33 以降)。
+                    val titleStyle = if (compact) IosTheme.type.body else IosTheme.type.headline
+                    IosText(title, style = titleStyle.copy(lineBreak = PhraseBreak), color = colors.label, modifier = Modifier.semantics { heading() })
                     }
                     if (message != null) {
                         if (title != null) Spacer(Modifier.height(5.dp))

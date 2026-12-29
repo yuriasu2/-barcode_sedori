@@ -30,13 +30,13 @@ fun IosText(
     onTextLayout: ((TextLayoutResult) -> Unit)? = null,
 ) {
     Text(
-        text = text,
+        text = iosAnnotated(text, style),
         style = style,
         color = color.takeOrElse { style.color.takeOrElse { LocalContentColor.current } },
         textAlign = textAlign,
         maxLines = maxLines,
         overflow = overflow,
-        onTextLayout = onTextLayout,
+        onTextLayout = { onTextLayout?.invoke(it) },
         modifier = modifier.iosLineBox(style),
     )
 }

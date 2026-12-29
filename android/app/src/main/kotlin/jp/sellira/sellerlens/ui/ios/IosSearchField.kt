@@ -50,6 +50,7 @@ fun IosSearchField(
         onValueChange = onValueChange,
         singleLine = true,
         textStyle = IosTheme.type.body.copy(color = colors.label),
+        visualTransformation = iosVisualTransformation(IosTheme.type.body),
         cursorBrush = SolidColor(colors.tint),
         keyboardOptions = keyboardOptions,
         keyboardActions = keyboardActions,

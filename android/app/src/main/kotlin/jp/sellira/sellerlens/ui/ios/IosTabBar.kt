@@ -143,14 +143,15 @@ fun IosTabBar(items: List<IosTabItem>, selected: Int, onSelect: (Int) -> Unit, m
                 // iOS のタブの文字は文字サイズの設定で大きくならないので dp で指定する。
                 val fontSize = with(LocalDensity.current) { 10.dp.toSp() }
                 val lineHeight = with(LocalDensity.current) { 12.dp.toSp() }
+                val style = IosTheme.type.caption2.copy(fontSize = fontSize, lineHeight = lineHeight, fontWeight = FontWeight.Medium)
                 Text(
-                    text = item.label,
+                    text = iosAnnotated(item.label, style),
                     color = color,
-                    style = IosTheme.type.caption2.copy(fontSize = fontSize, lineHeight = lineHeight, fontWeight = FontWeight.Medium),
+                    style = style,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.offset(y = 36.dp).width(itemWidth),
+                    modifier = Modifier.offset(y = 34.dp).width(itemWidth),
                 )
             }
         }

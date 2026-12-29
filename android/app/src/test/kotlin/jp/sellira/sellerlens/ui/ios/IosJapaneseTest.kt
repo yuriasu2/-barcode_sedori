@@ -1,0 +1,72 @@
+package jp.sellira.sellerlens.ui.ios
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class IosJapaneseTest {
+    /** すき間の入る位置を「|」で示す。 */
+    private fun gaps(text: String): String {
+        val ends = iosSegments(text).filter { it.gapAfter }.map { it.end }.toSet()
+        return buildString {
+            text.forEachIndexed { i, c ->
+                append(c)
+                if (i + 1 in ends) append('|')
+            }
+        }
+    }
+
+    @Test
+    fun emptyTextHasNoSegments() {
+        assertEquals(emptyList<IosSegment>(), iosSegments(""))
+    }
+
+    @Test
+    fun gapsBetweenJapaneseAndWestern() {
+        assertEquals("Amazon|連携", gaps("Amazon連携"))
+        assertEquals("5,000|件", gaps("5,000件"))
+        assertEquals("出品者|12|人", gaps("出品者12人"))
+        assertEquals("月/日、JAN|で", gaps("月/日、JANで"))
+        assertEquals("12月29日", gaps("12月29日"))
+    }
+
+    @Test
+    fun noGapNextToSpaceOrPunctuation() {
+        assertEquals("450ml 真空", gaps("450ml 真空"))
+        assertEquals("検索日:12/29", gaps("検索日:12/29"))
+        assertEquals("「A」。B", gaps("「A」。B"))
+        assertEquals("あ-あ", gaps("あ-あ"))
+    }
+
+    @Test
+    fun parenthesesAndYen() {
+        // 半角の括弧は外側だけ空く。
+        assertEquals("額|(円)", gaps("額(円)"))
+        assertEquals("(あ)|あ", gaps("(あ)あ"))
+        // ¥ は漢字との間だけ空く。
+        assertEquals("額|¥100", gaps("額¥100"))
+        assertEquals("は¥100", gaps("は¥100"))
+    }
+
+    @Test
+    fun segmentsSplitByScript() {
+        assertEquals(
+            listOf(IosSegment(0, 2, japanese = true), IosSegment(2, 4, japanese = false)),
+            iosSegments("日本 A"),
+        )
+    }
+
+    @Test
+    fun surrogatePairsAreNotSplit() {
+        val segments = iosSegments("A𠮷B😀")
+        assertEquals("A|𠮷|B😀", gaps("A𠮷B😀"))
+        assertEquals(listOf(0 to 1, 1 to 3, 3 to 6), segments.map { it.start to it.end })
+    }
+
+    @Test
+    fun fullWidthBracketsAreTightened() {
+        assertEquals(-0.14f, iosSegments("円（円")[1].tighten, 0.001f)
+        assertEquals(-0.45f, iosSegments("。」").first().tighten, 0.001f)
+        assertEquals(0f, iosSegments("。あ").first().tighten, 0.001f)
+        assertEquals(-0.07f, iosSegments("、J").first().tighten, 0.001f)
+    }
+}

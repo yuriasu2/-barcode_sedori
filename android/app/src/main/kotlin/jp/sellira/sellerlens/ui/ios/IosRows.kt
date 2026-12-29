@@ -194,7 +194,7 @@ fun IosTextFieldRow(
             cursorBrush = SolidColor(colors.tint),
             keyboardOptions = keyboardOptions,
             keyboardActions = keyboardActions,
-            visualTransformation = visualTransformation,
+            visualTransformation = iosVisualTransformation(IosTheme.type.body, visualTransformation),
             modifier = Modifier
                 .weight(1f)
                 .focusRequester(focus)

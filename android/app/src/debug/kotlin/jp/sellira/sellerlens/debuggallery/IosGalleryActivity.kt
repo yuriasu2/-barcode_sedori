@@ -99,6 +99,7 @@ private fun Gallery(page: String) {
             IosAlert(compact = true, title = "選択した1件を削除しますか?", buttons = listOf(IosAlertButton("削除", IosAlertRole.Destructive) {}), onDismissRequest = {})
         }
         if (page == "sheet") SheetPage()
+        if (page == "type") TypePage()
     }
 }
 
@@ -151,7 +152,7 @@ private fun AlertSettingsPage() {
             }
             IosSection(header = "粗利益") {
                 IosToggleRow("粗利益を必要条件", false, {}, enabled = false)
-                IosTextFieldRow("0", {}, label = "仕入れ額 (円)")
+                IosTextFieldRow("0", {}, label = "仕入れ額(円)")
                 IosTextFieldRow("300", {}, label = "粗利額", suffix = "円以上")
             }
             IosSection(header = "出品者数", footer = "0を指定した側は判定しない") {
