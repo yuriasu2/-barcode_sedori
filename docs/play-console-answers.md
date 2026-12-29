@@ -14,7 +14,7 @@
 
 **残り3件は、上から順につながっている**:
 
-1. **ログインの詳細 — アプリに手を入れるまで入力できない。** 理由は5章の最初。
+1. **ログインの詳細 — 入力できる(2026-12-29 の Google の返事)。** 5章の英文を使う。審査用コードは持ち主が入れる。
 2. ターゲット ユーザー — 1 のあとでないと始められない。
 3. データ セーフティ — 回答は全部入れて「未公開」で保存済み。2 が終わると提出できる。
 
@@ -201,7 +201,7 @@ Amazonせどり向けの仕入れリサーチアプリ「セラーレンズ」�
 
 ## 5. 審査員向けの説明(英語)
 
-**いまのアプリのままでは、この申告を保存できません(2026-12-23 に画面で確認)。**
+**2026-12-29 の Google の返事により、下の3つの英文で申告できます。** 以下は、それまでの経緯です(「保存できない」「入れていない」は 2026-12-23 時点の判断)。
 
 - 「この申告に含まれるログイン情報を使用すると、このアプリ内のすべての機能とコンテンツ(プレミアム コンテンツや有料コンテンツを含む)を制限なくご利用いただけます」というチェックが**必須**です。入れずに追加すると「変更を保存できませんでした」と出ます。
 - 画面には、審査担当者はアカウントの作成も、自分のアカウントの使用も、**無料体験の利用もできない**と書かれています。「無料体験を始めれば Pro を確かめられます」という説明(以前の2の案)は通りません。
@@ -209,16 +209,17 @@ Amazonせどり向けの仕入れリサーチアプリ「セラーレンズ」�
 - 同じ画面は、「デモアカウントや『ゲストモード』にアクセスする方法の手順」を書く欄を設けています。Pro は、アプリに審査用コードの入力欄を作って見せます(2026-12-23 に持ち主が決定。設計書 `docs/superpowers/specs/2026-12-23-review-access-code-design.md`、アプリとサーバーのコードは 2026-12-23 に実装済み。サーバーは同日に本番へ反映済み。Google Play の Secrets 2つも登録済み。`REVIEW_ACCESS_CODE` は 2026-12-24 に登録済み。本物のコードで Pro になることを 2026-12-25 に内部テスト版で確認済み)。
 - **コードを作っても、必須のチェックは文字どおりには事実になりません。** Amazon 連携が要る3機能(出品者ごとの価格一覧・出品制限の警告・出品)が残るためです。申告の前にどう扱うかを決めます(設計書の2章)。
 - **2026-12-27 に、この扱いを Google のサポートへ問い合わせた(返事待ち。画面の表示では2営業日以内にメールで届く。遅れることもある)。** 質問は3つ: 審査用コードで Pro を見せれば足りるか、Amazon 連携の機能は説明か動画で足りるか、必須のチェックにどう答えるか。
-- 送信の途中で出た **AI の回答**(画面に「不正確な場合がある」と書かれている。担当者の回答ではない)の要点: (1) 審査用コードの手順で足りる。(2) デモアカウントを渡せない理由と仕様に加え、操作を撮った動画の URL(YouTube の限定公開など)を書く。(3) 必須のチェックは「検証に必要な情報や手順がそろっていること」の確認なので、入れて保存する。**担当者の返事が来るまで、これを根拠にチェックを入れない。**
+- 送信の途中で出た **AI の回答**(画面に「不正確な場合がある」と書かれている。担当者の回答ではない)の要点: (1) 審査用コードの手順で足りる。(2) デモアカウントを渡せない理由と仕様に加え、操作を撮った動画の URL(YouTube の限定公開など)を書く。(3) 必須のチェックは「検証に必要な情報や手順がそろっていること」の確認なので、入れて保存する。担当者の返事が来るまで、これを根拠にチェックを入れない、とした。
+- **2026-12-29、担当者から返事が届いた(判断を変えた根拠)。** (1) 繰り返し使えて期限の無い審査用コードと英語の手順で、Pro の要件を満たす。(2) 第三者の制限で認証情報を渡せないときは、その制限と機能の動きを「その他の手順」欄に英語で書く。Android 版の操作動画のリンクも付けてよい(任意)。原則は使える認証情報が要り、通るかは審査で決まる(事前の約束はできない)。(3) 確認項目は「渡せる審査用の情報をすべて提供したこと」の確認なので、チェックを入れて保存する。**これに従い、3つの手順を入れたうえでチェックを入れる。** 不承認になったら、手順を直して出し直すか、再審査を請求できる。
 
 欄の決まり: 名前60文字、説明**500文字**まで、英語。ユーザー名とパスワードは任意。
 
-下の 1 と 3 は、手順書の6.1と同じ事実を分けたものです。2 は審査用コードの設計書の8章の英文です。3 は500文字を超えています。`[ ]` は、実機で確かめてから埋めます。
+下の 1 と 3 は、手順書の6.1と同じ事実を分けたものです。2 は審査用コードの設計書の8章の英文です。どれも500文字以内です。`[CODE]` だけ、持ち主が画面で入れます。1 の番号は、iPhone 版の審査メモで使った確認済みのもの(Android での検索は未確認。サーバーは共通)。
 
 **1. Core features (no login)**
 
 ```text
-No account or login is required. The UI is Japanese only. Launch the app, allow camera access, and point the camera at a product barcode (JAN / EAN-13), or type a 13-digit JAN / EAN-13 or 10-digit ISBN-10 in the search field at the top. The result shows the product, prices, sales rank and price graphs. Sample codes: [check on an Android device, then add]
+No account or login is required. The UI is Japanese. Launch the app, allow camera access, and scan a product barcode (JAN / EAN-13). Or tap the search field at the top of the first tab "検索" and type a code. Sample code: 4948872416030. The result shows the product, prices, sales rank and price graphs. Free users have a daily search limit; it does not apply after you enter the access code (see the Pro instructions).
 ```
 
 **2. SellerLens Pro (access code)**
@@ -238,11 +239,10 @@ The code is reusable, does not expire and works in any region.
 **3. Amazon account linking (third-party login)**
 
 ```text
-Three features need the user's own Amazon Seller Central account, linked through Amazon's official OAuth (Login with Amazon) under Settings > "連携" > "Amazon連携": the per-seller offer list, listing-restriction warnings, and creating Amazon listings. The last two also need Pro.
-We cannot provide a shared account: Amazon's Data Protection Policy does not allow sharing Selling Partner credentials with third parties, and these features can create real listings. Without linking, the app shows a lock or a message that linking is required, and does not crash. [Screen recording: add the link or file here]
+Three features need the user's own Amazon seller account, linked by Amazon OAuth (設定 > Amazon連携): per-seller offer list, listing-restriction warnings, and creating Amazon listings (with fee estimates and FBA options). The last two also need Pro. We cannot provide credentials: Amazon's policy prohibits sharing them, and use creates real listings. Without linking, the app shows that linking is required. Search, price graphs, history and the purchase list work without it.
 ```
 
-録画を渡す欄は画面に無く、渡せない理由と録画だけで済ませる道は、上の必須のチェックのため取れません。
+操作の動画(任意)を付けるときは、3 の末尾にリンクを足します(500文字まで)。
 
 ---
 
