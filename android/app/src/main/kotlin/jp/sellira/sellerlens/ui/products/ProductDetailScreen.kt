@@ -3,20 +3,12 @@ package jp.sellira.sellerlens.ui.products
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +18,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.background
+import jp.sellira.sellerlens.ui.ios.IosNavBar
+import jp.sellira.sellerlens.ui.ios.IosText
+import jp.sellira.sellerlens.ui.ios.LocalTabBarInset
+import jp.sellira.sellerlens.ui.theme.IosTheme
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -56,27 +55,22 @@ fun ProductDetailScreen(
     container: AppContainer,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    bottomInset: Dp = LocalTabBarInset.current,
 ) {
     val asin = item.asin ?: return
     val context = LocalContext.current
     Column(modifier = modifier.fillMaxSize()) {
-        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.products_back))
-            }
-            Text(
-                text = stringResource(R.string.detail_title),
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.weight(1f).padding(end = 48.dp),
-                textAlign = TextAlign.Center,
-            )
-        }
+        IosNavBar(
+            title = stringResource(R.string.detail_title),
+            onBack = onBack,
+            backDescription = stringResource(R.string.products_back),
+        )
         Column(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp + bottomInset),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             ProductSummaryHeader(
@@ -124,22 +118,19 @@ private fun GraphSection(asin: String, container: AppContainer) {
     // 保存の有無が分かるまでは何も出さない(「表示できません」が一瞬出るのを避ける)。
     val hasLocal by produceState<Boolean?>(null, asin) { value = container.graphs.hasLocal(asin) }
     var range by rememberSaveable(asin) { mutableStateOf(GraphRange.THREE_MONTHS) }
+    val card = Modifier.fillMaxWidth().clip(CardShape).background(IosTheme.colors.card)
     when (hasLocal) {
-        true -> Surface(shape = CardShape, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                PriceHistoryChart(asin = asin, range = range, graphs = container.graphs, allowsRemoteFetch = false)
-                GraphRangeSegment(selected = range, onSelect = { range = it })
-            }
+        true -> Column(modifier = card.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            PriceHistoryChart(asin = asin, range = range, graphs = container.graphs, allowsRemoteFetch = false)
+            GraphRangeSegment(selected = range, onSelect = { range = it })
         }
-        false -> Surface(shape = CardShape, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-            Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 16.dp), contentAlignment = Alignment.Center) {
-                Text(
-                    text = stringResource(R.string.detail_graph_unavailable),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-            }
+        false -> Box(modifier = card.padding(horizontal = 12.dp, vertical = 16.dp), contentAlignment = Alignment.Center) {
+            IosText(
+                text = stringResource(R.string.detail_graph_unavailable),
+                style = IosTheme.type.footnote,
+                color = IosTheme.colors.secondaryLabel,
+                textAlign = TextAlign.Center,
+            )
         }
         null -> Unit
     }

@@ -4,8 +4,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -29,12 +27,13 @@ import jp.sellira.sellerlens.R
 import jp.sellira.sellerlens.store.GraphArchive
 import jp.sellira.sellerlens.ui.chart.ChartPoint
 import jp.sellira.sellerlens.ui.chart.GraphMath
+import jp.sellira.sellerlens.ui.ios.IosText
+import jp.sellira.sellerlens.ui.theme.IosTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 private val ChartWidth = 50.dp
 private val ChartHeight = 31.2.dp
-private val RankGreen = Color(0xFF34C759)
 
 private sealed interface MiniState {
     data object Loading : MiniState
@@ -70,21 +69,24 @@ fun MiniRankChart(asin: String, archive: GraphArchive, modifier: Modifier = Modi
         MiniState.Missing -> stringResource(R.string.mini_chart_missing_description)
         is MiniState.Ready -> stringResource(R.string.mini_chart_description)
     }
-    val gridColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+    // iOS の .secondary.opacity(0.55)(secondary は不透明度 0.6)。
+    val colors = IosTheme.colors
+    val gridColor = colors.secondaryLabel.copy(alpha = colors.secondaryLabel.alpha * 0.55f)
+    val rankColor = colors.green
     Box(
         modifier = modifier.size(ChartWidth, ChartHeight).semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
         when (val s = state) {
-            is MiniState.Ready -> Canvas(Modifier.size(ChartWidth, ChartHeight)) { drawChart(s.segments, gridColor) }
+            is MiniState.Ready -> Canvas(Modifier.size(ChartWidth, ChartHeight)) { drawChart(s.segments, gridColor, rankColor) }
             else -> Box(
-                Modifier.size(ChartWidth, ChartHeight).background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                Modifier.size(ChartWidth, ChartHeight).background(colors.secondaryBackground),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
+                IosText(
                     text = stringResource(if (s == MiniState.Loading) R.string.mini_chart_loading else R.string.mini_chart_missing),
-                    fontSize = 10.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = IosTheme.type.caption2.copy(fontSize = 10.sp, lineHeight = 12.sp),
+                    color = colors.secondaryLabel,
                     maxLines = 1,
                 )
             }
@@ -93,7 +95,7 @@ fun MiniRankChart(asin: String, archive: GraphArchive, modifier: Modifier = Modi
 }
 
 /** 外枠・横線4本・点線の縦線4本を背面に描いてから、ランキングの線(緑・1dp)を描く。 */
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawChart(segments: List<List<ChartPoint>>, gridColor: Color) {
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawChart(segments: List<List<ChartPoint>>, gridColor: Color, rankColor: Color) {
     val half = 0.5.dp.toPx()
     val left = half
     val top = half
@@ -117,5 +119,5 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawChart(segments:
             if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
     }
-    drawPath(path, RankGreen, style = Stroke(1.dp.toPx()))
+    drawPath(path, rankColor, style = Stroke(1.dp.toPx()))
 }

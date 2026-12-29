@@ -46,8 +46,8 @@ class HistoryRowTextTest {
         assertEquals("中古品:¥500", HistoryRowText.usedPrice(item(prices = SearchPrices(used = 500))))
     }
 
-    @Test fun 順位は区切りなしで無ければnull() {
-        assertEquals("12345位", HistoryRowText.rank(item(rank = 12345)))
+    @Test fun 順位は桁区切りで無ければnull() {
+        assertEquals("12,345位", HistoryRowText.rank(item(rank = 12345)))
         assertNull(HistoryRowText.rank(item()))
     }
 

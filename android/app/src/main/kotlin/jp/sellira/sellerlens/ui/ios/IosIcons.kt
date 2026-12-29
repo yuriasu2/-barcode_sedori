@@ -427,6 +427,39 @@ object IosIcons {
     /** 未選択の丸(22dp)。 */
     val Circle: ImageVector by lazy { icon("Circle", 22) { stroke(4f) { circle(33f, 33f, 30f) } } }
 
+    /** 選択モードの未選択の丸(22dp。直径は約 21.4)。 */
+    val SelectionCircle: ImageVector by lazy { icon("SelectionCircle", 22) { stroke(4f) { circle(33f, 33f, 30f) } } }
+
+    /** 画像が無い・読めないときの絵(山と丸の入った横長の枠。50×39dp)。 */
+    val Photo: ImageVector by lazy {
+        icon("Photo", 50f, 39f) {
+            stroke(9f) {
+                roundRect(5f, 5f, 145f, 112f, 16f)
+                moveTo(8f, 96f); lineTo(42f, 64f); lineTo(70f, 90f); lineTo(100f, 58f); lineTo(142f, 96f)
+            }
+            fill { circle(52f, 36f, 11f) }
+        }
+    }
+
+    /** 仕入れが0件のときの大きい「カートに追加」(64×52dp。iOS の 48pt の記号の実寸)。 */
+    val CartBadgePlusLarge: ImageVector by lazy {
+        icon("CartBadgePlusLarge", 64f, 52f) {
+            stroke(10f) {
+                moveTo(7f, 17f); lineTo(33f, 17f); lineTo(46f, 97f); quadTo(48f, 110f, 62f, 110f); lineTo(141f, 110f)
+                moveTo(43f, 34f); lineTo(105f, 34f)
+                moveTo(50f, 85f); lineTo(138f, 85f); quadTo(146f, 85f, 149f, 78f)
+            }
+            fill {
+                circle(63f, 138f, 11.5f)
+                circle(129f, 138f, 11.5f)
+            }
+            fill(PathFillType.EvenOdd) {
+                circle(154f, 36f, 36f)
+                plus(154f, 36f, 22f, 4.5f)
+            }
+        }
+    }
+
     // Material のアイコンで十分近いもの。
     val Plus: ImageVector get() = Icons.Filled.Add
     val Lock: ImageVector get() = Icons.Filled.Lock

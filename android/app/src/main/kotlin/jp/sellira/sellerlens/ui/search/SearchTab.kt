@@ -257,8 +257,11 @@ fun SearchTab(
     Column(modifier = modifier.fillMaxSize().imePadding()) {
         if (detail != null) {
             // 検索タブの中身の代わりに商品詳細を出す(カメラも画面から外れて止まる)。広告は下に残す。
-            Box(modifier = Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(statusInsets).padding(bottom = if (adHeightPx > 0) 0.dp else tabInset)) {
-                ProductDetailScreen(detail, container, onBack = viewModel::closeDetail, modifier = Modifier.fillMaxSize())
+            Box(modifier = Modifier.weight(1f).fillMaxWidth().background(IosTheme.colors.groupedBackground).windowInsetsPadding(statusInsets)) {
+                ProductDetailScreen(
+                    detail, container, onBack = viewModel::closeDetail, modifier = Modifier.fillMaxSize(),
+                    bottomInset = if (adHeightPx > 0) 0.dp else tabInset,
+                )
             }
         } else {
             Column(modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(scrollState)) {

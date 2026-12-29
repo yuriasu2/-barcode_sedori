@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import jp.sellira.sellerlens.ui.theme.IosTheme
 
@@ -44,6 +45,8 @@ fun IosSearchField(
     iconDescription: String? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
     keyboardActions: KeyboardActions = KeyboardActions.Default,
+    contentPadding: Dp = 8.dp,
+    iconSpacing: Dp = 8.dp,
 ) {
     val colors = IosTheme.colors
     BasicTextField(
@@ -62,11 +65,11 @@ fun IosSearchField(
                     .heightIn(min = 38.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(colors.secondaryBackground)
-                    .padding(horizontal = 8.dp),
+                    .padding(horizontal = contentPadding),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(IosIcons.Magnifier, contentDescription = iconDescription, tint = colors.secondaryLabel)
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(iconSpacing))
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     if (value.isEmpty()) {
                         IosText(placeholder, style = IosTheme.type.body, color = colors.placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis)

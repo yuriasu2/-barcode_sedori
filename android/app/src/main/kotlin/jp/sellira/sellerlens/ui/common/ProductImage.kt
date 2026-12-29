@@ -6,8 +6,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -20,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.SubcomposeAsyncImage
 import coil3.compose.SubcomposeAsyncImageContent
 import jp.sellira.sellerlens.R
+import jp.sellira.sellerlens.ui.ios.IosIcons
 import jp.sellira.sellerlens.ui.ios.IosSpinner
 import jp.sellira.sellerlens.ui.theme.IosTheme
 
@@ -28,10 +27,10 @@ import jp.sellira.sellerlens.ui.theme.IosTheme
  * 画像の読み込みは Coil(メモリ・ディスクキャッシュつき)。外すときはこのファイルだけ書き換えればよい。
  */
 @Composable
-fun ProductImage(url: String?, modifier: Modifier = Modifier, placeholderPadding: Dp = 20.dp) {
+fun ProductImage(url: String?, modifier: Modifier = Modifier, placeholderPadding: Dp = 20.dp, cornerRadius: Dp = 8.dp) {
     val boxModifier = modifier
         .size(80.dp)
-        .clip(RoundedCornerShape(8.dp))
+        .clip(RoundedCornerShape(cornerRadius))
         .background(IosTheme.colors.secondaryBackground)
     if (url.isNullOrBlank()) {
         ImagePlaceholder(boxModifier, placeholderPadding)
@@ -56,7 +55,7 @@ fun ProductImage(url: String?, modifier: Modifier = Modifier, placeholderPadding
 private fun ImagePlaceholder(modifier: Modifier, padding: Dp) {
     Box(modifier, contentAlignment = Alignment.Center) {
         Icon(
-            imageVector = Icons.Outlined.Image,
+            imageVector = IosIcons.Photo,
             contentDescription = null,
             tint = IosTheme.colors.secondaryLabel,
             modifier = Modifier.padding(padding).fillMaxSize(),

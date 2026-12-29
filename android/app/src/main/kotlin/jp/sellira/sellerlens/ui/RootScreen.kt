@@ -2,16 +2,13 @@ package jp.sellira.sellerlens.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -134,14 +131,6 @@ fun RootScreen(container: AppContainer) {
     CompositionLocalProvider(LocalTabBarInset provides tabBarInset, LocalIosTabBarState provides tabBarState) {
         Surface(modifier = Modifier.fillMaxSize(), color = IosTheme.colors.background, contentColor = IosTheme.colors.label) {
             Box(Modifier.fillMaxSize()) {
-                // まだ下部タブの下まで流す形にしていない画面は、タブの高さの分を下に空ける。
-                val contentModifier = Modifier
-                    .windowInsetsPadding(
-                        WindowInsets.systemBars.union(WindowInsets.displayCutout)
-                            .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
-                    )
-                    .padding(bottom = tabBarInset)
-                    .consumeWindowInsets(PaddingValues(bottom = tabBarInset))
                 // タブを切り替えると前のタブは破棄されるので、rememberSaveable の状態(検索欄の入力、設定の下位画面など)を
                 // タブごとに保存して、戻ったときに復元する。
                 saveableStateHolder.SaveableStateProvider(key = selected) {
@@ -153,8 +142,19 @@ fun RootScreen(container: AppContainer) {
                                 WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal),
                             ),
                         )
-                        1 -> ProductsTab(container, contentModifier)
-                        2 -> PurchaseTab(container, contentModifier)
+                        // 履歴・仕入れも状態バーと下部タブの余白は画面の中で付ける。
+                        1 -> ProductsTab(
+                            container,
+                            Modifier.windowInsetsPadding(
+                                WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal),
+                            ),
+                        )
+                        2 -> PurchaseTab(
+                            container,
+                            Modifier.windowInsetsPadding(
+                                WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal),
+                            ),
+                        )
                         // 設定タブは下部タブの下まで流す(末尾の余白は画面の中で付ける)。状態バーの裏も一覧と同じ灰色。
                         else -> SettingsTab(
                             container,

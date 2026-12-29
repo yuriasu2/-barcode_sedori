@@ -27,9 +27,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import jp.sellira.sellerlens.R
-import jp.sellira.sellerlens.ui.ios.IosDivider
+import jp.sellira.sellerlens.ui.products.HairlineDivider
 import jp.sellira.sellerlens.ui.ios.IosText
 import jp.sellira.sellerlens.ui.theme.IosTheme
 import java.time.ZoneId
@@ -65,14 +66,14 @@ fun ProductSummaryHeader(
                 modifier = Modifier.weight(1f),
             )
         }
-        IosDivider()
+        HairlineDivider()
         SummaryRow(stringResource(R.string.summary_jan), jan ?: "-", stringResource(R.string.summary_asin), asin ?: "-")
-        IosDivider()
+        HairlineDivider()
         SummaryRow(
             stringResource(R.string.summary_rank), Formatters.groupedRank(salesRank),
             stringResource(R.string.summary_list_price), Formatters.listPrice(listPrice),
         )
-        IosDivider()
+        HairlineDivider()
         SummaryRow(
             stringResource(R.string.summary_release_date), Formatters.releaseDate(releaseDate),
             dateLabel, Formatters.date(dateMillis, ZoneId.systemDefault()),
@@ -84,7 +85,7 @@ fun ProductSummaryHeader(
 private fun SummaryRow(leftLabel: String, leftValue: String, rightLabel: String, rightValue: String) {
     Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
         SummaryCell(leftLabel, leftValue, Modifier.weight(1f))
-        Box(Modifier.width(0.5.dp).fillMaxHeight().background(IosTheme.colors.separator))
+        Box(Modifier.width(with(LocalDensity.current) { 1.toDp() }).fillMaxHeight().background(IosTheme.colors.plainSeparator))
         SummaryCell(rightLabel, rightValue, Modifier.weight(1f))
     }
 }

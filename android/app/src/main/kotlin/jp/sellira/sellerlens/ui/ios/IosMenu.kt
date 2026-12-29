@@ -73,7 +73,7 @@ fun IosMenu(
 
 /** メニューの1項目(高さ 44)。[selected] は左に「✓」。 */
 @Composable
-fun IosMenuItem(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, selected: Boolean = false, enabled: Boolean = true) {
+fun IosMenuItem(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, selected: Boolean = false, enabled: Boolean = true, showsCheckSlot: Boolean = true) {
     val colors = IosTheme.colors
     val color = if (enabled) colors.label else colors.tertiaryLabel
     Row(
@@ -84,10 +84,12 @@ fun IosMenuItem(text: String, onClick: () -> Unit, modifier: Modifier = Modifier
             .padding(start = 16.dp, end = 24.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(18.dp)) {
-            if (selected) Icon(IosIcons.Checkmark, contentDescription = null, tint = color)
+        if (showsCheckSlot) {
+            Box(Modifier.size(18.dp)) {
+                if (selected) Icon(IosIcons.Checkmark, contentDescription = null, tint = color)
+            }
+            Spacer(Modifier.width(10.dp))
         }
-        Spacer(Modifier.width(10.dp))
         IosText(text, style = IosTheme.type.body, color = color)
     }
 }

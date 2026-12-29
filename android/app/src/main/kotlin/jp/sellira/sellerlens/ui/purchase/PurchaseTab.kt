@@ -1,52 +1,49 @@
 package jp.sellira.sellerlens.ui.purchase
 
+import android.content.ActivityNotFoundException
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CloudUpload
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.ShoppingCart
-import androidx.compose.material.icons.filled.TableChart
-import androidx.compose.material.icons.filled.WorkspacePremium
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import android.content.ActivityNotFoundException
-import kotlinx.coroutines.CancellationException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -54,14 +51,26 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import jp.sellira.sellerlens.AppContainer
 import jp.sellira.sellerlens.R
 import jp.sellira.sellerlens.models.ListingConditionType
-import jp.sellira.sellerlens.models.PurchaseListItem
 import jp.sellira.sellerlens.store.PurchaseListStore
-import jp.sellira.sellerlens.ui.ios.HideIosTabBar
 import jp.sellira.sellerlens.ui.ads.AdSlotView
-import jp.sellira.sellerlens.ui.products.DeleteSelectedButton
-import jp.sellira.sellerlens.ui.products.EmptyState
+import jp.sellira.sellerlens.ui.ios.HideIosTabBar
+import jp.sellira.sellerlens.ui.ios.IosAlert
+import jp.sellira.sellerlens.ui.ios.IosAlertButton
+import jp.sellira.sellerlens.ui.ios.IosAlertRole
+import jp.sellira.sellerlens.ui.ios.IosDivider
+import jp.sellira.sellerlens.ui.ios.IosIcons
+import jp.sellira.sellerlens.ui.ios.IosMenu
+import jp.sellira.sellerlens.ui.ios.IosMenuItem
+import jp.sellira.sellerlens.ui.ios.IosSegmentedControl
+import jp.sellira.sellerlens.ui.ios.IosText
+import jp.sellira.sellerlens.ui.ios.LocalTabBarInset
+import jp.sellira.sellerlens.ui.products.BarButton
+import jp.sellira.sellerlens.ui.products.LockBadge
 import jp.sellira.sellerlens.ui.products.SearchRow
 import jp.sellira.sellerlens.ui.products.SelectionBar
+import jp.sellira.sellerlens.ui.products.SystemGray
+import jp.sellira.sellerlens.ui.theme.IosTheme
+import kotlinx.coroutines.CancellationException
 
 /** 仕入れタブ。仕入れリストを見る・絞る・選ぶ・消す・コンディションを変える。編集フォームは行を押して開く。 */
 @Composable
@@ -84,16 +93,27 @@ fun PurchaseTab(container: AppContainer, modifier: Modifier = Modifier) {
 
     BackHandler(enabled = state.showsListConfirm || state.showsCsvConfirm || state.showsDeleteConfirm || state.isSelecting) { viewModel.onBack() }
 
-    Column(modifier = modifier.fillMaxSize()) {
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+    // 中身は下部タブの下まで流れる(iOS と同じ)。広告があるときは、広告を下部タブの上に置く。
+    val density = LocalDensity.current
+    var adHeightPx by remember { mutableIntStateOf(0) }
+    val imeVisible = WindowInsets.ime.getBottom(density) > 0
+    val tabInset = if (imeVisible) 0.dp else LocalTabBarInset.current
+    val contentInset = if (adHeightPx > 0) 0.dp else tabInset
+    val statusInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top)
+
+    Column(modifier = modifier.fillMaxSize().imePadding()) {
+        Box(modifier = Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(statusInsets)) {
             when {
                 // 読み込みが終わるまでは空の表示を出さない。
                 !state.isLoaded -> Unit
-                state.isListEmpty -> PurchaseEmptyState()
-                else -> PurchaseContent(state, viewModel)
+                state.isListEmpty -> PurchaseEmptyState(Modifier.padding(bottom = contentInset))
+                else -> PurchaseContent(state, viewModel, contentInset)
             }
         }
-        AdSlotView(slotId = "purchase_bottom", container = container, fixedHeight = 50.dp)
+        Box(Modifier.fillMaxWidth().onSizeChanged { adHeightPx = it.height }) {
+            if (!imeVisible) AdSlotView(slotId = "purchase_bottom", container = container, fixedHeight = 50.dp)
+        }
+        if (adHeightPx > 0) Spacer(Modifier.height(tabInset))
     }
 
     // 共有の一覧は、書き出せたファイルごとに1回だけ開く。
@@ -112,150 +132,131 @@ fun PurchaseTab(container: AppContainer, modifier: Modifier = Modifier) {
         }
     }
     if (state.showsListConfirm) {
-        AlertDialog(
-            onDismissRequest = viewModel::cancelBulkList,
-            title = { Text(stringResource(R.string.purchase_bulk_list_confirm_title)) },
-            text = { Text(stringResource(R.string.purchase_bulk_list_confirm_message, state.selectedVisible.size)) },
-            confirmButton = { TextButton(onClick = viewModel::confirmBulkListing) { Text(stringResource(R.string.purchase_bulk_list_submit)) } },
-            dismissButton = { TextButton(onClick = viewModel::cancelBulkList) { Text(stringResource(R.string.purchase_bulk_list_cancel)) } },
+        CardDialog(
+            icon = IosIcons.ShippingBoxFill,
+            iconSize = 38.dp,
+            title = stringResource(R.string.purchase_bulk_list_confirm_title),
+            message = stringResource(R.string.purchase_bulk_list_confirm_message, state.selectedVisible.size),
+            confirm = stringResource(R.string.purchase_bulk_list_submit),
+            cancel = stringResource(R.string.purchase_bulk_list_cancel),
+            onConfirm = viewModel::confirmBulkListing,
+            onCancel = viewModel::cancelBulkList,
         )
     }
     if (state.showsListLocked) {
-        AlertDialog(
-            onDismissRequest = viewModel::dismissListLocked,
-            text = { Text(stringResource(R.string.purchase_bulk_list_locked)) },
-            confirmButton = { TextButton(onClick = viewModel::dismissListLocked) { Text(stringResource(R.string.common_close)) } },
-        )
+        NoticeAlert(null, stringResource(R.string.purchase_bulk_list_locked), stringResource(R.string.common_close), viewModel::dismissListLocked)
     }
     if (state.showsCsvConfirm) {
-        AlertDialog(
-            onDismissRequest = viewModel::cancelCsvExport,
-            title = { Text(stringResource(R.string.purchase_csv_confirm_title)) },
-            text = { Text(stringResource(R.string.purchase_csv_confirm_message, state.selectedVisible.size)) },
-            confirmButton = { TextButton(onClick = viewModel::confirmCsvExport) { Text(stringResource(R.string.purchase_csv_create)) } },
-            dismissButton = { TextButton(onClick = viewModel::cancelCsvExport) { Text(stringResource(R.string.purchase_csv_cancel)) } },
+        CardDialog(
+            icon = IosIcons.TableCells,
+            iconSize = 40.dp,
+            title = stringResource(R.string.purchase_csv_confirm_title),
+            message = stringResource(R.string.purchase_csv_confirm_message, state.selectedVisible.size),
+            confirm = stringResource(R.string.purchase_csv_create),
+            cancel = stringResource(R.string.purchase_csv_cancel),
+            onConfirm = viewModel::confirmCsvExport,
+            onCancel = viewModel::cancelCsvExport,
         )
     }
     if (state.csvFailed) {
-        AlertDialog(
-            onDismissRequest = viewModel::dismissCsvFailed,
-            title = { Text(stringResource(R.string.purchase_csv_failed)) },
-            confirmButton = { TextButton(onClick = viewModel::dismissCsvFailed) { Text(stringResource(R.string.common_close)) } },
-        )
+        NoticeAlert(stringResource(R.string.purchase_csv_failed), null, stringResource(R.string.common_close), viewModel::dismissCsvFailed)
     }
     if (state.shareUnavailable) {
-        AlertDialog(
-            onDismissRequest = viewModel::dismissShareUnavailable,
-            title = { Text(stringResource(R.string.purchase_csv_no_share_app)) },
-            confirmButton = { TextButton(onClick = viewModel::dismissShareUnavailable) { Text(stringResource(R.string.common_close)) } },
-        )
+        NoticeAlert(stringResource(R.string.purchase_csv_no_share_app), null, stringResource(R.string.common_close), viewModel::dismissShareUnavailable)
     }
     if (state.showsDeleteConfirm) {
-        AlertDialog(
+        // iOS の confirmationDialog と同じ小さな吹き出し(ボタンは「削除」だけ。外を押すか戻る操作で取り消す)。
+        IosAlert(
+            title = stringResource(R.string.products_delete_confirm_title, state.selectedVisible.size),
+            buttons = listOf(
+                IosAlertButton(stringResource(R.string.products_delete), IosAlertRole.Destructive, onClick = viewModel::confirmDelete),
+            ),
             onDismissRequest = viewModel::cancelDelete,
-            title = { Text(stringResource(R.string.products_delete_confirm_title, state.selectedVisible.size)) },
-            confirmButton = {
-                TextButton(onClick = viewModel::confirmDelete) {
-                    Text(stringResource(R.string.products_delete), color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = { TextButton(onClick = viewModel::cancelDelete) { Text(stringResource(R.string.products_delete_cancel)) } },
+            compact = true,
         )
     }
     if (state.storageFailed) {
-        AlertDialog(
-            onDismissRequest = viewModel::dismissStorageError,
-            title = { Text(stringResource(R.string.purchase_storage_failed_title)) },
-            text = {
-                Text(
-                    stringResource(
-                        if (state.savingBlockedByLoad) R.string.purchase_save_blocked_by_load else R.string.purchase_storage_failed_message,
-                    ),
-                )
-            },
-            confirmButton = { TextButton(onClick = viewModel::dismissStorageError) { Text(stringResource(R.string.common_ok)) } },
+        NoticeAlert(
+            stringResource(R.string.purchase_storage_failed_title),
+            stringResource(
+                if (state.savingBlockedByLoad) R.string.purchase_save_blocked_by_load else R.string.purchase_storage_failed_message,
+            ),
+            stringResource(R.string.common_ok),
+            viewModel::dismissStorageError,
         )
     }
     // 読み込みの案内。ほかのダイアログより手前に出すため、最後に組み立てる(Compose は後から組んだダイアログが上に載る)。
     state.loadNotice?.let { issue ->
-        AlertDialog(
-            onDismissRequest = viewModel::acknowledgeLoadNotice,
-            title = { Text(stringResource(R.string.purchase_load_notice_title)) },
-            text = {
-                Text(
-                    stringResource(
-                        if (issue == PurchaseListStore.LoadIssue.QUARANTINED) R.string.purchase_load_notice_quarantined
-                        else R.string.purchase_load_notice_read_failed,
-                    ),
-                )
-            },
-            confirmButton = { TextButton(onClick = viewModel::acknowledgeLoadNotice) { Text(stringResource(R.string.common_ok)) } },
+        NoticeAlert(
+            stringResource(R.string.purchase_load_notice_title),
+            stringResource(
+                if (issue == PurchaseListStore.LoadIssue.QUARANTINED) R.string.purchase_load_notice_quarantined
+                else R.string.purchase_load_notice_read_failed,
+            ),
+            stringResource(R.string.common_ok),
+            viewModel::acknowledgeLoadNotice,
         )
     }
 }
 
+/** 閉じるボタン1つの案内。 */
 @Composable
-private fun PurchaseEmptyState() {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+private fun NoticeAlert(title: String?, message: String?, button: String, onDismiss: () -> Unit) {
+    IosAlert(title = title, message = message, buttons = listOf(IosAlertButton(button, onClick = onDismiss)), onDismissRequest = onDismiss)
+}
+
+@Composable
+private fun PurchaseEmptyState(modifier: Modifier) {
+    val colors = IosTheme.colors
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Icon(
-                Icons.Filled.ShoppingCart,
+                IosIcons.CartBadgePlusLarge,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(4.dp),
+                tint = colors.secondaryLabel,
+                // 絵は上の丸が切れないよう 2dp 下げて描いてあるので、位置を戻す。
+                modifier = Modifier.offset(y = (-2).dp).size(64.dp, 52.dp),
             )
-            Text(stringResource(R.string.purchase_empty_title), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(
+            IosText(stringResource(R.string.purchase_empty_title), style = IosTheme.type.body, color = colors.secondaryLabel, textAlign = TextAlign.Center)
+            IosText(
                 stringResource(R.string.purchase_empty_hint),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 32.dp),
+                style = IosTheme.type.footnote,
+                color = colors.secondaryLabel,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 16.dp),
             )
         }
     }
 }
 
 @Composable
-private fun PurchaseContent(state: PurchaseViewModel.UiState, viewModel: PurchaseViewModel) {
+private fun PurchaseContent(state: PurchaseViewModel.UiState, viewModel: PurchaseViewModel, bottomInset: Dp) {
+    val colors = IosTheme.colors
     Column(Modifier.fillMaxSize()) {
         if (state.isSelecting) {
             val canAct = state.selectedVisible.isNotEmpty()
+            val actionTint = if (canAct) colors.tint else SystemGray
             SelectionBar(
                 allSelected = state.visible.isNotEmpty() && state.visible.all { it.id in state.selectedIds },
                 onBack = viewModel::exitSelection,
                 onToggleAll = viewModel::toggleSelectAll,
+                height = 44.dp,
             ) {
-                DeleteSelectedButton(
-                    enabled = canAct,
-                    description = stringResource(R.string.purchase_delete_selected),
-                    onClick = viewModel::requestDelete,
-                )
-                ConditionMenuButton(enabled = canAct, onSelect = viewModel::changeCondition)
-                // 出品。出品できない状態(Pro でない・連携されていない)では鍵つきで常に押せる(押すと案内)。
-                IconButton(onClick = viewModel::requestBulkList, enabled = !state.canBulkList || canAct) {
-                    Box {
-                        Icon(
-                            Icons.Filled.CloudUpload,
-                            contentDescription = stringResource(R.string.purchase_bulk_list),
-                            tint = if (canAct && state.canBulkList) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
-                        )
-                        if (!state.canBulkList) {
-                            Icon(
-                                Icons.Filled.Lock,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(12.dp).align(Alignment.TopEnd),
-                            )
-                        }
-                    }
+                // 並びは iOS と同じ: 削除・コンディション・CSV・出品。
+                BarButton(width = 25.dp, height = 44.dp, enabled = canAct, onClick = viewModel::requestDelete) {
+                    BarIcon(IosIcons.Trash, stringResource(R.string.purchase_delete_selected), if (canAct) colors.red else SystemGray)
                 }
+                ConditionMenuButton(enabled = canAct, tint = actionTint, onSelect = viewModel::changeCondition)
                 // CSV は端末内で完結するので、Pro でなくても使える。
-                IconButton(onClick = viewModel::requestCsvExport, enabled = canAct) {
-                    Icon(
-                        Icons.Filled.TableChart,
-                        contentDescription = stringResource(R.string.purchase_csv_export),
-                        tint = if (canAct) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
-                    )
+                BarButton(width = 30.dp, height = 44.dp, enabled = canAct, onClick = viewModel::requestCsvExport) {
+                    BarIcon(IosIcons.TableCells, stringResource(R.string.purchase_csv_export), actionTint)
+                }
+                // 出品。出品できない状態(Pro でない・連携されていない)では鍵つきで常に押せる(押すと案内)。
+                BarButton(width = 28.dp, height = 44.dp, enabled = !state.canBulkList || canAct, onClick = viewModel::requestBulkList) {
+                    Box {
+                        BarIcon(IosIcons.ShippingBox, stringResource(R.string.purchase_bulk_list), actionTint)
+                        if (!state.canBulkList) LockBadge(13.dp, 4.dp, (-4).dp, Modifier.align(Alignment.TopEnd))
+                    }
                 }
             }
         } else {
@@ -267,116 +268,90 @@ private fun PurchaseContent(state: PurchaseViewModel.UiState, viewModel: Purchas
             )
         }
         SegmentRow(state.segment, viewModel::setSegment)
-        LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
+        LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = bottomInset)) {
             state.linkNotice?.let { notice ->
                 item(key = "notice") {
-                    Text(
+                    PlainNoteRow(
                         stringResource(
                             if (notice == LinkNotice.NEEDS_LINK) R.string.purchase_notice_needs_link else R.string.purchase_notice_needs_relink,
                         ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     )
                 }
             }
             if (state.visible.isEmpty()) {
                 item(key = "none") {
-                    Text(
+                    PlainNoteRow(
                         stringResource(
                             if (state.segment == PurchaseSegment.UNLISTED) R.string.purchase_no_unlisted else R.string.purchase_no_listed,
                         ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     )
                 }
             }
             items(state.visible, key = { it.id }) { item ->
-                SwipeableRow(item, state, viewModel)
-                HorizontalDivider()
+                // 右から左へのスワイプで、確認なしに1件削除する。選択モード中は無効。
+                SwipeRow(
+                    label = stringResource(R.string.products_delete),
+                    description = stringResource(R.string.purchase_swipe_delete),
+                    enabled = !state.isSelecting,
+                    onDelete = { viewModel.removeOne(item.id) },
+                ) {
+                    PurchaseListRow(
+                        item = item,
+                        isSelecting = state.isSelecting,
+                        isSelected = item.id in state.selectedIds,
+                        onClick = { viewModel.onRowTap(item) },
+                        markDimmed = state.showsDeleteConfirm,
+                    )
+                }
+                IosDivider(startPadding = if (state.isSelecting) 118.dp else 78.dp, endPadding = 16.dp)
             }
         }
     }
+}
+
+/** 一覧の中の案内の行(footnote)。 */
+@Composable
+private fun PlainNoteRow(text: String) {
+    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.5.dp)) {
+        IosText(text, style = IosTheme.type.footnote, color = IosTheme.colors.secondaryLabel)
+    }
+    IosDivider(startPadding = 16.dp, endPadding = 16.dp)
 }
 
 @Composable
 private fun SegmentRow(segment: PurchaseSegment, onSelect: (PurchaseSegment) -> Unit) {
-    val options = listOf(
-        PurchaseSegment.UNLISTED to R.string.purchase_segment_unlisted,
-        PurchaseSegment.LISTED to R.string.purchase_segment_listed,
+    val segments = listOf(PurchaseSegment.UNLISTED, PurchaseSegment.LISTED)
+    IosSegmentedControl(
+        options = listOf(stringResource(R.string.purchase_segment_unlisted), stringResource(R.string.purchase_segment_listed)),
+        selectedIndex = segments.indexOf(segment),
+        onSelect = { onSelect(segments[it]) },
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
     )
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-        options.forEachIndexed { index, (value, label) ->
-            SegmentedButton(
-                selected = segment == value,
-                onClick = { onSelect(value) },
-                shape = SegmentedButtonDefaults.itemShape(index, options.size),
-            ) { Text(stringResource(label)) }
-        }
-    }
 }
 
 @Composable
-private fun ConditionMenuButton(enabled: Boolean, onSelect: (ListingConditionType) -> Unit) {
+private fun BarIcon(icon: ImageVector, description: String, tint: Color) {
+    Icon(icon, contentDescription = description, tint = tint, modifier = Modifier.requiredSize(30.dp))
+}
+
+@Composable
+private fun ConditionMenuButton(enabled: Boolean, tint: Color, onSelect: (ListingConditionType) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { expanded = true }, enabled = enabled) {
-            Icon(
-                Icons.Filled.WorkspacePremium,
-                contentDescription = stringResource(R.string.purchase_change_condition),
-                tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
-            )
+        BarButton(width = 22.dp, height = 44.dp, enabled = enabled, onClick = { expanded = true }) {
+            BarIcon(IosIcons.Certificate, stringResource(R.string.purchase_change_condition), tint)
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        IosMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             ListingConditionType.entries.forEach { condition ->
-                DropdownMenuItem(
-                    text = { Text(condition.displayName) },
+                IosMenuItem(
+                    text = condition.displayName,
                     onClick = {
                         expanded = false
                         onSelect(condition)
                     },
+                    showsCheckSlot = false,
                 )
             }
-        }
-    }
-}
-
-/** 右から左へのスワイプで、確認なしに1件削除する。選択モード中は無効。 */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SwipeableRow(item: PurchaseListItem, state: PurchaseViewModel.UiState, viewModel: PurchaseViewModel) {
-    val dismissState = rememberSwipeToDismissBoxState(
-        confirmValueChange = { value ->
-            if (value == SwipeToDismissBoxValue.EndToStart) viewModel.removeOne(item.id)
-            // 消えるのは一覧が更新されたとき。保存に失敗したら元の位置へ戻す。
-            false
-        },
-    )
-    SwipeToDismissBox(
-        state = dismissState,
-        enableDismissFromStartToEnd = false,
-        enableDismissFromEndToStart = !state.isSelecting,
-        backgroundContent = {
-            Box(
-                Modifier.fillMaxSize().background(MaterialTheme.colorScheme.error).padding(horizontal = 20.dp),
-                contentAlignment = Alignment.CenterEnd,
-            ) {
-                Icon(
-                    Icons.Filled.Delete,
-                    contentDescription = stringResource(R.string.purchase_swipe_delete),
-                    tint = MaterialTheme.colorScheme.onError,
-                )
-            }
-        },
-    ) {
-        Box(Modifier.background(MaterialTheme.colorScheme.surface)) {
-            PurchaseListRow(
-                item = item,
-                isSelecting = state.isSelecting,
-                isSelected = item.id in state.selectedIds,
-                onClick = { viewModel.onRowTap(item) },
-            )
         }
     }
 }
