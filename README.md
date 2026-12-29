@@ -15,7 +15,7 @@ Android 版は段階5 まで実装済みです(検索・バーコードと OCR �
 | アプリ名 | セラーレンズ(旧「アマレンズ」、さらに前は「バーコードせどり」。2026-08-14 に改名) |
 | 配信状態 | App Store で公開中。App ID `6801570852` |
 | Bundle ID | `jp.sellira.sellerlens`(`ios/BarcodeSedori/project.yml`) |
-| バージョン | `project.yml` 上は 1.0.5 (build 29、2026-12-29 に TestFlight へアップロード・App Store には未提出)。App Store で公開中なのは 1.0.4 (build 28) |
+| バージョン | `project.yml` 上は 1.0.5 (build 30、2026-12-29 に TestFlight へアップロード・App Store には未提出)。App Store で公開中なのは 1.0.4 (build 28) |
 | 対象OS | iOS 16.0 以上、iPhone 専用(`TARGETED_DEVICE_FAMILY: 1`)、縦向きのみ |
 | 運営 | sellira(LP: https://sellira.jp/sellerlens/ ) |
 | API | https://api.sellira.jp(Cloudflare Workers、Worker 名 `barcode-sedori-api`) |
@@ -539,6 +539,7 @@ LP(sellira.jp、プライバシーポリシー、お知らせページ、お問�
 
 新しいものを上に追記します(日付、1〜2行)。
 
+- 2026-12-29: iOS 1.0.5 (30) を TestFlight へアップロード(グラフの1週間表示と、24時間以上たった保存グラフの取り直しを追加)。
 - 2026-12-29: Android の versionCode 4(1.0.0)を Play Console の内部テストで公開(テスター1人、未審査)。エラーは無し、警告は1件(ネイティブコードのデバッグ シンボル)。実機での確認はまだ。
 - 2026-12-29: Android の番号を versionCode 4(1.0.0)に上げた。中身はグラフの「1週間」と24時間での取り直し、リンクボタンの折り返しとカメラの許可の案内の文字切れの修正。内部テストへの公開はまだ。
 - 2026-12-29: iOS版・Android版のグラフに「1週間」を追加。あわせて、端末に保存したグラフが検索でも期限なしに使われ古いまま表示される不具合を直した(受け取りから24時間で取り直す。Keepa トークンの節約のためサーバー側は6時間のまま)。iOS 1.0.5(29)・Android versionCode 3 には未反映。
