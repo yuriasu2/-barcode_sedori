@@ -41,7 +41,8 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import jp.sellira.sellerlens.ui.theme.IosTheme
 
-private val PhraseBreak = LineBreak(LineBreak.Strategy.Simple, LineBreak.Strictness.Strict, LineBreak.WordBreak.Phrase)
+/** iOS の短い日本語の説明と同じく、文節の切れ目で折り返す。 */
+internal val PhraseBreak = LineBreak(LineBreak.Strategy.Simple, LineBreak.Strictness.Strict, LineBreak.WordBreak.Phrase)
 
 enum class IosAlertRole { Default, Cancel, Destructive }
 

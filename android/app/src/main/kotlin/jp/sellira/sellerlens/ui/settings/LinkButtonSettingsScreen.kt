@@ -1,29 +1,21 @@
 package jp.sellira.sellerlens.ui.settings
 
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.Typeface
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,17 +24,33 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.res.ResourcesCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import jp.sellira.sellerlens.R
 import jp.sellira.sellerlens.models.LinkButtonKind
 import jp.sellira.sellerlens.store.SettingsStore
+import jp.sellira.sellerlens.ui.ios.IosIcons
+import jp.sellira.sellerlens.ui.ios.IosNoteRow
+import jp.sellira.sellerlens.ui.ios.IosSection
+import jp.sellira.sellerlens.ui.ios.IosText
+import jp.sellira.sellerlens.ui.ios.IosToggleRow
+import jp.sellira.sellerlens.ui.ios.LocalIosRowPadding
+import jp.sellira.sellerlens.ui.ios.iosDividerInset
 import jp.sellira.sellerlens.ui.links.LinkButtonStyle
+import jp.sellira.sellerlens.ui.theme.IosTheme
 
 /** リンクボタン設定。設定タブの中の下位画面(iOS 版 LinkButtonSettingsView)。 */
 @Composable
@@ -56,119 +64,93 @@ fun LinkButtonSettingsScreen(settings: SettingsStore, onBack: () -> Unit, modifi
     var selected by remember { mutableStateOf(selection.selected) }
     val byModelNumber by settings.linkSearchByModelNumber.collectAsStateWithLifecycle()
 
-    Column(modifier = modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
+    val colors = IosTheme.colors
+    val padding = LocalIosRowPadding.current
+    SettingsSubScreen(stringResource(R.string.link_settings_title), onBack, modifier) {
+        IosSection(
+            header = stringResource(R.string.link_settings_header),
+            footer = stringResource(R.string.link_settings_footer, selected.size),
+            topSpacing = 0.dp,
+            footerPhraseBreak = true,
         ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.products_back))
-            }
-            Text(
-                text = stringResource(R.string.link_settings_title),
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.weight(1f).padding(end = 48.dp),
-                textAlign = TextAlign.Center,
-            )
-        }
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.link_settings_header),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(bottom = 8.dp),
-            )
             LinkButtonKind.entries.forEach { kind ->
                 val isSelected = kind in selected
                 val enabled = selection.isEnabled(kind)
                 Row(
                     modifier = Modifier
+                        // 下の線は名前の左端から。
+                        .iosDividerInset(padding + 32.dp)
                         .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .clickable(enabled = enabled) {
+                        .clickable(enabled = enabled, role = Role.Button) {
                             selection.toggle(kind)?.let(settings::setLinkButtons)
                             selected = selection.selected
                             savedWires = selected.joinToString(",") { it.wire }
-                        },
+                        }
+                        .heightIn(min = 53.9.dp)
+                        // 選べない行は全体を薄くする。
+                        .alpha(if (enabled) 1f else 0.5f)
+                        .padding(horizontal = padding, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Swatch(kind)
-                    Text(
-                        text = kind.displayName,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
-                        modifier = Modifier.weight(1f),
-                    )
+                    Spacer(Modifier.width(8.dp))
+                    IosText(kind.displayName, style = IosTheme.type.body, color = colors.label, modifier = Modifier.weight(1f))
                     if (isSelected) {
-                        Icon(
-                            Icons.Filled.Check,
-                            contentDescription = stringResource(R.string.link_settings_selected),
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
+                        Spacer(Modifier.width(8.dp))
+                        Icon(IosIcons.Checkmark, contentDescription = stringResource(R.string.link_settings_selected), tint = colors.tint)
                     }
                 }
             }
-            Text(
-                text = stringResource(R.string.link_settings_footer, selected.size),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 8.dp, bottom = 24.dp),
+        }
+        IosSection {
+            IosToggleRow(
+                stringResource(R.string.link_settings_model_number),
+                byModelNumber,
+                { settings.setLinkSearchByModelNumber(it) },
             )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .toggleable(
-                        value = byModelNumber,
-                        role = Role.Switch,
-                        onValueChange = { settings.setLinkSearchByModelNumber(it) },
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    stringResource(R.string.link_settings_model_number),
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.weight(1f),
-                )
-                Switch(checked = byModelNumber, onCheckedChange = null)
-            }
-            Text(
-                text = stringResource(R.string.link_settings_model_number_note),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp, bottom = 24.dp),
-            )
+            IosNoteRow(stringResource(R.string.link_settings_model_number_note), phraseBreak = true)
         }
     }
 }
 
-/** 結果カードのボタンの縮小見本(24dp、角丸6、地色のベタ塗り)。 */
+/** 結果カードのボタンの縮小見本(24dp、角丸6、地色のベタ塗り)。文字は字面が枠の中央に来るように置く。 */
 @Composable
 private fun Swatch(kind: LinkButtonKind) {
+    val foreground = LinkButtonStyle.foreground(kind)
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val label = kind.label
     Box(
         modifier = Modifier
             .size(24.dp)
             .clip(RoundedCornerShape(6.dp))
-            .background(LinkButtonStyle.background(kind)),
+            .background(LinkButtonStyle.background(kind))
+            // 読み上げは今までどおり、ボタンの短い文字を読む。
+            .semantics { text = AnnotatedString(label) },
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = kind.label,
-            color = LinkButtonStyle.foreground(kind),
-            fontSize = (LinkButtonStyle.fontSizeSp(kind) * SWATCH_SCALE).sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-        )
+        if (kind == LinkButtonKind.PURCHASE) {
+            Icon(IosIcons.CartBadgePlus, contentDescription = null, tint = foreground, modifier = Modifier.size(20.dp))
+        } else {
+            val paint = remember(kind, density) {
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    val base = if (label.all { it.code < 128 }) 13f else 11f
+                    val scale = if (kind == LinkButtonKind.AMAZON || kind == LinkButtonKind.MERCARI) 1.3f else 1f
+                    textSize = with(density) { (base * scale).sp.toPx() }
+                    textAlign = Paint.Align.CENTER
+                    typeface = when (kind) {
+                        LinkButtonKind.YAHOO_SHOPPING -> Typeface.create(Typeface.SERIF, Typeface.BOLD)
+                        else -> ResourcesCompat.getFont(context, R.font.inter_bold)
+                    }
+                }
+            }
+            val argb = foreground.toArgb()
+            Canvas(Modifier.size(24.dp)) {
+                val bounds = Rect()
+                paint.getTextBounds(label, 0, label.length, bounds)
+                paint.color = argb
+                drawContext.canvas.nativeCanvas.drawText(label, size.width / 2, size.height / 2 - bounds.exactCenterY(), paint)
+            }
+        }
     }
 }
-
-/** 結果カードのボタンより小さく描くための倍率(24dp の枠に収める)。 */
-private const val SWATCH_SCALE = 0.65f

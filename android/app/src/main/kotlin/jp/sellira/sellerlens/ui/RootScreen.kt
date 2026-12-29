@@ -1,5 +1,6 @@
 package jp.sellira.sellerlens.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -154,7 +155,16 @@ fun RootScreen(container: AppContainer) {
                         )
                         1 -> ProductsTab(container, contentModifier)
                         2 -> PurchaseTab(container, contentModifier)
-                        else -> SettingsTab(container, contentModifier)
+                        // 設定タブは下部タブの下まで流す(末尾の余白は画面の中で付ける)。状態バーの裏も一覧と同じ灰色。
+                        else -> SettingsTab(
+                            container,
+                            Modifier
+                                .background(IosTheme.colors.groupedBackground)
+                                .windowInsetsPadding(
+                                    WindowInsets.systemBars.union(WindowInsets.displayCutout)
+                                        .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                                ),
+                        )
                     }
                 }
                 if (!tabBarState.isHidden && !imeVisible) {

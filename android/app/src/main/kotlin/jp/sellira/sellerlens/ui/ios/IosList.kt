@@ -76,6 +76,7 @@ fun IosSection(
     footer: String? = null,
     topSpacing: Dp = if (header != null) 17.7.dp else 35.dp,
     rowPadding: Dp = LocalIosRowPadding.current,
+    footerPhraseBreak: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     Column(modifier = modifier.fillMaxWidth().padding(top = topSpacing)) {
@@ -83,7 +84,7 @@ fun IosSection(
         CompositionLocalProvider(LocalIosRowPadding provides rowPadding) {
             IosCard(Modifier.padding(horizontal = 16.dp), content)
         }
-        if (footer != null) IosSectionFooter(footer, rowPadding)
+        if (footer != null) IosSectionFooter(footer, rowPadding, footerPhraseBreak)
     }
 }
 
@@ -106,10 +107,10 @@ fun IosSectionHeader(text: String, rowPadding: Dp = LocalIosRowPadding.current) 
 }
 
 @Composable
-fun IosSectionFooter(text: String, rowPadding: Dp = LocalIosRowPadding.current) {
+fun IosSectionFooter(text: String, rowPadding: Dp = LocalIosRowPadding.current, phraseBreak: Boolean = false) {
     IosText(
         text,
-        style = IosTheme.type.footnote,
+        style = IosTheme.type.footnote.let { if (phraseBreak) it.copy(lineBreak = PhraseBreak) else it },
         color = IosTheme.colors.secondaryLabel,
         modifier = Modifier.fillMaxWidth().padding(start = 16.dp + rowPadding, end = 16.dp + rowPadding, top = 8.dp),
     )

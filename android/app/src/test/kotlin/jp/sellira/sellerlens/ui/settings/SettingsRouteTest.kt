@@ -6,13 +6,14 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 
 class SettingsRouteTest {
-    @Test fun onlyLinkButtonsDoesNotRequirePro() {
-        assertFalse(SettingsRoute.LINK_BUTTONS.requiresPro)
-        SettingsRoute.entries.filter { it != SettingsRoute.LINK_BUTTONS }.forEach { assertTrue(it.name, it.requiresPro) }
+    @Test fun onlyLinkButtonsAndAmazonLinkDoNotRequirePro() {
+        val free = listOf(SettingsRoute.LINK_BUTTONS, SettingsRoute.AMAZON_LINK)
+        free.forEach { assertFalse(it.name, it.requiresPro) }
+        SettingsRoute.entries.filter { it !in free }.forEach { assertTrue(it.name, it.requiresPro) }
     }
 
     @Test fun hasTheFourListingRoutes() {
         val names = SettingsRoute.entries.map { it.name }
-        assertEquals(listOf("LINK_BUTTONS", "KEEPA_LINK", "PROFIT_ALERT", "LISTING_TEMPLATES", "SKU_FORMAT", "SHIPPING_PRESETS", "SUPPLIERS"), names)
+        assertEquals(listOf("LINK_BUTTONS", "KEEPA_LINK", "PROFIT_ALERT", "LISTING_TEMPLATES", "SKU_FORMAT", "SHIPPING_PRESETS", "SUPPLIERS", "AMAZON_LINK"), names)
     }
 }

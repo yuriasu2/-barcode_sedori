@@ -1,27 +1,8 @@
 package jp.sellira.sellerlens.ui.settings
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -30,25 +11,28 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import jp.sellira.sellerlens.R
 import jp.sellira.sellerlens.models.ProfitAlertInput
 import jp.sellira.sellerlens.models.ProfitAlertSettings
 import jp.sellira.sellerlens.models.ProfitAlertTarget
 import jp.sellira.sellerlens.store.SettingsStore
+import jp.sellira.sellerlens.ui.common.GroupedNumberTransformation
+import jp.sellira.sellerlens.ui.ios.IosIcons
+import jp.sellira.sellerlens.ui.ios.IosMenu
+import jp.sellira.sellerlens.ui.ios.IosMenuItem
+import jp.sellira.sellerlens.ui.ios.IosRow
+import jp.sellira.sellerlens.ui.ios.IosSection
+import jp.sellira.sellerlens.ui.ios.IosText
+import jp.sellira.sellerlens.ui.ios.IosTextFieldRow
+import jp.sellira.sellerlens.ui.ios.IosToggleRow
+import jp.sellira.sellerlens.ui.theme.IosTheme
 
 /**
  * 利益アラートの設定。設定タブの中の下位画面(iOS 版 ProfitAlertSettingsView)。
@@ -59,110 +43,86 @@ fun ProfitAlertSettingsScreen(settings: SettingsStore, onBack: () -> Unit, modif
     val alert by settings.profitAlert.collectAsStateWithLifecycle()
     val on = alert.enabled
     fun update(transform: (ProfitAlertSettings) -> ProfitAlertSettings) = settings.updateProfitAlert(transform)
-    val focus = LocalFocusManager.current
 
-    Column(modifier = modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // 戻る前にフォーカスを外し、入力中の値を確定させる。
-            IconButton(onClick = {
-                focus.clearFocus()
-                onBack()
-            }) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.products_back))
-            }
-            Text(
-                text = stringResource(R.string.profit_alert_title),
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.weight(1f).padding(end = 48.dp),
-                textAlign = TextAlign.Center,
-            )
+    SettingsSubScreen(stringResource(R.string.profit_alert_title), onBack, modifier) {
+        IosSection {
+            AlertToggle(R.string.profit_alert_enable, alert.enabled, true) { v -> update { it.copy(enabled = v) } }
+            AlertToggle(R.string.profit_alert_haptics, alert.hapticsEnabled, on) { v -> update { it.copy(hapticsEnabled = v) } }
         }
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .imePadding()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-        ) {
-            SettingsSwitchRow(stringResource(R.string.profit_alert_enable), alert.enabled, { v -> update { it.copy(enabled = v) } })
-            SettingsSwitchRow(stringResource(R.string.profit_alert_haptics), alert.hapticsEnabled, { v -> update { it.copy(hapticsEnabled = v) } }, enabled = on)
-
-            Section(R.string.profit_alert_section_rank)
-            SettingsSwitchRow(stringResource(R.string.profit_alert_rank_enable), alert.rankEnabled, { v -> update { it.copy(rankEnabled = v) } }, enabled = on)
+        IosSection(header = stringResource(R.string.profit_alert_section_rank)) {
+            AlertToggle(R.string.profit_alert_rank_enable, alert.rankEnabled, on) { v -> update { it.copy(rankEnabled = v) } }
             NumberRow(R.string.profit_alert_rank_label, R.string.profit_alert_rank_suffix, alert.rankThreshold, on) { v -> update { it.copy(rankThreshold = v) } }
-
-            Section(R.string.profit_alert_section_margin)
-            SettingsSwitchRow(stringResource(R.string.profit_alert_margin_enable), alert.marginEnabled, { v -> update { it.copy(marginEnabled = v) } }, enabled = on)
+        }
+        IosSection(header = stringResource(R.string.profit_alert_section_margin)) {
+            AlertToggle(R.string.profit_alert_margin_enable, alert.marginEnabled, on) { v -> update { it.copy(marginEnabled = v) } }
             NumberRow(R.string.profit_alert_cost_label, null, alert.purchaseCost, on) { v -> update { it.copy(purchaseCost = v) } }
             NumberRow(R.string.profit_alert_margin_label, R.string.profit_alert_margin_suffix, alert.marginThreshold, on) { v -> update { it.copy(marginThreshold = v) } }
-
-            Section(R.string.profit_alert_section_sellers)
-            SettingsSwitchRow(stringResource(R.string.profit_alert_sellers_enable), alert.sellerCountEnabled, { v -> update { it.copy(sellerCountEnabled = v) } }, enabled = on)
+        }
+        IosSection(
+            header = stringResource(R.string.profit_alert_section_sellers),
+            footer = stringResource(R.string.profit_alert_sellers_note),
+            footerPhraseBreak = true,
+        ) {
+            AlertToggle(R.string.profit_alert_sellers_enable, alert.sellerCountEnabled, on) { v -> update { it.copy(sellerCountEnabled = v) } }
             NumberRow(R.string.profit_alert_sellers_new, R.string.profit_alert_sellers_suffix, alert.sellerCountNewThreshold, on) { v -> update { it.copy(sellerCountNewThreshold = v) } }
             NumberRow(R.string.profit_alert_sellers_used, R.string.profit_alert_sellers_suffix, alert.sellerCountUsedThreshold, on) { v -> update { it.copy(sellerCountUsedThreshold = v) } }
-            Note(R.string.profit_alert_sellers_note)
-
-            Section(R.string.profit_alert_section_target)
-            listOf(
-                ProfitAlertTarget.NEW to R.string.profit_alert_target_new,
-                ProfitAlertTarget.USED to R.string.profit_alert_target_used,
-                ProfitAlertTarget.BOTH to R.string.profit_alert_target_both,
-            ).forEach { (target, label) ->
-                TargetRow(stringResource(label), alert.targetCondition == target, on) { update { it.copy(targetCondition = target) } }
-            }
-            Note(R.string.profit_alert_target_note)
-
-            Section(R.string.profit_alert_section_premium)
-            SettingsSwitchRow(stringResource(R.string.profit_alert_list_price_enable), alert.listPriceEnabled, { v -> update { it.copy(listPriceEnabled = v) } }, enabled = on)
+        }
+        IosSection(
+            header = stringResource(R.string.profit_alert_section_target),
+            footer = stringResource(R.string.profit_alert_target_note),
+            footerPhraseBreak = true,
+        ) {
+            TargetRow(alert.targetCondition, on) { target -> update { it.copy(targetCondition = target) } }
+        }
+        IosSection(header = stringResource(R.string.profit_alert_section_premium)) {
+            AlertToggle(R.string.profit_alert_list_price_enable, alert.listPriceEnabled, on) { v -> update { it.copy(listPriceEnabled = v) } }
         }
     }
 }
 
+/** 使えないときも、iOS と同じく文字は薄くしない(スイッチだけ薄くなる)。 */
 @Composable
-private fun Section(title: Int) {
-    Text(
-        text = stringResource(title),
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(top = 24.dp, bottom = 4.dp),
-    )
+private fun AlertToggle(label: Int, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    IosToggleRow(stringResource(label), checked, onChange, enabled = enabled, dimsLabelWhenDisabled = false)
 }
 
+/** 対象コンディション(iOS の Picker と同じく、今の値と上下の山形。押すとメニュー)。 */
 @Composable
-private fun Note(text: Int) {
-    Text(
-        text = stringResource(text),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = 4.dp),
+private fun TargetRow(selected: ProfitAlertTarget, enabled: Boolean, onSelect: (ProfitAlertTarget) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val options = listOf(
+        ProfitAlertTarget.NEW to R.string.profit_alert_target_new,
+        ProfitAlertTarget.USED to R.string.profit_alert_target_used,
+        ProfitAlertTarget.BOTH to R.string.profit_alert_target_both,
     )
-}
-
-@Composable
-private fun TargetRow(label: String, selected: Boolean, enabled: Boolean, onSelect: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        RadioButton(selected = selected, onClick = null, enabled = enabled)
-        Text(
-            label,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.38f),
-        )
-    }
+    val colors = IosTheme.colors
+    val valueColor = if (enabled) colors.secondaryLabel else colors.tertiaryLabel
+    IosRow(
+        label = stringResource(R.string.profit_alert_section_target),
+        enabled = enabled,
+        dimsWhenDisabled = false,
+        onClick = { open = true },
+        trailing = {
+            IosText(stringResource(options.first { it.first == selected }.second), style = IosTheme.type.body, color = valueColor)
+            Icon(IosIcons.ChevronUpDown, contentDescription = null, tint = valueColor)
+            IosMenu(expanded = open, onDismissRequest = { open = false }) {
+                options.forEach { (target, label) ->
+                    IosMenuItem(
+                        stringResource(label),
+                        onClick = {
+                            open = false
+                            onSelect(target)
+                        },
+                        selected = target == selected,
+                    )
+                }
+            }
+        },
+    )
 }
 
 /**
- * ラベル + 数値の入力欄 + 単位。入力のたびに数字だけ・9桁までに整え、
+ * ラベル + 数値の入力欄(右寄せ、3桁区切り) + 単位。入力のたびに数字だけ・9桁までに整え、
  * フォーカスが外れたとき、キーボードの「完了」、画面を離れるときに確定して保存する(空なら直前の値のまま)。
  */
 @Composable
@@ -182,47 +142,22 @@ private fun NumberRow(label: Int, suffix: Int?, value: Int, enabled: Boolean, on
     // 入力中に画面を離れても確定する。
     DisposableEffect(Unit) { onDispose { if (hadFocus) commit() } }
 
-    Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(
-            stringResource(label),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.38f),
-            modifier = Modifier.weight(1f),
-        )
-        OutlinedTextField(
-            value = text,
-            onValueChange = { text = ProfitAlertInput.sanitize(it) },
-            enabled = enabled,
-            singleLine = true,
-            textStyle = TextStyle.Default.merge(MaterialTheme.typography.bodyLarge).copy(textAlign = TextAlign.End),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
-            modifier = Modifier
-                .width(120.dp)
-                .onFocusChanged {
-                    if (it.isFocused) {
-                        hadFocus = true
-                    } else if (hadFocus) {
-                        hadFocus = false
-                        commit()
-                    }
-                },
-        )
-        // 単位の無い行も単位と同じ幅の空きを取り、入力欄の左端・右端をほかの行とそろえる(3文字の全角の単位はどれも同じ幅)。
-        // 空きは見えず、読み上げにも出さない。
-        Text(
-            stringResource(suffix ?: R.string.profit_alert_margin_suffix),
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (suffix != null) {
-                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.38f)
-            } else {
-                Color.Transparent
-            },
-            modifier = if (suffix != null) Modifier else Modifier.clearAndSetSemantics { },
-        )
-    }
+    IosTextFieldRow(
+        value = text,
+        onValueChange = { text = ProfitAlertInput.sanitize(it) },
+        label = stringResource(label),
+        suffix = suffix?.let { stringResource(it) },
+        enabled = enabled,
+        visualTransformation = GroupedNumberTransformation,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+        fieldModifier = Modifier.onFocusChanged {
+            if (it.isFocused) {
+                hadFocus = true
+            } else if (hadFocus) {
+                hadFocus = false
+                commit()
+            }
+        },
+    )
 }

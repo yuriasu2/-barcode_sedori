@@ -55,6 +55,7 @@ fun IosRow(
     enabled: Boolean = true,
     onClick: (() -> Unit)? = null,
     endPadding: Dp = LocalIosRowPadding.current,
+    dimsWhenDisabled: Boolean = true,
 ) {
     val colors = IosTheme.colors
     val padding = LocalIosRowPadding.current
@@ -73,7 +74,7 @@ fun IosRow(
             Box(Modifier.size(LeadingSlot), contentAlignment = Alignment.Center) { leading() }
             Spacer(Modifier.width(LeadingGap))
         }
-        IosText(label, style = IosTheme.type.body, color = if (enabled) color else color.copy(alpha = 0.3f), modifier = Modifier.weight(1f))
+        IosText(label, style = IosTheme.type.body, color = if (enabled || !dimsWhenDisabled) color else color.copy(alpha = 0.3f), modifier = Modifier.weight(1f))
         if (trailing != null) {
             Spacer(Modifier.width(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), content = trailing)
@@ -116,10 +117,13 @@ fun IosButtonRow(
     enabled: Boolean = true,
     leading: (@Composable () -> Unit)? = null,
 ) {
+    // iOS の List の中の使えないボタンは、色によらず灰色になる。
+    val active = color.takeOrElse { IosTheme.colors.tint }
     IosRow(
         label = text,
         modifier = modifier,
-        labelColor = color.takeOrElse { IosTheme.colors.tint },
+        labelColor = if (enabled) active else IosTheme.colors.tertiaryLabel,
+        dimsWhenDisabled = false,
         leading = leading,
         enabled = enabled,
         onClick = onClick,
@@ -135,9 +139,12 @@ fun IosToggleRow(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     leading: (@Composable () -> Unit)? = null,
+    dimsLabelWhenDisabled: Boolean = true,
 ) {
     IosRow(
         label = label,
+        enabled = enabled,
+        dimsWhenDisabled = dimsLabelWhenDisabled,
         modifier = modifier.toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange),
         leading = leading,
         // iOS のスイッチは右の余白へ 2dp はみ出す。
@@ -218,7 +225,13 @@ fun IosTextFieldRow(
 
 /** カードの中の小さい注意書き(footnote)。 */
 @Composable
-fun IosNoteRow(text: String, modifier: Modifier = Modifier, color: Color = Color.Unspecified, icon: ImageVector? = null) {
+fun IosNoteRow(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified,
+    icon: ImageVector? = null,
+    phraseBreak: Boolean = false,
+) {
     val colors = IosTheme.colors
     val padding = LocalIosRowPadding.current
     val tint = color.takeOrElse { colors.secondaryLabel }
@@ -228,13 +241,14 @@ fun IosNoteRow(text: String, modifier: Modifier = Modifier, color: Color = Color
             .then(modifier)
             .fillMaxWidth()
             .heightIn(min = IosRowMinHeight)
-            .padding(horizontal = padding, vertical = 8.dp),
+            .padding(horizontal = padding, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
             Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
         }
-        IosText(text, style = IosTheme.type.footnote, color = tint)
+        val style = IosTheme.type.footnote
+        IosText(text, style = if (phraseBreak) style.copy(lineBreak = PhraseBreak) else style, color = tint)
     }
 }

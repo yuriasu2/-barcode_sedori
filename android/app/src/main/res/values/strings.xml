@@ -7,7 +7,6 @@
     <string name="tab_purchase">仕入れ</string>
     <string name="tab_settings">設定</string>
 
-    <string name="settings_title">設定</string>
     <string name="settings_section_server">サーバー設定</string>
     <string name="settings_server_url_label">サーバーURL</string>
     <string name="settings_connection_test">接続テスト</string>
@@ -56,6 +55,7 @@
     <string name="sku_format_edit_caption" tools:ignore="TypographyDashes">自由文字(A-Za-z0-9._-のみ、10文字まで)</string>
     <string name="sku_format_edit_placeholder">例: AMLZ-</string>
     <string name="sku_format_edit_done">完了</string>
+    <string name="sku_format_edit_mode">編集</string>
 
     <string name="shipping_notice">こちらの設定は利益計算や最安値自動計算のために使われます。\n出品の際にこちらの送料が反映されるわけではありません。</string>
     <string name="shipping_section_income">配送料</string>

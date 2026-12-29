@@ -375,6 +375,45 @@ object IosIcons {
         }
     }
 
+    /** 「追加」の行の細い「+」(28dp の枠の中に 17dp)。 */
+    val PlusThin: ImageVector by lazy {
+        icon("PlusThin", 28) { stroke(5f) { moveTo(42f, 17.5f); lineTo(42f, 66.5f); moveTo(17.5f, 42f); lineTo(66.5f, 42f) } }
+    }
+
+    /** 丸プラスの塗り(仕入先の追加。17dp)。 */
+    val PlusCircleFill: ImageVector by lazy {
+        icon("PlusCircleFill", 17) {
+            fill(PathFillType.EvenOdd) {
+                circle(25.5f, 25.5f, 25.5f)
+                plus(25.5f, 25.5f, 12f, 2.6f)
+            }
+        }
+    }
+
+    /** 編集中の行の削除の印(赤い丸に白い横線。22dp)。線は抜き。 */
+    val MinusCircleFill: ImageVector by lazy {
+        icon("MinusCircleFill", 22) {
+            fill(PathFillType.EvenOdd) {
+                circle(33f, 33f, 32f)
+                rect(17f, 30f, 49f, 36f)
+            }
+        }
+    }
+
+    /** 編集中の行の並べ替えの取っ手(3本線。22dp)。 */
+    val DragHandle: ImageVector by lazy {
+        icon("DragHandle", 22) {
+            stroke(4.2f) {
+                for (y in listOf(20f, 33f, 46f)) {
+                    moveTo(5f, y); lineTo(61f, y)
+                }
+            }
+        }
+    }
+
+    /** 未選択の丸(22dp)。 */
+    val Circle: ImageVector by lazy { icon("Circle", 22) { stroke(4f) { circle(33f, 33f, 30f) } } }
+
     // Material のアイコンで十分近いもの。
     val Plus: ImageVector get() = Icons.Filled.Add
     val Lock: ImageVector get() = Icons.Filled.Lock
