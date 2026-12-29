@@ -1,0 +1,334 @@
+package jp.sellira.sellerlens.ui.ios
+
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.NorthEast
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathBuilder
+import androidx.compose.ui.graphics.vector.group
+import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.unit.dp
+import kotlin.math.cos
+import kotlin.math.sin
+
+/**
+ * 自前で描いたアイコン(SF Symbols のデータは使わない)。座標は iOS 実画面の 3px = 1dp で、
+ * 各アイコンの大きさ(dp)のまま使うと iOS と同じ大きさになる。色は Icon の tint で付ける。
+ */
+object IosIcons {
+    /** 下部タブ「検索」。四隅の枠と中の縦線(30dp)。 */
+    val BarcodeViewfinder: ImageVector by lazy {
+        icon("BarcodeViewfinder", 30) {
+            stroke(6f) {
+                moveTo(12f, 31f); lineTo(12f, 23f); arcTo(9f, 9f, 0f, false, true, 21f, 14f); lineTo(28f, 14f)
+                moveTo(57f, 14f); lineTo(64f, 14f); arcTo(9f, 9f, 0f, false, true, 73f, 23f); lineTo(73f, 31f)
+                moveTo(73f, 59f); lineTo(73f, 66f); arcTo(9f, 9f, 0f, false, true, 64f, 75f); lineTo(57f, 75f)
+                moveTo(28f, 75f); lineTo(21f, 75f); arcTo(9f, 9f, 0f, false, true, 12f, 66f); lineTo(12f, 59f)
+            }
+            fill {
+                for ((x, w) in listOf(26f to 3f, 32f to 5f, 39f to 3f, 44f to 5f, 50f to 4f, 56f to 2.3f)) {
+                    rect(x, 31f, x + w, 59f)
+                }
+            }
+        }
+    }
+
+    /** 下部タブ「履歴」。箱の塗り(30dp)。 */
+    val ShippingBoxFill: ImageVector by lazy {
+        icon("ShippingBoxFill", 30) {
+            fill {
+                moveTo(33f, 14f); lineTo(43f, 9f); quadTo(46f, 7.5f, 49f, 9f); lineTo(78f, 25f); lineTo(64.5f, 32.5f); close()
+                moveTo(13f, 25f); lineTo(28f, 16.5f); lineTo(60f, 34.5f); lineTo(45.5f, 43f); close()
+                moveTo(11f, 29f); lineTo(43.5f, 47f); lineTo(43.5f, 82f); lineTo(14f, 65f); quadTo(11f, 63f, 11f, 59f); close()
+                moveTo(48f, 47f); lineTo(80f, 29f); lineTo(80f, 59f); quadTo(80f, 63f, 77f, 65f); lineTo(48f, 82f); close()
+            }
+        }
+    }
+
+    /** 箱の線画(一括出品など。30dp)。 */
+    val ShippingBox: ImageVector by lazy {
+        icon("ShippingBox", 30) {
+            stroke(4.6f) {
+                moveTo(42f, 13f); quadTo(45f, 11.5f, 48f, 13f); lineTo(72f, 27f); quadTo(75f, 29f, 75f, 32f)
+                lineTo(75f, 60f); quadTo(75f, 63f, 72f, 65f); lineTo(48f, 79f); quadTo(45f, 80.5f, 42f, 79f)
+                lineTo(18f, 65f); quadTo(15f, 63f, 15f, 60f); lineTo(15f, 32f); quadTo(15f, 29f, 18f, 27f); close()
+                moveTo(16f, 30f); lineTo(45f, 47f); lineTo(74f, 30f)
+                moveTo(45f, 47f); lineTo(45f, 78f)
+                moveTo(30f, 21f); lineTo(60f, 38f)
+            }
+        }
+    }
+
+    /** 下部タブ「仕入れ」。カートの塗り(30dp)。 */
+    val CartFill: ImageVector by lazy { icon("CartFill", 30) { cart() } }
+
+    /** 仕入れリストへの追加。カートと右上の丸プラス(30dp)。 */
+    val CartBadgePlus: ImageVector by lazy {
+        icon("CartBadgePlus", 30) {
+            // 丸の周りはカートを切り抜く(逆向きの円で穴をあける)。
+            group(
+                clipPathData = androidx.compose.ui.graphics.vector.PathData {
+                    rect(0f, 0f, 90f, 90f)
+                    circle(68f, 22f, 23f, clockwise = false)
+                },
+            ) { cart() }
+            fill(PathFillType.EvenOdd) {
+                circle(68f, 22f, 19f)
+                plus(68f, 22f, 10f, 2.5f)
+            }
+        }
+    }
+
+    /** 下部タブ「設定」。歯車の塗り(30dp)。 */
+    val GearFill: ImageVector by lazy {
+        icon("GearFill", 30) {
+            fill(PathFillType.EvenOdd) {
+                fun x(r: Float, deg: Float) = 44f + r * cos(Math.toRadians(deg.toDouble())).toFloat()
+                fun y(r: Float, deg: Float) = 45f + r * sin(Math.toRadians(deg.toDouble())).toFloat()
+                for (i in 0 until 8) {
+                    val a = i * 45f - 90f
+                    if (i == 0) moveTo(x(27f, a - 15f), y(27f, a - 15f)) else lineTo(x(27f, a - 15f), y(27f, a - 15f))
+                    lineTo(x(34f, a - 10.5f), y(34f, a - 10.5f))
+                    quadTo(x(36.5f, a - 9.5f), y(36.5f, a - 9.5f), x(36.3f, a - 5f), y(36.3f, a - 5f))
+                    lineTo(x(36.3f, a + 5f), y(36.3f, a + 5f))
+                    quadTo(x(36.5f, a + 9.5f), y(36.5f, a + 9.5f), x(34f, a + 10.5f), y(34f, a + 10.5f))
+                    lineTo(x(27f, a + 15f), y(27f, a + 15f))
+                    quadTo(x(24f, a + 22.5f), y(24f, a + 22.5f), x(27f, a + 30f), y(27f, a + 30f))
+                }
+                close()
+                circle(44f, 45f, 12f)
+            }
+        }
+    }
+
+    /** 進む行の「>」(7×12dp)。 */
+    val ChevronRight: ImageVector by lazy {
+        icon("ChevronRight", 7f, 12f) { stroke(6f) { moveTo(3f, 3f); lineTo(18f, 18f); lineTo(3f, 33f) } }
+    }
+
+    /** 戻るボタンの「‹」(11×19dp)。 */
+    val ChevronLeft: ImageVector by lazy {
+        icon("ChevronLeft", 11f, 19f) { stroke(8f) { moveTo(29f, 4f); lineTo(4f, 28.5f); lineTo(29f, 53f) } }
+    }
+
+    /** ポップアップで選ぶ値の右の上下の山形(10×14dp)。 */
+    val ChevronUpDown: ImageVector by lazy {
+        icon("ChevronUpDown", 10f, 14f) {
+            stroke(4f) {
+                moveTo(4f, 15f); lineTo(15f, 4f); lineTo(26f, 15f)
+                moveTo(4f, 27f); lineTo(15f, 38f); lineTo(26f, 27f)
+            }
+        }
+    }
+
+    /** チェック(18dp)。 */
+    val Checkmark: ImageVector by lazy {
+        icon("Checkmark", 18) { stroke(6f) { moveTo(3f, 30f); lineTo(21f, 52f); lineTo(51f, 5f) } }
+    }
+
+    /** 丸チェックの塗り(選択の印。22dp)。チェックは抜き。 */
+    val CheckmarkCircleFill: ImageVector by lazy {
+        icon("CheckmarkCircleFill", 22) {
+            fill(PathFillType.EvenOdd) {
+                circle(33f, 33f, 32f)
+                polygon(19f, 35f, 23f, 31f, 28f, 38f, 41f, 19f, 46f, 22f, 29f, 48f, 27f, 48f)
+            }
+        }
+    }
+
+    /** ギザギザ丸のチェック(Pro の印。30×30dp の中に直径 24)。チェックは抜き。 */
+    val CheckmarkSealFill: ImageVector by lazy {
+        icon("CheckmarkSealFill", 30) {
+            translated(-3f, -1f) {
+                fill(PathFillType.EvenOdd) {
+                    moveTo(37f, 19f)
+                    lineTo(44.5f, 11.5f); quadTo(48f, 8.5f, 51.5f, 11.5f); lineTo(59f, 19f)
+                    lineTo(69f, 19f); quadTo(75.5f, 19f, 75.5f, 26f); lineTo(75.5f, 35f)
+                    lineTo(83f, 42.5f); quadTo(86f, 46f, 83f, 49.5f); lineTo(75.5f, 57f)
+                    lineTo(75.5f, 66f); quadTo(75.5f, 73f, 69f, 73f); lineTo(59f, 73f)
+                    lineTo(51.5f, 80.5f); quadTo(48f, 83.5f, 44.5f, 80.5f); lineTo(37f, 73f)
+                    lineTo(27f, 73f); quadTo(21f, 73f, 21f, 66f); lineTo(21f, 57f)
+                    lineTo(13f, 49.5f); quadTo(10f, 46f, 13f, 42.5f); lineTo(21f, 35f)
+                    lineTo(21f, 26f); quadTo(21f, 19f, 27f, 19f); close()
+                    polygon(33f, 49.5f, 37f, 46.5f, 44.5f, 55.5f, 59f, 32.5f, 63f, 35f, 46f, 61.5f, 43f, 61.5f)
+                }
+            }
+        }
+    }
+
+    /** ゴミ箱(30dp)。 */
+    val Trash: ImageVector by lazy {
+        icon("Trash", 30) {
+            translated(-2f, -2f) {
+                stroke(4.6f) {
+                    moveTo(18f, 26f); lineTo(76f, 26f)
+                    moveTo(36f, 25f); lineTo(36f, 18f); quadTo(36f, 14f, 41f, 14f); lineTo(53f, 14f); quadTo(58f, 14f, 58f, 18f); lineTo(58f, 25f)
+                    moveTo(25f, 28f); lineTo(28f, 75f); quadTo(28.5f, 81f, 35f, 81f); lineTo(59f, 81f); quadTo(65.5f, 81f, 66f, 75f); lineTo(69f, 28f)
+                }
+                stroke(3.6f) {
+                    moveTo(37f, 37f); lineTo(38f, 70f)
+                    moveTo(47f, 37f); lineTo(47f, 70f)
+                    moveTo(57f, 37f); lineTo(56f, 70f)
+                }
+            }
+        }
+    }
+
+    /** 表(30dp)。 */
+    val TableCells: ImageVector by lazy {
+        icon("TableCells", 30) {
+            stroke(4.6f) {
+                roundRect(11f, 18f, 79f, 72f, 7f)
+                moveTo(11f, 36f); lineTo(79f, 36f)
+                moveTo(11f, 54f); lineTo(79f, 54f)
+                moveTo(45f, 18f); lineTo(45f, 72f)
+            }
+        }
+    }
+
+    /** 証明書(出品。30dp)。 */
+    val Certificate: ImageVector by lazy {
+        icon("Certificate", 30) {
+            stroke(4.6f) {
+                moveTo(40f, 64f); lineTo(27f, 64f); quadTo(21f, 64f, 21f, 58f); lineTo(21f, 31f); quadTo(21f, 25f, 27f, 25f)
+                lineTo(63f, 25f); quadTo(69f, 25f, 69f, 31f); lineTo(69f, 58f); quadTo(69f, 62f, 65f, 64f)
+                moveTo(28f, 36f); lineTo(61f, 36f)
+                moveTo(28f, 45f); lineTo(37f, 45f)
+                moveTo(28f, 54f); lineTo(34f, 54f)
+                moveTo(62f, 60f); lineTo(62f, 74f); lineTo(53f, 70f); lineTo(44f, 74f); lineTo(44f, 60f)
+                circle(53f, 53f, 9f)
+            }
+        }
+    }
+
+    /** 折れ線グラフ(軸と右上がりの矢印。順位の印。12×11dp)。 */
+    val ChartLineUptrend: ImageVector by lazy {
+        icon("ChartLineUptrend", 34f / 3, 30f / 3) {
+            stroke(2.6f) {
+                moveTo(1.5f, 1.5f); lineTo(1.5f, 28.5f); lineTo(32.5f, 28.5f)
+                moveTo(3f, 19f); lineTo(10f, 12f); lineTo(18f, 19f); lineTo(28f, 8f)
+            }
+            fill { polygon(22f, 6f, 33.5f, 3f, 31f, 15f) }
+        }
+    }
+
+    /** バーコードの印(小。JAN の前。11×11dp)。 */
+    val BarcodeSmall: ImageVector by lazy {
+        icon("BarcodeSmall", 11f, 11f) {
+            stroke(2.6f) {
+                moveTo(1.5f, 10f); lineTo(1.5f, 6f); quadTo(1.5f, 1.5f, 6f, 1.5f); lineTo(10f, 1.5f)
+                moveTo(23f, 1.5f); lineTo(27f, 1.5f); quadTo(31.5f, 1.5f, 31.5f, 6f); lineTo(31.5f, 10f)
+                moveTo(31.5f, 23f); lineTo(31.5f, 27f); quadTo(31.5f, 31.5f, 27f, 31.5f); lineTo(23f, 31.5f)
+                moveTo(10f, 31.5f); lineTo(6f, 31.5f); quadTo(1.5f, 31.5f, 1.5f, 27f); lineTo(1.5f, 23f)
+            }
+            fill { for (x in listOf(9f, 13f, 17f, 21f)) rect(x, 10f, x + 2f, 23f) }
+        }
+    }
+
+    /** 虫眼鏡(検索欄。20dp)。 */
+    val Magnifier: ImageVector by lazy {
+        icon("Magnifier", 20) {
+            stroke(5.6f) {
+                circle(25f, 25f, 19f)
+                moveTo(39f, 39f); lineTo(53f, 53f)
+            }
+        }
+    }
+
+    /** 丸プラスの線画(30dp)。 */
+    val PlusCircle: ImageVector by lazy {
+        icon("PlusCircle", 30) {
+            stroke(4.6f) {
+                circle(45f, 45f, 32f)
+                moveTo(45f, 30f); lineTo(45f, 60f)
+                moveTo(30f, 45f); lineTo(60f, 45f)
+            }
+        }
+    }
+
+    // Material のアイコンで十分近いもの。
+    val Plus: ImageVector get() = Icons.Filled.Add
+    val Lock: ImageVector get() = Icons.Filled.Lock
+    val Bolt: ImageVector get() = Icons.Filled.Bolt
+    val Warning: ImageVector get() = Icons.Filled.Warning
+    val ArrowUpRight: ImageVector get() = Icons.Filled.NorthEast
+}
+
+private val Ink = SolidColor(Color.Black)
+
+/** 正方形のアイコン。座標は 1dp = 3。 */
+private fun icon(name: String, size: Int, block: ImageVector.Builder.() -> Unit) =
+    icon(name, size.toFloat(), size.toFloat(), block)
+
+private fun icon(name: String, width: Float, height: Float, block: ImageVector.Builder.() -> Unit): ImageVector =
+    ImageVector.Builder(name, width.dp, height.dp, width * 3f, height * 3f).apply(block).build()
+
+private fun ImageVector.Builder.fill(type: PathFillType = PathFillType.NonZero, block: PathBuilder.() -> Unit) {
+    path(fill = Ink, pathFillType = type, pathBuilder = block)
+}
+
+private fun ImageVector.Builder.stroke(width: Float, block: PathBuilder.() -> Unit) {
+    path(
+        stroke = Ink,
+        strokeLineWidth = width,
+        strokeLineCap = StrokeCap.Round,
+        strokeLineJoin = StrokeJoin.Round,
+        pathBuilder = block,
+    )
+}
+
+private fun ImageVector.Builder.translated(x: Float, y: Float, block: ImageVector.Builder.() -> Unit) {
+    group(translationX = x, translationY = y) { block() }
+}
+
+private fun ImageVector.Builder.cart() {
+    stroke(5.6f) {
+        moveTo(8f, 16.5f); lineTo(21f, 16.5f); quadTo(23.5f, 16.5f, 23.8f, 19f); lineTo(27f, 53f)
+        quadTo(27.8f, 61.5f, 35f, 61.5f); lineTo(72f, 61.5f)
+    }
+    fill {
+        moveTo(24f, 22f); lineTo(81.5f, 22f); quadTo(83.5f, 22f, 83.3f, 24f); lineTo(80.5f, 44f)
+        quadTo(79.5f, 52f, 71f, 52f); lineTo(27f, 52f); close()
+        circle(35.5f, 75f, 5.8f)
+        circle(67f, 75f, 5.8f)
+    }
+}
+
+private fun PathBuilder.rect(left: Float, top: Float, right: Float, bottom: Float) {
+    moveTo(left, top); lineTo(right, top); lineTo(right, bottom); lineTo(left, bottom); close()
+}
+
+private fun PathBuilder.roundRect(left: Float, top: Float, right: Float, bottom: Float, r: Float) {
+    moveTo(left + r, top); lineTo(right - r, top); quadTo(right, top, right, top + r)
+    lineTo(right, bottom - r); quadTo(right, bottom, right - r, bottom)
+    lineTo(left + r, bottom); quadTo(left, bottom, left, bottom - r)
+    lineTo(left, top + r); quadTo(left, top, left + r, top); close()
+}
+
+private fun PathBuilder.circle(cx: Float, cy: Float, r: Float, clockwise: Boolean = true) {
+    moveTo(cx - r, cy)
+    arcTo(r, r, 0f, false, clockwise, cx + r, cy)
+    arcTo(r, r, 0f, false, clockwise, cx - r, cy)
+    close()
+}
+
+private fun PathBuilder.plus(cx: Float, cy: Float, half: Float, w: Float) {
+    polygon(
+        cx - w, cy - half, cx + w, cy - half, cx + w, cy - w, cx + half, cy - w, cx + half, cy + w, cx + w, cy + w,
+        cx + w, cy + half, cx - w, cy + half, cx - w, cy + w, cx - half, cy + w, cx - half, cy - w, cx - w, cy - w,
+    )
+}
+
+private fun PathBuilder.polygon(vararg p: Float) {
+    moveTo(p[0], p[1])
+    for (i in 2 until p.size step 2) lineTo(p[i], p[i + 1])
+    close()
+}

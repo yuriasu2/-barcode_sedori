@@ -1,32 +1,31 @@
 package jp.sellira.sellerlens.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Inventory2
-import androidx.compose.material.icons.filled.QrCodeScanner
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.ShoppingCart
-import androidx.compose.material.icons.outlined.Inventory2
-import androidx.compose.material.icons.outlined.QrCodeScanner
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.ShoppingCart
-import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
@@ -38,6 +37,15 @@ import jp.sellira.sellerlens.link.AmazonLinkMessages
 import jp.sellira.sellerlens.ui.common.findActivity
 import jp.sellira.sellerlens.ui.common.launchInAppReview
 import jp.sellira.sellerlens.ui.common.openInBrowser
+import jp.sellira.sellerlens.ui.ios.IosAlert
+import jp.sellira.sellerlens.ui.ios.IosAlertButton
+import jp.sellira.sellerlens.ui.ios.IosIcons
+import jp.sellira.sellerlens.ui.ios.IosTabBar
+import jp.sellira.sellerlens.ui.ios.IosTabBarState
+import jp.sellira.sellerlens.ui.ios.IosTabItem
+import jp.sellira.sellerlens.ui.ios.LocalIosTabBarState
+import jp.sellira.sellerlens.ui.ios.LocalTabBarInset
+import jp.sellira.sellerlens.ui.ios.iosTabBarInsetHeight
 import jp.sellira.sellerlens.ui.link.AmazonLinkScreen
 import jp.sellira.sellerlens.ui.notice.NoticePopup
 import jp.sellira.sellerlens.ui.paywall.PaywallScreen
@@ -49,21 +57,12 @@ import jp.sellira.sellerlens.ui.purchase.PurchaseFormStoreOwner
 import jp.sellira.sellerlens.ui.purchase.PurchaseTab
 import jp.sellira.sellerlens.ui.search.SearchTab
 import jp.sellira.sellerlens.ui.settings.SettingsTab
+import jp.sellira.sellerlens.ui.theme.IosTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private const val FOCUS_RELEASE_DELAY_MS = 150L
 private const val REVIEW_PROMPT_DELAY_MS = 800L
-
-private class TabItem(val labelRes: Int, val icon: ImageVector, val selectedIcon: ImageVector)
-
-/** 左から 検索・履歴・仕入れ・設定(番号 0〜3)。iOS 版 RootTabView と同じ並び。 */
-private val Tabs = listOf(
-    TabItem(R.string.tab_search, Icons.Outlined.QrCodeScanner, Icons.Filled.QrCodeScanner),
-    TabItem(R.string.tab_products, Icons.Outlined.Inventory2, Icons.Filled.Inventory2),
-    TabItem(R.string.tab_purchase, Icons.Outlined.ShoppingCart, Icons.Filled.ShoppingCart),
-    TabItem(R.string.tab_settings, Icons.Outlined.Settings, Icons.Filled.Settings),
-)
 
 @Composable
 fun RootScreen(container: AppContainer) {
@@ -115,36 +114,46 @@ fun RootScreen(container: AppContainer) {
         }
     }
 
-    Scaffold(
-        bottomBar = {
-            NavigationBar {
-                Tabs.forEachIndexed { index, tab ->
-                    val isSelected = index == selected
-                    NavigationBarItem(
-                        selected = isSelected,
-                        onClick = { navigation.selectTab(index) },
-                        icon = {
-                            Icon(
-                                imageVector = if (isSelected) tab.selectedIcon else tab.icon,
-                                contentDescription = null,
-                            )
-                        },
-                        label = { Text(stringResource(tab.labelRes)) },
-                        alwaysShowLabel = true,
+    val tabs = listOf(
+        IosTabItem(stringResource(R.string.tab_search), IosIcons.BarcodeViewfinder),
+        IosTabItem(stringResource(R.string.tab_products), IosIcons.ShippingBoxFill),
+        IosTabItem(stringResource(R.string.tab_purchase), IosIcons.CartFill),
+        IosTabItem(stringResource(R.string.tab_settings), IosIcons.GearFill),
+    )
+    val tabBarState = remember { IosTabBarState() }
+    val density = LocalDensity.current
+    val imeVisible = WindowInsets.ime.getBottom(density) > 0
+    val tabBarInset = if (tabBarState.isHidden) {
+        with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
+    } else {
+        iosTabBarInsetHeight()
+    }
+
+    // 内容は下部タブの下まで描けるように、タブは上に重ねる。
+    CompositionLocalProvider(LocalTabBarInset provides tabBarInset, LocalIosTabBarState provides tabBarState) {
+        Surface(modifier = Modifier.fillMaxSize(), color = IosTheme.colors.background, contentColor = IosTheme.colors.label) {
+            Box(Modifier.fillMaxSize()) {
+                // まだ下部タブの下まで流す形にしていない画面は、タブの高さの分を下に空ける。
+                val contentModifier = Modifier
+                    .windowInsetsPadding(
+                        WindowInsets.systemBars.union(WindowInsets.displayCutout)
+                            .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
                     )
+                    .padding(bottom = tabBarInset)
+                    .consumeWindowInsets(PaddingValues(bottom = tabBarInset))
+                // タブを切り替えると前のタブは破棄されるので、rememberSaveable の状態(検索欄の入力、設定の下位画面など)を
+                // タブごとに保存して、戻ったときに復元する。
+                saveableStateHolder.SaveableStateProvider(key = selected) {
+                    when (selected) {
+                        0 -> SearchTab(container = container, modifier = contentModifier)
+                        1 -> ProductsTab(container, contentModifier)
+                        2 -> PurchaseTab(container, contentModifier)
+                        else -> SettingsTab(container, contentModifier)
+                    }
                 }
-            }
-        },
-    ) { innerPadding ->
-        val contentModifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding)
-        // タブを切り替えると前のタブは破棄されるので、rememberSaveable の状態(検索欄の入力、設定の下位画面など)を
-        // タブごとに保存して、戻ったときに復元する。
-        saveableStateHolder.SaveableStateProvider(key = selected) {
-            when (selected) {
-                0 -> SearchTab(container = container, modifier = contentModifier)
-                1 -> ProductsTab(container, contentModifier)
-                2 -> PurchaseTab(container, contentModifier)
-                else -> SettingsTab(container, contentModifier)
+                if (!tabBarState.isHidden && !imeVisible) {
+                    IosTabBar(tabs, selected, navigation::selectTab, Modifier.align(Alignment.BottomCenter))
+                }
             }
         }
     }
@@ -193,13 +202,11 @@ fun RootScreen(container: AppContainer) {
 
     // 連携の結果。連携画面が閉じていても(アプリが終了させられた後の戻りでも)出す。
     linkMessage?.let { message ->
-        AlertDialog(
+        IosAlert(
+            title = AmazonLinkMessages.TITLE,
+            message = message,
+            buttons = listOf(IosAlertButton(stringResource(R.string.amazon_link_ok), onClick = container.amazonLink::consumeMessage)),
             onDismissRequest = container.amazonLink::consumeMessage,
-            title = { Text(AmazonLinkMessages.TITLE) },
-            text = { Text(message) },
-            confirmButton = {
-                TextButton(onClick = container.amazonLink::consumeMessage) { Text(stringResource(R.string.amazon_link_ok)) }
-            },
         )
     }
 

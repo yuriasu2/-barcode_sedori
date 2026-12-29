@@ -3,6 +3,11 @@
 
     <!-- デバッグビルドだけ、ローカルの wrangler dev(10.0.2.2 / localhost)へ平文でつなげるようにする。
          API 24 以降は networkSecurityConfig が usesCleartextTraffic より優先される -->
-    <application android:networkSecurityConfig="@xml/network_security_config" />
+    <application android:networkSecurityConfig="@xml/network_security_config">
+        <!-- 共通部品を並べた確認用の画面(デバッグビルドだけ)。起動方法は IosGalleryActivity のコメント -->
+        <activity
+            android:name=".debuggallery.IosGalleryActivity"
+            android:exported="true" />
+    </application>
 
 </manifest>

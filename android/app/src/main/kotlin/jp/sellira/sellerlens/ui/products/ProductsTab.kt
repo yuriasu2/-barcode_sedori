@@ -58,6 +58,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import jp.sellira.sellerlens.AppContainer
 import jp.sellira.sellerlens.R
 import jp.sellira.sellerlens.models.ScanHistoryItem
+import jp.sellira.sellerlens.ui.ios.HideIosTabBar
 import jp.sellira.sellerlens.ui.ads.AdSlotView
 
 /** 履歴タブ。一覧と商品詳細を同じタブの中で切り替える(Navigation Compose は使わない)。 */
@@ -78,6 +79,9 @@ fun ProductsTab(container: AppContainer, modifier: Modifier = Modifier) {
     BackHandler(enabled = state.showsDeleteConfirm || state.detailItem != null || state.isSelecting) {
         viewModel.onBack()
     }
+
+    // 選択モード中は iOS と同じく下部タブを隠す。
+    HideIosTabBar(state.isSelecting)
 
     val detail = state.detailItem
     // 一覧・商品詳細・複数選択のどれでも、いちばん下に広告枠を置く(中身はその上に収める)。

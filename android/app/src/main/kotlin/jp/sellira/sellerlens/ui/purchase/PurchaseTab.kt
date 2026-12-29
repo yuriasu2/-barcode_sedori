@@ -56,6 +56,7 @@ import jp.sellira.sellerlens.R
 import jp.sellira.sellerlens.models.ListingConditionType
 import jp.sellira.sellerlens.models.PurchaseListItem
 import jp.sellira.sellerlens.store.PurchaseListStore
+import jp.sellira.sellerlens.ui.ios.HideIosTabBar
 import jp.sellira.sellerlens.ui.ads.AdSlotView
 import jp.sellira.sellerlens.ui.products.DeleteSelectedButton
 import jp.sellira.sellerlens.ui.products.EmptyState
@@ -77,6 +78,9 @@ fun PurchaseTab(container: AppContainer, modifier: Modifier = Modifier) {
         },
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+    // 選択モード中は iOS と同じく下部タブを隠す。
+    HideIosTabBar(state.isSelecting)
 
     BackHandler(enabled = state.showsListConfirm || state.showsCsvConfirm || state.showsDeleteConfirm || state.isSelecting) { viewModel.onBack() }
 
