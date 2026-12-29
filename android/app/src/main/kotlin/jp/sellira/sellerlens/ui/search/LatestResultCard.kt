@@ -6,18 +6,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -26,6 +21,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import jp.sellira.sellerlens.R
+import jp.sellira.sellerlens.ui.ios.IosIcons
+import jp.sellira.sellerlens.ui.ios.IosText
+import jp.sellira.sellerlens.ui.theme.IosTheme
 import jp.sellira.sellerlens.models.CodeType
 import jp.sellira.sellerlens.models.LinkButtonKind
 import jp.sellira.sellerlens.models.SearchResult
@@ -36,8 +34,6 @@ import jp.sellira.sellerlens.ui.links.LinkButtonsRow
 import jp.sellira.sellerlens.ui.links.LinkUrlBuilder
 import jp.sellira.sellerlens.ui.theme.alertFrame
 import androidx.compose.foundation.layout.padding
-
-private val NotFoundOrange = Color(0xFFF97316)
 
 /**
  * 最新の検索結果のカード。画像(80dp)・タイトル(2行まで)・コード・順位・リンクボタン。
@@ -62,22 +58,24 @@ fun LatestResultCard(
     rakutenAffiliateId: String? = null,
 ) {
     val unresolved = result.codeType == CodeType.UNRESOLVED
+    val colors = IosTheme.colors
     Row(
-        modifier = modifier.fillMaxWidth().then(if (profitAlertTriggered) Modifier.alertFrame().padding(horizontal = 10.dp, vertical = 8.dp) else Modifier),
+        // 利益アラートの枠は中身に重ねる(iOS と同じく余白は足さない)。
+        modifier = modifier.fillMaxWidth().then(if (profitAlertTriggered) Modifier.alertFrame() else Modifier),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.Top,
     ) {
         ProductImage(result.imageUrl)
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (unresolved) {
-                Text(stringResource(R.string.result_not_found), style = MaterialTheme.typography.bodyMedium, color = NotFoundOrange)
+                IosText(stringResource(R.string.result_not_found), style = IosTheme.type.subheadline, color = colors.orange)
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
-                    Text(
+                    IosText(
                         text = result.title ?: stringResource(R.string.result_title_unknown),
                         modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium,
+                        // iOS の日本語2行の行送り(19)に合わせる。
+                        style = IosTheme.type.subheadline.copy(fontWeight = FontWeight.Medium, lineHeight = 19.sp),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -89,8 +87,10 @@ fun LatestResultCard(
             val buttonCount = if (unresolved) 0 else visibleLinkCount(linkKinds, result.asin, keyword, purchaseState)
             CaptionAndLinks(buttonCount = buttonCount) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    CaptionLine(Icons.Filled.QrCodeScanner, scannedCode)
-                    CaptionLine(Icons.AutoMirrored.Filled.ShowChart, Formatters.plainRank(result.salesRank))
+                    CaptionLine(IosIcons.BarcodeSmall, scannedCode)
+                    val rank = result.salesRank
+                    // iOS は順位を3桁区切りで出す(順位が無いときは「ランキング圏外」)。
+                    CaptionLine(IosIcons.ChartLineUptrend, if (rank != null) Formatters.groupedRank(rank) else Formatters.plainRank(null))
                 }
                 if (buttonCount > 0) {
                     LinkButtonsRow(
@@ -100,7 +100,6 @@ fun LatestResultCard(
                         onOpenLink = onOpenLink,
                         purchaseState = purchaseState,
                         onPurchaseTap = onPurchaseTap,
-                        alignEnd = true,
                         rakutenAffiliateId = rakutenAffiliateId,
                     )
                 }
@@ -120,14 +119,12 @@ private fun ListingRestrictedBadge() {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Icon(Icons.Filled.Warning, contentDescription = null, tint = NotFoundOrange, modifier = Modifier.size(18.dp))
-        Text(
+        Icon(Icons.Filled.Warning, contentDescription = null, tint = IosTheme.colors.orange, modifier = Modifier.size(18.dp))
+        IosText(
             text = stringResource(R.string.result_listing_restricted),
-            color = NotFoundOrange,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
+            style = IosTheme.type.caption2.copy(fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold),
+            color = IosTheme.colors.orange,
             maxLines = 1,
-            softWrap = false,
         )
     }
 }
@@ -153,7 +150,7 @@ internal fun linksFitBeside(availablePx: Int, buttonCount: Int, minButtonPx: Int
 /**
  * 情報(コードと順位)とリンクボタンの列を並べる。横に並べてボタンが [MinButtonWidth] を下回る幅しか
  * 残らないとき(狭い画面・大きい文字)は、ボタンの列を情報の下の行へ回し、ボタンが縦長に潰れないようにする。
- * 横に並べるときは、残りの幅を等分し(1個は [jp.sellira.sellerlens.ui.links.MaxButtonWidth] まで)、余った分は右寄せにする。
+ * 横に並べるときは、残りの幅をボタンで等分する。
  */
 @Composable
 private fun CaptionAndLinks(buttonCount: Int, content: @Composable () -> Unit) {
@@ -186,8 +183,9 @@ private fun CaptionAndLinks(buttonCount: Int, content: @Composable () -> Unit) {
 
 @Composable
 private fun CaptionLine(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String) {
+    val color = IosTheme.colors.secondaryLabel
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
-        Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        Icon(icon, contentDescription = null, tint = color)
+        IosText(text, style = IosTheme.type.caption.copy(lineHeight = 14.333.sp), color = color, maxLines = 1)
     }
 }

@@ -4,17 +4,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,9 +19,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import jp.sellira.sellerlens.R
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
+import jp.sellira.sellerlens.ui.ios.IosSearchField
+import jp.sellira.sellerlens.ui.ios.IosText
+import jp.sellira.sellerlens.ui.theme.IosTheme
 
 /**
  * 手入力の検索バー。キーボードは英数字(ISBN-10 の末尾の X を打てるように数字専用にしない)で、
@@ -42,24 +37,17 @@ fun SearchBar(text: String, onTextChange: (String) -> Unit, onSubmit: (String) -
     val focusManager = LocalFocusManager.current
     var focused by remember { mutableStateOf(false) }
     Row(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TextField(
+        IosSearchField(
             value = text,
             onValueChange = onTextChange,
-            modifier = Modifier.weight(1f).onFocusChanged { focused = it.isFocused },
-            placeholder = { Text(stringResource(R.string.search_placeholder), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.search_icon_description)) },
-            singleLine = true,
-            shape = RoundedCornerShape(10.dp),
-            colors = TextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
-                unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
-            ),
+            placeholder = stringResource(R.string.search_placeholder),
+            modifier = Modifier.weight(1f),
+            fieldModifier = Modifier.onFocusChanged { focused = it.isFocused },
+            iconDescription = stringResource(R.string.search_icon_description),
             keyboardOptions = KeyboardOptions(
                 capitalization = KeyboardCapitalization.None,
                 autoCorrectEnabled = false,
@@ -72,12 +60,17 @@ fun SearchBar(text: String, onTextChange: (String) -> Unit, onSubmit: (String) -
             }),
         )
         if (focused) {
-            TextButton(onClick = {
-                onTextChange("")
-                focusManager.clearFocus()
-            }) {
-                Text(stringResource(R.string.search_cancel))
-            }
+            IosText(
+                stringResource(R.string.search_cancel),
+                style = IosTheme.type.body,
+                color = IosTheme.colors.tint,
+                modifier = Modifier
+                    .clickable(role = Role.Button) {
+                        onTextChange("")
+                        focusManager.clearFocus()
+                    }
+                    .padding(end = 8.dp),
+            )
         }
     }
 }

@@ -8,8 +8,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -17,8 +15,9 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import jp.sellira.sellerlens.R
+import jp.sellira.sellerlens.ui.ios.IosText
+import jp.sellira.sellerlens.ui.theme.IosTheme
 
 /** 「価格とランキング」+ ランキング / Amazon / 新品 / 中古。常に全項目を出す。 */
 @Composable
@@ -51,20 +50,21 @@ fun CountChartLegend(modifier: Modifier = Modifier) {
 
 @Composable
 private fun ChartLegend(title: String, items: List<Pair<SeriesKind, String>>, modifier: Modifier) {
-    val dark = isDarkTheme()
-    val onSurface = MaterialTheme.colorScheme.onSurface
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val hGap = 12.dp
+    val dark = IosTheme.colors.isDark
+    val onSurface = IosTheme.colors.label
+    val muted = IosTheme.colors.secondaryLabel
+    val style = IosTheme.type.caption2.copy(fontWeight = FontWeight.Bold)
+    val hGap = 16.dp
     val vGap = 2.dp
     // 1行に収まれば「左に見出し、右に項目」。収まらなければ項目を次の行へ折り返す(各行は右寄せ、見出しは1行目の左)。
     Layout(
-        modifier = modifier.fillMaxWidth().padding(top = 2.dp),
+        modifier = modifier.fillMaxWidth(),
         content = {
-            Text(title, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = muted, maxLines = 1)
+            IosText(title, style = style, color = muted, maxLines = 1)
             for ((kind, label) in items) {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(7.dp).background(seriesColor(kind, dark, onSurface), CircleShape))
-                    Text(label, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = muted, maxLines = 1, softWrap = false)
+                    IosText(label, style = style, color = muted, maxLines = 1)
                 }
             }
         },

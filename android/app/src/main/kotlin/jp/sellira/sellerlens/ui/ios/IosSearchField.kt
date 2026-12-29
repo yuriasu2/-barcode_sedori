@@ -41,6 +41,7 @@ fun IosSearchField(
     modifier: Modifier = Modifier,
     fieldModifier: Modifier = Modifier,
     clearDescription: String? = null,
+    iconDescription: String? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
     keyboardActions: KeyboardActions = KeyboardActions.Default,
 ) {
@@ -64,7 +65,7 @@ fun IosSearchField(
                     .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(IosIcons.Magnifier, contentDescription = null, tint = colors.secondaryLabel)
+                Icon(IosIcons.Magnifier, contentDescription = iconDescription, tint = colors.secondaryLabel)
                 Spacer(Modifier.width(8.dp))
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     if (value.isEmpty()) {

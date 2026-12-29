@@ -1,10 +1,8 @@
 package jp.sellira.sellerlens.ui.chart
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -22,20 +20,20 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.PathEffect
 import jp.sellira.sellerlens.ui.common.Formatters
+import jp.sellira.sellerlens.ui.theme.InterFontFamily
+import jp.sellira.sellerlens.ui.theme.IosTheme
 import java.time.ZoneId
 
-/** 系列の色(ライト / ダーク)。中古は文字色に追従する。 */
+/** 系列の色(ライト / ダーク)。iOS の実画面の .orange / .blue / .green。中古は文字色に追従する。 */
 internal fun seriesColor(kind: SeriesKind, dark: Boolean, onSurface: Color): Color = when (kind) {
-    SeriesKind.AMAZON -> if (dark) Color(0xFFFF9F0A) else Color(0xFFFF9500)
-    SeriesKind.NEW, SeriesKind.NEW_COUNT -> if (dark) Color(0xFF0A84FF) else Color(0xFF007AFF)
+    SeriesKind.AMAZON -> if (dark) Color(0xFFFF9230) else Color(0xFFFF8D28)
+    SeriesKind.NEW, SeriesKind.NEW_COUNT -> if (dark) Color(0xFF0091FF) else Color(0xFF0088FF)
     SeriesKind.USED, SeriesKind.USED_COUNT -> onSurface
     SeriesKind.RANK -> if (dark) Color(0xFF30D158) else Color(0xFF34C759)
     SeriesKind.COLLECTIBLE_COUNT -> Color(0xFF87C7FA)
 }
-
-@Composable
-internal fun isDarkTheme(): Boolean = isSystemInDarkTheme()
 
 private class LabelLayouts(
     val left: List<Pair<AxisLabel, TextLayoutResult>>,
@@ -49,18 +47,23 @@ private class LabelLayouts(
  */
 @Composable
 fun ChartCanvas(model: PlotModel, height: Dp, modifier: Modifier = Modifier) {
-    val dark = isDarkTheme()
-    val onSurface = MaterialTheme.colorScheme.onSurface
-    val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val gridColor = onSurface.copy(alpha = 0.15f)
+    val colorsTheme = IosTheme.colors
+    val dark = colorsTheme.isDark
+    val onSurface = colorsTheme.label
+    val labelColor = colorsTheme.secondaryLabel
+    val gridColor = colorsTheme.plainSeparator
+    // 縦の破線は横の線より薄い。
+    val dashColor = colorsTheme.plainSeparator.copy(alpha = 0.7f)
     val measurer = rememberTextMeasurer()
-    val labelStyle = remember(labelColor) { TextStyle(fontSize = 9.sp, color = labelColor) }
+    // 大きさは iOS の Swift Charts の軸(Y は 9、X は 11)。
+    val labelStyle = remember(labelColor) { TextStyle(fontFamily = InterFontFamily, fontSize = 9.sp, color = labelColor) }
+    val xLabelStyle = remember(labelStyle) { labelStyle.copy(fontSize = 11.sp) }
     val labels = remember(model, labelStyle) {
         val zone = ZoneId.systemDefault()
         LabelLayouts(
             left = model.leftLabels.map { it to measurer.measure(it.text, labelStyle) },
             right = model.rightLabels.map { it to measurer.measure(it.text, labelStyle) },
-            x = GraphMath.xTicks(model.domain).map { it to measurer.measure(Formatters.axisDate(it, zone), labelStyle) },
+            x = chartXTicks(model.domain, zone).map { it to measurer.measure(Formatters.axisDate(it, zone), xLabelStyle) },
         )
     }
     val colors = remember(model, dark, onSurface) {
@@ -73,15 +76,15 @@ fun ChartCanvas(model: PlotModel, height: Dp, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier.fillMaxWidth().height(height).drawWithCache {
             // 大きさ・データ・色が変わったときだけここが走る。スクロール中の再描画は onDrawBehind だけ。
-            val gap = 4.dp.toPx()
-            val leftW = (labels.left.maxOfOrNull { it.second.size.width } ?: 0).let { if (it > 0) it + gap else 0f }
+            val gap = 4.7.dp.toPx()
+            val leftW = (labels.left.maxOfOrNull { it.second.size.width } ?: 0).let { if (it > 0) it + gap + 1.3.dp.toPx() else 0f }
             val rightW = (labels.right.maxOfOrNull { it.second.size.width } ?: 0).let { if (it > 0) it + gap else 0f }
-            val textH = labels.x.firstOrNull()?.second?.size?.height?.toFloat() ?: 0f
+            // 一番上の横線は枠の上端(ラベルは上へはみ出す)。下は X のラベルの分を空ける。
             val plot = Rect(
                 left = leftW,
-                top = textH / 2f + 1.dp.toPx(),
+                top = 0f,
                 right = size.width - rightW,
-                bottom = size.height - textH - 3.dp.toPx(),
+                bottom = size.height - 18.dp.toPx(),
             )
             if (plot.width <= 0f || plot.height <= 0f) return@drawWithCache onDrawBehind { }
             val xSpan = model.domain.endInclusive - model.domain.start
@@ -92,7 +95,7 @@ fun ChartCanvas(model: PlotModel, height: Dp, modifier: Modifier = Modifier) {
             val hLines = (model.leftLabels + model.rightLabels).map { py(it.value) }.distinct()
             val leftAt = labels.left.map { (l, layout) -> layout to Offset(plot.left - gap - layout.size.width, py(l.value) - layout.size.height / 2f) }
             val rightAt = labels.right.map { (l, layout) -> layout to Offset(plot.right + gap, py(l.value) - layout.size.height / 2f) }
-            val xAt = labels.x.map { (t, layout) -> px(t) to (layout to Offset(px(t) + 2.dp.toPx(), plot.bottom + 3.dp.toPx())) }
+            val xAt = labels.x.map { (t, layout) -> px(t) to (layout to Offset(px(t) + 4.dp.toPx(), plot.bottom + 11.dp.toPx() - layout.size.height / 2f)) }
 
             class Built(val line: Path, val area: Path?, val color: Color)
             val built = ArrayList<Built>()
@@ -117,12 +120,15 @@ fun ChartCanvas(model: PlotModel, height: Dp, modifier: Modifier = Modifier) {
             val stroke = Stroke(width = 1.dp.toPx())
 
             onDrawBehind {
-                for (y in hLines) drawLine(gridColor, Offset(plot.left, y), Offset(plot.right, y), 1f)
+                val lineWidth = 0.5.dp.toPx()
+                val dash = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 2.dp.toPx()))
+                for (y in hLines) drawLine(gridColor, Offset(plot.left, y), Offset(plot.right, y), lineWidth)
                 for ((layout, at) in leftAt) drawText(layout, topLeft = at)
                 for ((layout, at) in rightAt) drawText(layout, topLeft = at)
                 for ((x, la) in xAt) {
-                    drawLine(gridColor, Offset(x, plot.top), Offset(x, plot.bottom), 1f)
-                    drawText(la.first, topLeft = la.second)
+                    drawLine(dashColor, Offset(x, plot.top), Offset(x, plot.bottom + 16.dp.toPx()), lineWidth, pathEffect = dash)
+                    // 右端で切れるラベルは出さない(iOS も枠に収まらないものは描かない)。
+                    if (la.second.x + la.first.size.width <= size.width) drawText(la.first, topLeft = la.second)
                 }
                 clipRect(plot.left, plot.top - 1f, plot.right, plot.bottom + 1f) {
                     for (b in built) {

@@ -1,8 +1,6 @@
 package jp.sellira.sellerlens.ui.search
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,10 +10,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
+import androidx.compose.foundation.Image
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.painterResource
+import jp.sellira.sellerlens.ui.ios.IosText
+import jp.sellira.sellerlens.ui.theme.IosTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,25 +49,32 @@ fun ScanModeToggle(
                 modifier = Modifier
                     .weight(1f)
                     .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onSelect(mode) })
-                    .padding(horizontal = 6.dp, vertical = 4.dp)
-                    .then(
-                        if (isSelected) Modifier.border(BorderStroke(1.5.dp, Color.White), RoundedCornerShape(8.dp)) else Modifier,
-                    )
-                    .padding(vertical = 4.dp),
+                    .drawWithContent {
+                        drawContent()
+                        // iOS の stroke は内側の四角(左右6・上下4)の線の上に中心が来る。
+                        if (isSelected) {
+                            drawRoundRect(
+                                color = Color.White,
+                                topLeft = Offset(6.dp.toPx(), 4.dp.toPx()),
+                                size = Size(size.width - 12.dp.toPx(), size.height - 8.dp.toPx()),
+                                cornerRadius = CornerRadius(8.dp.toPx()),
+                                style = Stroke(1.5.dp.toPx()),
+                            )
+                        }
+                    }
+                    .padding(vertical = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
+                    IosText(
                         text = stringResource(if (mode == ScanMode.BARCODE) R.string.scan_mode_barcode else R.string.scan_mode_ocr),
+                        style = IosTheme.type.subheadline.copy(fontWeight = FontWeight.Bold, lineHeight = 18.sp),
                         color = Color.White,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
                     )
                     if (locked) {
-                        Icon(
-                            Icons.Filled.Lock,
+                        Image(
+                            painterResource(R.drawable.lock_icon),
                             contentDescription = stringResource(R.string.scan_mode_locked),
-                            tint = Color.White,
                             modifier = Modifier.size(11.dp),
                         )
                     }

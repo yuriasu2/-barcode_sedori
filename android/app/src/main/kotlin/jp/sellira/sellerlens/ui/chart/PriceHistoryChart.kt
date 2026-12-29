@@ -7,9 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -23,6 +20,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import jp.sellira.sellerlens.R
+import jp.sellira.sellerlens.ui.ios.IosSpinner
+import jp.sellira.sellerlens.ui.ios.IosText
+import jp.sellira.sellerlens.ui.theme.IosTheme
 import jp.sellira.sellerlens.models.GraphData
 import jp.sellira.sellerlens.store.GraphRepository
 
@@ -74,7 +74,7 @@ fun PriceHistoryChart(
     Box(modifier = modifier.fillMaxWidth()) {
         when (val s = state) {
             LoadState.Loading -> Box(Modifier.fillMaxWidth().height(MainHeight), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(strokeWidth = 3.dp)
+                IosSpinner()
             }
             is LoadState.Failed -> Column(
                 modifier = Modifier
@@ -87,15 +87,15 @@ fun PriceHistoryChart(
                 verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(
+                IosText(
                     s.busyMessage ?: stringResource(R.string.graph_failed),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = IosTheme.type.caption,
+                    color = IosTheme.colors.secondaryLabel,
                 )
-                Text(
+                IosText(
                     stringResource(R.string.graph_tap_to_reload),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
+                    style = IosTheme.type.caption2,
+                    color = IosTheme.colors.tint,
                 )
             }
             is LoadState.Loaded -> ChartsBody(s.data, s.now, range)
@@ -109,10 +109,10 @@ private fun ChartsBody(data: GraphData, now: Double, range: GraphRange) {
     val counts = remember(data, now, range) { GraphMath.countPlot(data.series, now, range.days) }
     if (main == null) {
         Box(Modifier.fillMaxWidth().height(MainHeight), contentAlignment = Alignment.Center) {
-            Text(
+            IosText(
                 stringResource(R.string.graph_empty),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = IosTheme.type.caption,
+                color = IosTheme.colors.secondaryLabel,
             )
         }
         return

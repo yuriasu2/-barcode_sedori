@@ -8,9 +8,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -22,6 +20,8 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.SubcomposeAsyncImage
 import coil3.compose.SubcomposeAsyncImageContent
 import jp.sellira.sellerlens.R
+import jp.sellira.sellerlens.ui.ios.IosSpinner
+import jp.sellira.sellerlens.ui.theme.IosTheme
 
 /**
  * 商品画像(既定は 80dp 四方・角丸8)。読み込み中はスピナー、失敗・URL なしは画像アイコン。
@@ -32,7 +32,7 @@ fun ProductImage(url: String?, modifier: Modifier = Modifier, placeholderPadding
     val boxModifier = modifier
         .size(80.dp)
         .clip(RoundedCornerShape(8.dp))
-        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+        .background(IosTheme.colors.secondaryBackground)
     if (url.isNullOrBlank()) {
         ImagePlaceholder(boxModifier, placeholderPadding)
         return
@@ -44,7 +44,7 @@ fun ProductImage(url: String?, modifier: Modifier = Modifier, placeholderPadding
         modifier = boxModifier,
         loading = {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+                IosSpinner()
             }
         },
         error = { ImagePlaceholder(Modifier.fillMaxSize(), placeholderPadding) },
@@ -58,7 +58,7 @@ private fun ImagePlaceholder(modifier: Modifier, padding: Dp) {
         Icon(
             imageVector = Icons.Outlined.Image,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = IosTheme.colors.secondaryLabel,
             modifier = Modifier.padding(padding).fillMaxSize(),
         )
     }

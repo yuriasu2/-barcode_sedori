@@ -14,10 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -28,9 +25,13 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.clip
 import jp.sellira.sellerlens.R
+import jp.sellira.sellerlens.ui.ios.IosIcons
+import jp.sellira.sellerlens.ui.ios.IosText
+import jp.sellira.sellerlens.ui.theme.IosTheme
 
 /** 枠切れオーバーレイのボタン1つ。 */
 data class QuotaAction(
@@ -47,8 +48,7 @@ data class QuotaAction(
 fun QuotaExhaustedOverlay(
     actions: List<QuotaAction>,
     modifier: Modifier = Modifier,
-    bottomReserved: Dp = 0.dp,
-    /** 中身が収まるのに必要な高さ(px。余白を含み、[bottomReserved] は含まない)。呼び出し側が領域をこの高さまで伸ばせるように知らせる。 */
+    /** 中身が収まるのに必要な高さ(px。余白を含む)。呼び出し側が領域をこの高さまで伸ばせるように知らせる。 */
     onContentHeight: (Int) -> Unit = {},
 ) {
     Box(
@@ -58,21 +58,19 @@ fun QuotaExhaustedOverlay(
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {}),
         contentAlignment = Alignment.Center,
     ) {
-        // 中身は下の切替([bottomReserved])より上に収める。収まらないときはその範囲で縦にスクロールする。
+        // iOS と同じく中身はカメラ領域全体の中央(下の切替にも暗幕が掛かる)。収まらないときは縦にスクロールする。
         Column(
             modifier = Modifier
-                .padding(bottom = bottomReserved)
                 .verticalScroll(rememberScrollState())
                 .onSizeChanged { onContentHeight(it.height) }
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(
+            IosText(
                 text = stringResource(R.string.quota_exhausted_title),
+                style = IosTheme.type.headline.copy(fontWeight = FontWeight.Bold),
                 color = Color.White,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
             )
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -84,24 +82,30 @@ fun QuotaExhaustedOverlay(
 
 @Composable
 private fun QuotaActionButton(action: QuotaAction) {
-    val container = if (action.emphasized) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh
-    val content = if (action.emphasized) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    val colors = IosTheme.colors
+    val container = if (action.emphasized) colors.tint else colors.secondaryBackground
+    val content = if (action.emphasized) Color.White else colors.label
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(container, RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(10.dp))
+            .background(container)
             .clickable(enabled = action.enabled, onClick = action.onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(action.icon, contentDescription = null, tint = content)
-        Column(Modifier.weight(1f)) {
-            Text(action.title, color = content, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        Icon(action.icon, contentDescription = null, tint = content, modifier = Modifier.size(20.dp))
+        Column(Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            IosText(action.title, style = IosTheme.type.subheadline.copy(fontWeight = FontWeight.Bold), color = content)
             if (action.subtitle != null) {
-                Text(action.subtitle, color = content.copy(alpha = 0.85f), style = MaterialTheme.typography.labelSmall)
+                IosText(
+                    action.subtitle,
+                    style = IosTheme.type.caption2,
+                    color = if (action.emphasized) Color.White.copy(alpha = 0.85f) else colors.secondaryLabel,
+                )
             }
         }
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = content)
+        Icon(IosIcons.ChevronRight, contentDescription = null, tint = content, modifier = Modifier.size(6.dp, 10.3.dp))
     }
 }

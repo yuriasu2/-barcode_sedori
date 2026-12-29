@@ -5,7 +5,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
+import jp.sellira.sellerlens.ui.ios.IosText
+import jp.sellira.sellerlens.ui.theme.IosTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -44,18 +45,17 @@ fun CooldownPill(notice: CooldownNotice?, hint: String?, onExpire: () -> Unit, m
             .semantics { liveRegion = LiveRegionMode.Polite },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(
+        IosText(
             text = stringResource(R.string.cooldown_remaining, notice.remaining),
+            style = IosTheme.type.subheadline.copy(fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold),
             color = Color.White,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center,
         )
         if (!hint.isNullOrEmpty()) {
-            Text(
+            IosText(
                 text = hint,
+                style = IosTheme.type.caption.copy(lineHeight = 15.sp),
                 color = Color.White.copy(alpha = 0.85f),
-                fontSize = 12.sp,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 2.dp),
             )

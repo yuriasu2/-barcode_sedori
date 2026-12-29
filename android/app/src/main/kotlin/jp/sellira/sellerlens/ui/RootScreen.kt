@@ -145,7 +145,13 @@ fun RootScreen(container: AppContainer) {
                 // タブごとに保存して、戻ったときに復元する。
                 saveableStateHolder.SaveableStateProvider(key = selected) {
                     when (selected) {
-                        0 -> SearchTab(container = container, modifier = contentModifier)
+                        // 検索タブは状態バーと下部タブの下まで流れるので、左右の余白だけを渡す。
+                        0 -> SearchTab(
+                            container = container,
+                            modifier = Modifier.windowInsetsPadding(
+                                WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal),
+                            ),
+                        )
                         1 -> ProductsTab(container, contentModifier)
                         2 -> PurchaseTab(container, contentModifier)
                         else -> SettingsTab(container, contentModifier)

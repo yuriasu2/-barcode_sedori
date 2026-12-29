@@ -13,11 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -29,8 +24,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextAlign
 import jp.sellira.sellerlens.R
+import jp.sellira.sellerlens.ui.ios.IosDivider
+import jp.sellira.sellerlens.ui.ios.IosText
+import jp.sellira.sellerlens.ui.theme.IosTheme
 import java.time.ZoneId
 
 private const val MinValueScale = 0.7f
@@ -53,36 +54,29 @@ fun ProductSummaryHeader(
     dateMillis: Long?,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-        Column {
-            Row(modifier = Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                ProductImage(imageUrl, Modifier.size(88.dp), placeholderPadding = 24.dp)
-                Text(
-                    text = title ?: stringResource(R.string.result_title_unknown),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 4,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            HorizontalDivider()
-            SummaryRow(stringResource(R.string.summary_jan), jan ?: "-", stringResource(R.string.summary_asin), asin ?: "-")
-            HorizontalDivider()
-            SummaryRow(
-                stringResource(R.string.summary_rank), Formatters.groupedRank(salesRank),
-                stringResource(R.string.summary_list_price), Formatters.listPrice(listPrice),
-            )
-            HorizontalDivider()
-            SummaryRow(
-                stringResource(R.string.summary_release_date), Formatters.releaseDate(releaseDate),
-                dateLabel, Formatters.date(dateMillis, ZoneId.systemDefault()),
+    Column(modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(IosTheme.colors.card)) {
+        Row(modifier = Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ProductImage(imageUrl, Modifier.size(88.dp).clip(RoundedCornerShape(10.dp)), placeholderPadding = 24.dp)
+            IosText(
+                text = title ?: stringResource(R.string.result_title_unknown),
+                style = IosTheme.type.subheadline.copy(fontWeight = FontWeight.SemiBold),
+                maxLines = 4,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
         }
+        IosDivider()
+        SummaryRow(stringResource(R.string.summary_jan), jan ?: "-", stringResource(R.string.summary_asin), asin ?: "-")
+        IosDivider()
+        SummaryRow(
+            stringResource(R.string.summary_rank), Formatters.groupedRank(salesRank),
+            stringResource(R.string.summary_list_price), Formatters.listPrice(listPrice),
+        )
+        IosDivider()
+        SummaryRow(
+            stringResource(R.string.summary_release_date), Formatters.releaseDate(releaseDate),
+            dateLabel, Formatters.date(dateMillis, ZoneId.systemDefault()),
+        )
     }
 }
 
@@ -90,7 +84,7 @@ fun ProductSummaryHeader(
 private fun SummaryRow(leftLabel: String, leftValue: String, rightLabel: String, rightValue: String) {
     Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
         SummaryCell(leftLabel, leftValue, Modifier.weight(1f))
-        VerticalDivider(Modifier.fillMaxHeight())
+        Box(Modifier.width(0.5.dp).fillMaxHeight().background(IosTheme.colors.separator))
         SummaryCell(rightLabel, rightValue, Modifier.weight(1f))
     }
 }
@@ -98,10 +92,10 @@ private fun SummaryRow(leftLabel: String, leftValue: String, rightLabel: String,
 @Composable
 private fun SummaryCell(label: String, value: String, modifier: Modifier) {
     Row(
-        modifier = modifier.heightIn(min = 36.dp).padding(horizontal = 10.dp, vertical = 4.dp),
+        modifier = modifier.heightIn(min = 36.dp).padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        IosText(label, style = IosTheme.type.footnote, color = IosTheme.colors.secondaryLabel, maxLines = 1)
         Spacer(Modifier.width(6.dp))
         ShrinkToFitText(value, Modifier.weight(1f))
     }
@@ -111,15 +105,14 @@ private fun SummaryCell(label: String, value: String, modifier: Modifier) {
 @Composable
 private fun ShrinkToFitText(text: String, modifier: Modifier) {
     var scale by remember(text) { mutableFloatStateOf(1f) }
-    Text(
+    val style = IosTheme.type.footnote
+    IosText(
         text = text,
         modifier = modifier,
-        fontSize = (13f * scale).sp,
-        fontWeight = FontWeight.Medium,
+        style = style.copy(fontSize = style.fontSize * scale, fontWeight = FontWeight.Medium, fontFeatureSettings = "palt, tnum"),
         maxLines = 1,
-        softWrap = false,
         overflow = TextOverflow.Ellipsis,
-        textAlign = androidx.compose.ui.text.style.TextAlign.End,
+        textAlign = TextAlign.End,
         onTextLayout = { layout ->
             if (layout.hasVisualOverflow && scale > MinValueScale) scale = (scale - 0.05f).coerceAtLeast(MinValueScale)
         },

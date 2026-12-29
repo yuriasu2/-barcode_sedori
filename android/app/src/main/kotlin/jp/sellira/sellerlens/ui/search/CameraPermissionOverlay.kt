@@ -13,12 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -28,7 +24,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.LineBreak
 import jp.sellira.sellerlens.R
+import jp.sellira.sellerlens.ui.ios.IosIcons
+import jp.sellira.sellerlens.ui.ios.IosText
+import jp.sellira.sellerlens.ui.theme.IosTheme
 
 /**
  * カメラの許可が無いときに、カメラの上へ重ねる案内(黒 75% の背景)。下のカメラ・切替は押せなくなる。
@@ -48,38 +49,40 @@ fun CameraPermissionOverlay(onOpenSettings: () -> Unit, modifier: Modifier = Mod
             verticalArrangement = Arrangement.spacedBy(14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Icon(Icons.Filled.CameraAlt, contentDescription = null, tint = Color.White, modifier = Modifier.size(36.dp))
-            Text(
+            Icon(Icons.Filled.CameraAlt, contentDescription = null, tint = Color.White, modifier = Modifier.size(44.dp))
+            IosText(
                 text = stringResource(R.string.camera_permission_title),
+                style = IosTheme.type.headline.copy(fontWeight = FontWeight.Bold),
                 color = Color.White,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
             )
-            Text(
+            IosText(
                 text = stringResource(R.string.camera_permission_message),
+                // iOS と同じく文節で折り返す(API 33 以降)。
+                style = IosTheme.type.subheadline.copy(
+                    lineBreak = LineBreak(LineBreak.Strategy.Simple, LineBreak.Strictness.Strict, LineBreak.WordBreak.Phrase),
+                ),
                 color = Color.White.copy(alpha = 0.85f),
-                style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center,
             )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(IosTheme.colors.tint)
                     .clickable(onClick = onOpenSettings)
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Filled.Settings, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary)
-                Text(
+                Icon(IosIcons.GearFill, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                IosText(
                     text = stringResource(R.string.camera_permission_open_settings),
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Bold,
+                    style = IosTheme.type.subheadline.copy(fontWeight = FontWeight.Bold),
+                    color = Color.White,
                     modifier = Modifier.weight(1f),
                 )
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary)
+                Icon(IosIcons.ChevronRight, contentDescription = null, tint = Color.White, modifier = Modifier.size(6.dp, 10.3.dp))
             }
         }
     }

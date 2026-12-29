@@ -33,17 +33,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -86,6 +79,28 @@ import jp.sellira.sellerlens.ui.common.vibrateProfitAlert
 import jp.sellira.sellerlens.ui.offers.OffersPanels
 import jp.sellira.sellerlens.ui.products.ProductDetailScreen
 import java.lang.ref.WeakReference
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.core.view.WindowCompat
+import jp.sellira.sellerlens.ui.ios.IosAlert
+import jp.sellira.sellerlens.ui.ios.IosAlertButton
+import jp.sellira.sellerlens.ui.ios.IosAlertRole
+import jp.sellira.sellerlens.ui.ios.IosIcons
+import jp.sellira.sellerlens.ui.ios.IosSpinner
+import jp.sellira.sellerlens.ui.ios.IosText
+import jp.sellira.sellerlens.ui.ios.LocalTabBarInset
+import jp.sellira.sellerlens.ui.theme.IosTheme
 
 /**
  * 検索タブ。上から 検索バー・カメラの場所(+切替・「あと◯秒」・枠切れ)・結果・グラフの場所。
@@ -207,27 +222,48 @@ fun SearchTab(
 
     val ocrExhausted = !isPro && !quotaState.canUseOcrToday
     val windowHeightPx = LocalWindowInfo.current.containerSize.height
-    var toggleHeightPx by remember { mutableIntStateOf(0) }
     var quotaContentPx by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     val baseCameraHeight = with(density) { (windowHeightPx * 0.35f).toDp() }
-    // 無料枠切れの表示の間だけ、中身(題 + ボタン + 余白)と切り替えが収まる高さまで伸ばす。通常の幅・文字では
+    // 無料枠切れの表示の間だけ、中身(題 + ボタン + 余白)が収まる高さまで伸ばす。通常の幅・文字では
     // 今までの高さ(窓の 35%)のまま。カメラが映っているときは変えない。
     val cameraHeight = if (isQuotaExhausted) {
-        maxOf(baseCameraHeight, with(density) { (quotaContentPx + toggleHeightPx).toDp() })
+        maxOf(baseCameraHeight, with(density) { quotaContentPx.toDp() })
     } else {
         baseCameraHeight
     }
 
-    // 広告(search_ad)は縦スクロールの外、いちばん下に置く。
+    // 中身は状態バーと下部タブの下まで流れる(iOS と同じ)。広告があるときは、広告を下部タブの上に置く。
+    val statusInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top)
+    var adHeightPx by remember { mutableIntStateOf(0) }
+    val imeVisible = WindowInsets.ime.getBottom(density) > 0
+    val tabInset = if (imeVisible) 0.dp else LocalTabBarInset.current
+
+    // 上へ流れたカメラ映像が状態バーの下にある間は、状態バーの文字を白くする。
+    val statusHeightPx = statusInsets.getTop(density)
+    val cameraTopPx = with(density) { 38.dp.roundToPx() }
+    val cameraBottomPx = cameraTopPx + with(density) { cameraHeight.roundToPx() }
+    val cameraUnderStatusBar by remember(statusHeightPx, cameraTopPx, cameraBottomPx) {
+        derivedStateOf { scrollState.value in (cameraTopPx + statusHeightPx / 2)..(cameraBottomPx - statusHeightPx / 2) }
+    }
+    val dark = IosTheme.colors.isDark
+    val lightStatusIcons = cameraUnderStatusBar && detail == null
+    DisposableEffect(lightStatusIcons, dark) {
+        val window = context.findActivity()?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        if (lightStatusIcons) controller?.isAppearanceLightStatusBars = false
+        onDispose { if (lightStatusIcons) controller?.isAppearanceLightStatusBars = !dark }
+    }
+
     Column(modifier = modifier.fillMaxSize().imePadding()) {
         if (detail != null) {
             // 検索タブの中身の代わりに商品詳細を出す(カメラも画面から外れて止まる)。広告は下に残す。
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            Box(modifier = Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(statusInsets).padding(bottom = if (adHeightPx > 0) 0.dp else tabInset)) {
                 ProductDetailScreen(detail, container, onBack = viewModel::closeDetail, modifier = Modifier.fillMaxSize())
             }
         } else {
             Column(modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(scrollState)) {
+                Spacer(Modifier.windowInsetsTopHeight(statusInsets))
                 SearchBar(
                     text = searchText,
                     onTextChange = { searchText = it },
@@ -245,7 +281,7 @@ fun SearchTab(
                         selected = state.scanMode,
                         ocrExhausted = ocrExhausted,
                         onSelect = viewModel::setScanMode,
-                        modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged { toggleHeightPx = it.height },
+                        modifier = Modifier.align(Alignment.BottomCenter),
                     )
                     CooldownPill(
                         notice = state.cooldownNotice,
@@ -255,7 +291,6 @@ fun SearchTab(
                     )
                     if (isQuotaExhausted) {
                         QuotaExhaustedOverlay(
-                            bottomReserved = with(LocalDensity.current) { toggleHeightPx.toDp() },
                             onContentHeight = { quotaContentPx = it },
                             actions = buildList {
                                 add(
@@ -305,7 +340,7 @@ fun SearchTab(
                     }
                 }
 
-                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Column {
                     ResultArea(
                         state = state,
                         linkKinds = linkKinds,
@@ -329,17 +364,14 @@ fun SearchTab(
                             fallbackCounts = result.profitInputs?.sellerCounts,
                             onTap = viewModel::onOffersTap,
                             isActionable = OfferDisplay.isTappable(result.offers, result.asin, result.source),
-                            modifier = Modifier.padding(top = 12.dp),
                         )
                     }
                 }
 
                 val graphAsin = state.latestResult?.asin
                 if (showsGraph && graphAsin != null) {
-                    Column(
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Spacer(Modifier.height(10.dp))
                         PriceHistoryChart(
                             asin = graphAsin,
                             range = state.graphRange,
@@ -355,33 +387,38 @@ fun SearchTab(
                         onClick = viewModel::onGraphQuotaGuidanceTap,
                     )
                 }
+                // スクロールの末尾は下部タブの分を空ける(広告があるときは広告の下で空ける)。
+                if (adHeightPx == 0) Spacer(Modifier.height(tabInset))
             }
         }
-        SearchAdSlot(container)
+        Box(Modifier.fillMaxWidth().onSizeChanged { adHeightPx = it.height }) { SearchAdSlot(container) }
+        if (adHeightPx > 0) Spacer(Modifier.height(tabInset))
     }
 
     if (state.showsInvalidCodeAlert) {
-        AlertDialog(
+        IosAlert(
+            title = stringResource(R.string.search_invalid_code),
+            buttons = listOf(IosAlertButton(stringResource(R.string.common_ok), onClick = viewModel::dismissInvalidCodeAlert)),
             onDismissRequest = viewModel::dismissInvalidCodeAlert,
-            text = { Text(stringResource(R.string.search_invalid_code)) },
-            confirmButton = { TextButton(onClick = viewModel::dismissInvalidCodeAlert) { Text(stringResource(R.string.common_ok)) } },
         )
     }
     state.rewardedAdAlert?.let { alert ->
-        AlertDialog(
+        IosAlert(
+            title = stringResource(if (alert == RewardedAdAlert.NOT_READY) R.string.rewarded_not_ready_title else R.string.rewarded_delayed_title),
+            message = stringResource(if (alert == RewardedAdAlert.NOT_READY) R.string.rewarded_not_ready_body else R.string.rewarded_delayed_body),
+            buttons = listOf(IosAlertButton(stringResource(R.string.common_ok), onClick = viewModel::dismissRewardedAdAlert)),
             onDismissRequest = viewModel::dismissRewardedAdAlert,
-            title = { Text(stringResource(if (alert == RewardedAdAlert.NOT_READY) R.string.rewarded_not_ready_title else R.string.rewarded_delayed_title)) },
-            text = { Text(stringResource(if (alert == RewardedAdAlert.NOT_READY) R.string.rewarded_not_ready_body else R.string.rewarded_delayed_body)) },
-            confirmButton = { TextButton(onClick = viewModel::dismissRewardedAdAlert) { Text(stringResource(R.string.common_ok)) } },
         )
     }
     if (state.showsOcrLimitAlert) {
-        AlertDialog(
+        IosAlert(
+            title = stringResource(R.string.search_ocr_limit_title),
+            message = stringResource(R.string.search_ocr_limit_body),
+            buttons = listOf(
+                IosAlertButton(stringResource(R.string.search_ocr_upgrade), onClick = viewModel::upgradeFromOcrLimitAlert),
+                IosAlertButton(stringResource(R.string.common_close), role = IosAlertRole.Cancel, onClick = viewModel::dismissOcrLimitAlert),
+            ),
             onDismissRequest = viewModel::dismissOcrLimitAlert,
-            title = { Text(stringResource(R.string.search_ocr_limit_title)) },
-            text = { Text(stringResource(R.string.search_ocr_limit_body)) },
-            confirmButton = { TextButton(onClick = viewModel::upgradeFromOcrLimitAlert) { Text(stringResource(R.string.search_ocr_upgrade)) } },
-            dismissButton = { TextButton(onClick = viewModel::dismissOcrLimitAlert) { Text(stringResource(R.string.common_close)) } },
         )
     }
 }
@@ -426,16 +463,16 @@ private fun ResultArea(
     val busy = state.keepaBusyMessage
     val error = state.searchErrorMessage
     when {
-        state.isSearching -> Row(
+        state.isSearching -> Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(10.dp))
+                .background(IosTheme.colors.secondaryBackground, RoundedCornerShape(10.dp))
                 .padding(16.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-            Text(stringResource(R.string.search_searching), modifier = Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodyMedium)
+            IosSpinner()
+            IosText(stringResource(R.string.search_searching), style = IosTheme.type.body, color = IosTheme.colors.secondaryLabel)
         }
         result != null -> LatestResultCard(
             result = result,
@@ -462,13 +499,13 @@ private fun ResultArea(
                 else -> onOpenSettingsTab
             },
         )
-        error != null -> Text(
+        error != null -> IosText(
             text = error,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.error,
+            style = IosTheme.type.footnote,
+            color = IosTheme.colors.red,
             modifier = Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(10.dp))
+                .background(IosTheme.colors.secondaryBackground, RoundedCornerShape(10.dp))
                 .padding(16.dp),
         )
     }
@@ -480,17 +517,17 @@ private fun GraphQuotaGuidanceButton(dailyUnits: Int, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 14.dp),
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
-        Text(
+        Image(painterResource(R.drawable.lock_icon), contentDescription = null, modifier = Modifier.size(16.dp))
+        IosText(
             stringResource(R.string.graph_quota_guidance, dailyUnits),
+            style = IosTheme.type.subheadline.copy(fontWeight = FontWeight.SemiBold),
             modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.titleSmall,
         )
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+        Icon(IosIcons.ChevronRight, contentDescription = null, modifier = Modifier.size(6.dp, 10.3.dp))
     }
 }
