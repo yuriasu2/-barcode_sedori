@@ -10,13 +10,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -33,7 +36,12 @@ import jp.sellira.sellerlens.ui.theme.IosTheme
  * 出す条件は呼び出し側が決める(枠切れが優先)。
  */
 @Composable
-fun CameraPermissionOverlay(onOpenSettings: () -> Unit, modifier: Modifier = Modifier) {
+fun CameraPermissionOverlay(
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+    /** 中身が収まるのに必要な高さ(px。余白を含む)。呼び出し側が領域をこの高さまで伸ばせるように知らせる。 */
+    onContentHeight: (Int) -> Unit = {},
+) {
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -42,7 +50,11 @@ fun CameraPermissionOverlay(onOpenSettings: () -> Unit, modifier: Modifier = Mod
         contentAlignment = Alignment.Center,
     ) {
         Column(
-            modifier = Modifier.padding(20.dp),
+            // 高さの制限なしで測るために縦スクロールにする(伸ばした後は動かない)。
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .onSizeChanged { onContentHeight(it.height) }
+                .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {

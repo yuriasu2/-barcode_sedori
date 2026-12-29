@@ -221,13 +221,15 @@ fun SearchTab(
 
     val ocrExhausted = !isPro && !quotaState.canUseOcrToday
     val windowHeightPx = LocalWindowInfo.current.containerSize.height
-    var quotaContentPx by remember { mutableIntStateOf(0) }
+    // 枠切れが優先。許可を求めている最中(ダイアログ表示中)は案内を重ねない。
+    val showsCameraPermission = !isQuotaExhausted && !hasCameraPermission && cameraRequestResolved
+    var overlayContentPx by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     val baseCameraHeight = with(density) { (windowHeightPx * 0.35f).toDp() }
-    // 無料枠切れの表示の間だけ、中身(題 + ボタン + 余白)が収まる高さまで伸ばす。通常の幅・文字では
+    // 無料枠切れ・カメラの許可の案内を出している間だけ、中身(題 + ボタン + 余白)が収まる高さまで伸ばす。通常の幅・文字では
     // 今までの高さ(窓の 35%)のまま。カメラが映っているときは変えない。
-    val cameraHeight = if (isQuotaExhausted) {
-        maxOf(baseCameraHeight, with(density) { quotaContentPx.toDp() })
+    val cameraHeight = if (isQuotaExhausted || showsCameraPermission) {
+        maxOf(baseCameraHeight, with(density) { overlayContentPx.toDp() })
     } else {
         baseCameraHeight
     }
@@ -293,7 +295,7 @@ fun SearchTab(
                     )
                     if (isQuotaExhausted) {
                         QuotaExhaustedOverlay(
-                            onContentHeight = { quotaContentPx = it },
+                            onContentHeight = { overlayContentPx = it },
                             actions = buildList {
                                 add(
                                     QuotaAction(
@@ -337,9 +339,11 @@ fun SearchTab(
                                 }
                             },
                         )
-                    } else if (!hasCameraPermission && cameraRequestResolved) {
-                        // 枠切れが優先。許可を求めている最中(ダイアログ表示中)は案内を重ねない。
-                        CameraPermissionOverlay(onOpenSettings = { openAppSettings(context) })
+                    } else if (showsCameraPermission) {
+                        CameraPermissionOverlay(
+                            onOpenSettings = { openAppSettings(context) },
+                            onContentHeight = { overlayContentPx = it },
+                        )
                     }
                 }
 
