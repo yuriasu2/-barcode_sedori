@@ -133,8 +133,11 @@ private fun ListingRestrictedBadge() {
 internal fun visibleLinkCount(kinds: List<LinkButtonKind>, asin: String?, keyword: String?, purchaseState: PurchaseButtonState): Int =
     kinds.count { LinkUrlBuilder.isVisible(it, asin, keyword, purchaseState != PurchaseButtonState.HIDDEN) }
 
-/** リンクボタン1つの最小の幅。これを下回るなら、ボタンの列を情報の下の行へ回す。 */
-private val MinButtonWidth = 34.dp
+/**
+ * リンクボタン1つの最小の幅。横幅 360dp や 320dp の端末でも、4つを縮めて情報の横に収める(iOS と同じく横に並べる)。
+ * これを下回るのは文字をかなり大きくしたときだけで、押しにくくなるのでボタンの列を情報の下の行へ回す。
+ */
+internal val MinButtonWidth = 20.dp
 /** 下の行へ回したときのボタン1つの幅(高さ 34dp に近い形を保つ)。 */
 private val StackedButtonWidth = 40.dp
 private val ButtonSpacing = 6.dp
@@ -149,7 +152,7 @@ internal fun linksFitBeside(availablePx: Int, buttonCount: Int, minButtonPx: Int
 
 /**
  * 情報(コードと順位)とリンクボタンの列を並べる。横に並べてボタンが [MinButtonWidth] を下回る幅しか
- * 残らないとき(狭い画面・大きい文字)は、ボタンの列を情報の下の行へ回し、ボタンが縦長に潰れないようにする。
+ * 残らないとき(とても大きい文字)は、ボタンの列を情報の下の行へ回し、ボタンが縦長に潰れないようにする。
  * 横に並べるときは、残りの幅をボタンで等分する。
  */
 @Composable
