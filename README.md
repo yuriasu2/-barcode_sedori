@@ -15,7 +15,7 @@ Android 版は段階5 まで実装済みです(検索・バーコードと OCR �
 | アプリ名 | セラーレンズ(旧「アマレンズ」、さらに前は「バーコードせどり」。2026-08-14 に改名) |
 | 配信状態 | App Store で公開中。App ID `6801570852` |
 | Bundle ID | `jp.sellira.sellerlens`(`ios/BarcodeSedori/project.yml`) |
-| バージョン | `project.yml` 上は 1.0.5 (build 30、2026-12-29 に TestFlight へアップロード・App Store には未提出)。App Store で公開中なのは 1.0.4 (build 28) |
+| バージョン | `project.yml` 上は 1.0.5 (build 31、2026-12-30 に TestFlight へアップロード・App Store には未提出)。App Store で公開中なのは 1.0.4 (build 28) |
 | 対象OS | iOS 16.0 以上、iPhone 専用(`TARGETED_DEVICE_FAMILY: 1`)、縦向きのみ |
 | 運営 | sellira(LP: https://sellira.jp/sellerlens/ ) |
 | API | https://api.sellira.jp(Cloudflare Workers、Worker 名 `barcode-sedori-api`) |
@@ -539,6 +539,7 @@ LP(sellira.jp、プライバシーポリシー、お知らせページ、お問�
 
 新しいものを上に追記します(日付、1〜2行)。
 
+- 2026-12-30: iOS 1.0.5 (31) を TestFlight へアップロード(グラフ取得の待ち時間の変更を追加。実機は未確認)。
 - 2026-12-30: iOS: Amazon 連携済みで自前の Keepa キーを使わない人のグラフ取得は、前のスキャンから7秒未満のときだけ7秒待ち、それ以外と「タップして再読み込み」は即時取得に変更(Android は未対応で5秒待ちのまま)。
 - 2026-12-30: グラフが「一時的に取得できません」のまま再取得できない不具合を修正(通信を切ったリクエストの残骸を取り直し、切れても取得とキャッシュ保存は続ける。Keepa 呼び出しは25秒で打ち切り)。本番の Worker へデプロイ(Version `df47fb9e-1804-4e2a-a5b1-b882dbd815eb`、前は `5942334e-c7bf-4f9d-964c-2f92b8a780f7`)し、取得を途中で取り消した商品を取り直せることを本番で確認。
 - 2026-12-29: iOS 1.0.5 (30) を TestFlight へアップロード(グラフの1週間表示と、24時間以上たった保存グラフの取り直しを追加)。
