@@ -682,7 +682,8 @@ The result screen shows the product, new / used prices, sales rank and price gra
 [Add verified sample codes here after checking them on an Android device.]
 
 FEATURES BY ACCESS LEVEL
-1) Free, no login: barcode scan and search with a daily free allowance, 5 OCR scans a day,
+1) Free, no login: barcode scan and search with a daily free allowance, 1 OCR search a day
+   (counted only when a product is found),
    price display, link buttons, ads.
 2) Needs the Pro subscription only: unlimited OCR, unlimited price graphs, purchase list
    and profit alerts, own Keepa key, no ads.
