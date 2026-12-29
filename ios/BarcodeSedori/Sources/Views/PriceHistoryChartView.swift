@@ -156,6 +156,8 @@ struct PriceHistoryChartView: View {
     /// 手元にあるデータ(メモリキャッシュ or GraphArchive)だけで描く。履歴を眺めただけで
     /// Keepaトークンと無料枠を消費させないための制約。
     var allowsRemoteFetch = true
+    /// 直前のスキャンから間を置かないスキャンか。trueなら条件により取得を待つ(GraphFetchPolicy)。
+    var isRapidScan = false
     /// グラフ用の無料枠を使い切って取得を拒否された(429 quota_exceeded)ときに呼ばれる。
     /// このビュー自身は「取得できません+再読込」しか出せないが、枠切れは再読込しても
     /// 解決しないため、Pro案内へ差し替える判断は呼び出し側(検索タブ)へ委ねる。
@@ -165,6 +167,8 @@ struct PriceHistoryChartView: View {
     @State private var loadFailed = false
     /// タップでの再読込を`.task(id:)`に伝えるためのカウンタ(idに含めて再実行させる)。
     @State private var retryToken = 0
+    /// 「タップして再読み込み」をした商品。その商品は待たずに取得する。
+    @State private var retriedAsin: String?
     /// 失敗理由がKeepa混雑(keepa_busy)のときのサーバー文言。nilなら汎用の失敗文言を出す。
     @State private var busyMessage: String?
 
@@ -241,19 +245,6 @@ struct PriceHistoryChartView: View {
     /// コレクター出品者数の色(薄い水色)。中古(.primary)・新品(.blue)と見分けやすいよう専用定数にする。
     private static let collectibleColor = Color(red: 0.53, green: 0.78, blue: 0.98)
 
-    /// SP-API連携済み・かつ自前Keepaキー未設定のとき、取得前に置く静止待ち時間(秒)。
-    /// 連携済みの検索はトークン消費ゼロだが、グラフは新商品1件につきKeepaトークンを
-    /// 1個消費する。高速連続スキャン中に商品ごとへ自動取得が走るとトークンが数分で
-    /// 枯れるため、「結果が5秒画面に留まった(=ユーザーが関心を持って手を止めた)」
-    /// 商品だけ取得する。次のスキャンでasinが変われば.task(id:)が待機中のタスクを
-    /// キャンセルするので、流し読みした商品では消費が発生しない。
-    /// 未連携はグラフデータが検索(history:1)に同梱されサーバーキャッシュ済み=追加消費
-    /// ゼロのため、待たせる意味がなく即時取得する。
-    /// 自前のKeepa APIキー(SettingsStore.isKeepaKeyUsable)を設定している場合も待たない。
-    /// 消費先がサーバー共有のトークンではなく本人のKeepa枠になるため、連続スキャンで
-    /// 枯れるのは自分の枠のみ(=待たせて守る理由が無くなる)。
-    private static let linkedFetchDelaySeconds: UInt64 = 5
-
     var body: some View {
         Group {
             if let graphData {
@@ -261,12 +252,15 @@ struct PriceHistoryChartView: View {
             } else if loadFailed {
                 failureView
             } else {
-                // 静止待ちの間もこの読み込み中表示(スピナー)が出る。
+                // 取得前の待ち時間もこの読み込み中表示(スピナー)が出る。
                 loadingView
             }
         }
         .task(id: "\(asin)-\(retryToken)") {
             await load()
+        }
+        .onChange(of: asin) { _ in
+            retriedAsin = nil
         }
     }
 
@@ -297,14 +291,19 @@ struct PriceHistoryChartView: View {
         loadFailed = false
         busyMessage = nil
 
-        // 連携済み・かつ自前Keepaキー未設定のときだけ5秒静止するまで取得しない
-        // (理由はlinkedFetchDelaySecondsのコメント参照)。自前キーがあれば消費先が
-        // 本人の枠になるため待たずに即時取得する。
+        // 連携済みで自前キーを使わない人の連続スキャンだけ待つ(理由はGraphFetchPolicy参照)。
+        // 自前キーはProのときだけ送られるため、Proをやめた人は共有トークン扱いになる。
         // Task.sleepはビューが消えるか別asinへ切り替わるとCancellationErrorを投げるため、
         // その場合はここで終了し取得は走らない(=トークン消費なし)。
-        if SettingsStore.shared.isSpApiLinkUsable && !SettingsStore.shared.isKeepaKeyUsable {
+        let delay = GraphFetchPolicy.delaySeconds(
+            isLinked: SettingsStore.shared.isSpApiLinkUsable,
+            usesOwnKeepaKey: EntitlementStore.shared.isPro && SettingsStore.shared.isKeepaKeyUsable,
+            isRapidScan: isRapidScan,
+            isRetry: retriedAsin == asin
+        )
+        if delay > 0 {
             do {
-                try await Task.sleep(nanoseconds: Self.linkedFetchDelaySeconds * 1_000_000_000)
+                try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
             } catch {
                 return
             }
@@ -376,6 +375,7 @@ struct PriceHistoryChartView: View {
         .frame(height: Self.reservedHeight)
         .contentShape(Rectangle())
         .onTapGesture {
+            retriedAsin = asin
             retryToken += 1
         }
     }

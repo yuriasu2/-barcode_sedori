@@ -96,6 +96,12 @@ final class SearchTabViewModel: ObservableObject {
     /// 出品制限チェックの実行連番。完了時に最新でなければ結果を捨てる(連続スキャン時の順序ずれ対策)。
     private var restrictionCheckSequence = 0
 
+    /// 今回のスキャンが直前のスキャンから間を置いていないか(グラフ取得を待つかの判定に使う)。
+    /// @Publishedにしないのは、latestResultの更新でビューが作り直されるときに読めればよいため。
+    private(set) var isRapidScan = false
+    /// 直前のスキャン開始時刻。端末の時刻変更に影響されず、スリープ中も進む時計で測る。
+    private var lastScanStartedAt: ContinuousClock.Instant?
+
     init(apiClient: APIClient = .shared, historyStore: ScanHistoryStore = .shared) {
         self.apiClient = apiClient
         self.historyStore = historyStore
@@ -117,6 +123,15 @@ final class SearchTabViewModel: ObservableObject {
     /// 192/191始まりの除外やデデュープはScannerView側で完結しているため、
     /// ここに届いた時点でそのまま検索パイプラインへ流す。
     func handleScan(_ code: String, source: AnalyticsEvent.SearchSource) {
+        // latestResultを書き換える前に決めておく(作り直されるグラフのビューが読む)。
+        let now = ContinuousClock.now
+        let sincePrevious = lastScanStartedAt.map { previous -> TimeInterval in
+            let elapsed = previous.duration(to: now).components
+            return TimeInterval(elapsed.seconds) + TimeInterval(elapsed.attoseconds) / 1e18
+        }
+        isRapidScan = GraphFetchPolicy.isRapidScan(secondsSincePreviousScan: sincePrevious)
+        lastScanStartedAt = now
+
         // 新しいスキャンが来たらカード・パネル・グラフ用の状態を全てリセットしてから再取得する。
         isSearching = true
         searchErrorMessage = nil
@@ -1100,7 +1115,7 @@ struct SearchTabView: View {
                 Spacer().frame(height: 10)
                 // サーバーから履歴データ(/api/graph-data)を取得し、端末側でSwift Chartsに描画する。
                 // チャート本体・凡例(メイン/出品者数とも)はPriceHistoryChartView側で描画する。
-                PriceHistoryChartView(asin: asin, range: selectedGraphRange) {
+                PriceHistoryChartView(asin: asin, range: selectedGraphRange, isRapidScan: viewModel.isRapidScan) {
                     viewModel.lastGraphQuotaExceeded = true
                 }
                 graphRangeSegment

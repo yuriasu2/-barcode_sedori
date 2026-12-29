@@ -156,7 +156,7 @@ final class SettingsStore: ObservableObject {
     }
 
     /// 利用者自身のKeepa APIキー(BYO)。設定するとグラフ取得の消費先が自分の枠になり、
-    /// SP-API連携済み時のグラフ表示待ち(PriceHistoryChartView.linkedFetchDelaySeconds)が不要になる。
+    /// SP-API連携済み時の連続スキャンでのグラフ取得待ち(GraphFetchPolicy)が不要になる。
     /// Pro限定(設定画面SettingsViewのKeepa連携セクション参照)。
     ///
     /// 有料Keepaアカウントの資格情報(漏れると他人にトークンを消費される)のため、
