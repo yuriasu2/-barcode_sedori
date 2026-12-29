@@ -33,4 +33,9 @@ class ChartAxisTest {
     fun 一年は三か月ごと() {
         assertEquals(listOf(d(2026, 3, 1), d(2026, 6, 1), d(2026, 9, 1), d(2026, 12, 1)), ticks(365))
     }
+
+    @Test
+    fun 七日は二日おき() {
+        assertEquals(listOf(d(2026, 12, 24), d(2026, 12, 26), d(2026, 12, 28)), ticks(7))
+    }
 }

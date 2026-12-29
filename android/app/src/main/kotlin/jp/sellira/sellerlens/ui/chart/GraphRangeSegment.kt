@@ -21,7 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** 1ヶ月 / 3ヶ月 / 1年 / 全期間 の4等分の切替。選択中は基調色の地に白文字、ほかは基調色の文字。 */
+/** 1週間 / 1ヶ月 / 3ヶ月 / 1年 / 全期間 の5等分の切替。選択中は基調色の地に白文字、ほかは基調色の文字。 */
 @Composable
 fun GraphRangeSegment(selected: GraphRange, onSelect: (GraphRange) -> Unit, modifier: Modifier = Modifier) {
     val accent = IosTheme.colors.tint

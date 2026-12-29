@@ -15,6 +15,11 @@ import Foundation
 /// あたり数十KBあるため、同梱すると起動時のデコード時間とメモリが履歴の件数に比例して
 /// 増え続ける。ASINごとの個別ファイルにして「開いたときだけ読む」形にすればその問題が無い。
 ///
+/// 【鮮度】
+/// ファイルは期限で消さない(履歴からは何日前のものでも通信せずに描く)。検索では
+/// freshnessTTL(24時間)以内のものだけをそのまま使い、古いものは取り直す。受け取った時刻は
+/// ファイルの更新日時で、別の記録項目は持たない。
+///
 /// 【置き場所】
 /// Library/Application Support 配下。Cachesだと容量逼迫時にOSが予告なく削除するため、
 /// 「履歴から見返せる」という機能の保証にならない(昨日は見られたのに今日は見られない、が起きる)。
@@ -30,6 +35,19 @@ enum GraphArchive {
     /// 検索履歴の上限(ScanHistoryStore.maxItems)と揃えてあり、履歴に残っている商品は
     /// グラフも残っている状態になる。超過分は更新日時の古い順に削除する。
     static let maxFiles = 5000
+
+    /// サーバーから受け取ったグラフを、取り直さずに検索で使える時間。
+    /// メモリキャッシュ(PriceHistoryChartView.cacheTTL)と保存ファイルで共有する。
+    static let freshnessTTL: TimeInterval = 24 * 60 * 60
+
+    /// storedAt(サーバーから受け取った時刻)のデータがまだ新しいか。
+    /// ちょうどfreshnessTTLは期限切れ。時刻が分からないときと、経過時間が負のとき
+    /// (端末の時計が戻された等)も期限切れとして扱う。
+    static func isFresh(storedAt: Date?, now: Date = Date()) -> Bool {
+        guard let storedAt else { return false }
+        let age = now.timeIntervalSince(storedAt)
+        return age >= 0 && age < freshnessTTL
+    }
 
     /// 上限を超えてもすぐには掃除せず、この件数ぶん溜まってからまとめて削除する。
     ///
@@ -113,6 +131,12 @@ enum GraphArchive {
             return nil
         }
         return decoded
+    }
+
+    /// このASINのグラフを保存した時刻(=サーバーから受け取った時刻)。ファイルの更新日時を使う。
+    static func storedAt(for asin: String) -> Date? {
+        guard let url = existingFileURL(for: asin) else { return nil }
+        return try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
     }
 
     /// 一覧用。索引は呼び出し元で参照し、読み込み・デコードだけをバックグラウンドへ移す。

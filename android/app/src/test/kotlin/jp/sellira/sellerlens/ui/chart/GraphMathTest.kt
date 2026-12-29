@@ -238,4 +238,20 @@ class GraphMathTest {
         assertEquals(emptyList<List<ChartPoint>>(), GraphMath.miniRankSegments(listOf(row(miniStart + 100, -1.0)), miniEnd, utc))
         assertEquals(emptyList<List<ChartPoint>>(), GraphMath.miniRankSegments(emptyList(), miniEnd, utc))
     }
+
+    @Test
+    fun 期間の切替は短い順で先頭が1週間() {
+        assertEquals(listOf("1週間", "1ヶ月", "3ヶ月", "1年", "全期間"), GraphRange.entries.map { it.label })
+        assertEquals(7, GraphRange.ONE_WEEK.days)
+    }
+
+    @Test
+    fun filteredPoints_1週間は7日前の左端に直前値を復元する() {
+        assertEquals(
+            listOf(p(d(93), 1000.0), p(d(96), 1200.0), p(d(100), 1200.0)),
+            GraphMath.filteredPoints(
+                listOf(row(d(10), 1000.0), row(d(96), 1200.0)), now, GraphRange.ONE_WEEK.days,
+            ),
+        )
+    }
 }

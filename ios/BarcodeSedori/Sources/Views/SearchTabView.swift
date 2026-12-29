@@ -15,9 +15,10 @@ enum ScanMode: String, CaseIterable, Identifiable {
     var isOCRMode: Bool { self == .ocr }
 }
 
-/// 価格推移グラフの期間切替セグメント(1ヶ月/3ヶ月/1年/全期間)。初期値は3ヶ月。
+/// 価格推移グラフの期間切替セグメント(1週間/1ヶ月/3ヶ月/1年/全期間)。初期値は3ヶ月。
 /// rawValueは「今日からの日数」で、0は全期間(履歴データ全点を使う)を表す特別値。
 enum GraphRange: Int, CaseIterable, Identifiable {
+    case oneWeek = 7
     case oneMonth = 30
     case threeMonths = 90
     case oneYear = 365
@@ -27,6 +28,7 @@ enum GraphRange: Int, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
+        case .oneWeek: return "1週間"
         case .oneMonth: return "1ヶ月"
         case .threeMonths: return "3ヶ月"
         case .oneYear: return "1年"
@@ -529,8 +531,10 @@ struct SearchTabView: View {
         // (PriceHistoryChartView.load()がキャッシュヒットで即return)。既に自分の枠で
         // 取得済みのものなので、枠の残量に関わらず見せてよい。ProductDetailViewも
         // 同じキャッシュの有無で表示可否を決めている。
+        // 保存ファイルがあれば期限切れでも対象にする。取り直しが枠切れで断られても
+        // 保存データを出せるうえ、断られた要求はKeepaトークンを消費しない。
         if let asin = viewModel.latestResult?.asin,
-           PriceHistoryChartView.cachedData(for: asin) != nil {
+           PriceHistoryChartView.cachedData(for: asin) != nil || GraphArchive.hasData(for: asin) {
             return true
         }
         // Amazon連携済みは検索が枠を消費しない分、グラフ取得だけが枠を消費する。
@@ -1104,7 +1108,7 @@ struct SearchTabView: View {
         }
     }
 
-    /// グラフの直下に置く期間切替セグメント(1ヶ月/3ヶ月/1年/全期間)。
+    /// グラフの直下に置く期間切替セグメント(1週間/1ヶ月/3ヶ月/1年/全期間)。
     private var graphRangeSegment: some View {
         HStack(spacing: 0) {
             ForEach(GraphRange.allCases) { range in

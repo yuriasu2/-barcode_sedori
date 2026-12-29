@@ -30,6 +30,9 @@ class GraphArchive(
     private val pruneSlack: Int = 200,
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
+    /** 保存してあるグラフと、それを保存した時刻(ファイルの更新日時。エポックミリ秒)。 */
+    class Saved(val data: GraphData, val storedAt: Long)
+
     private val _stored = MutableSharedFlow<String>(extraBufferCapacity = 64)
 
     /** 保存が終わった ASIN。履歴行が先に表示されても、保存後にミニグラフを読み直せるようにする。 */
@@ -45,7 +48,7 @@ class GraphArchive(
     } ?: false
 
     /** 保存済みのグラフを読む。読み取れないファイル(壊れている・形が古い)は削除して null。 */
-    suspend fun data(asin: String): GraphData? = locked {
+    suspend fun saved(asin: String): Saved? = locked {
         val file = fileFor(asin) ?: return@locked null
         loadIndexIfNeeded()
         if (asin !in index) return@locked null
@@ -56,7 +59,7 @@ class GraphArchive(
             return@locked null
         }
         try {
-            apiJson.decodeFromString(GraphData.serializer(), text)
+            Saved(apiJson.decodeFromString(GraphData.serializer(), text), file.lastModified())
         } catch (_: Exception) {
             file.delete()
             index.remove(asin)

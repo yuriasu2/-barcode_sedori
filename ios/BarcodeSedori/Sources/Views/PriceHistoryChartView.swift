@@ -183,16 +183,16 @@ struct PriceHistoryChartView: View {
         let storedAt: Date
     }
 
-    /// キャッシュの寿命。
+    /// キャッシュの寿命。メモリと保存ファイル(GraphArchive)の両方に使い、どちらも
+    /// サーバーから受け取った時刻から数える(別々に数えると最大で2倍になる)。
     ///
-    /// 「アプリ終了まで」にしないのは、iOSがアプリを何日もメモリに保持し続けることがあり、
-    /// 強制終了しない利用者に何日も前の価格を見せてしまうため。古い価格を現在の価格として
-    /// 見せることは仕入れ判断を誤らせる=金銭的な損害に直結するので、取り直す方に倒す。
+    /// 期限が要るのは、古い価格を現在の価格として見せると仕入れ判断を誤らせるため。
+    /// 履歴用の保存ファイルを検索でも使うので、メモリだけでなくファイルにも効かせる。
     ///
-    /// **サーバー側のグラフキャッシュ(GRAPH_CACHE_TTL_MS、既定6時間)より必ず短く保つこと。**
-    /// 逆転すると端末が最も古い層になり、サーバー側でTTLを設計した意味が無くなる。
-    /// なお期限切れで取り直してもサーバーのキャッシュに当たればKeepaトークンは消費しない。
-    static let cacheTTL: TimeInterval = 60 * 60
+    /// 2026-12-29の利用者の判断で、Keepaトークンの節約のため端末は24時間、サーバー側の
+    /// グラフキャッシュ(GRAPH_CACHE_TTL_MS)は6時間のまま。表示は最も古くて約30時間になる。
+    /// ランキングは検索のたびに新しい値が出る。
+    static let cacheTTL: TimeInterval = GraphArchive.freshnessTTL
 
     /// 保持する最大件数。店舗で数百件スキャンするとasin数ぶん積み上がるため上限を設ける
     /// (超過分は最も長く使われていないものから捨てる)。
@@ -201,7 +201,7 @@ struct PriceHistoryChartView: View {
     /// 有効なキャッシュがあれば返す。期限切れのエントリはその場で破棄してnilを返す。
     static func cachedData(for asin: String) -> GraphData? {
         guard let entry = entries[asin] else { return nil }
-        guard Date().timeIntervalSince(entry.storedAt) < cacheTTL else {
+        guard GraphArchive.isFresh(storedAt: entry.storedAt) else {
             entries.removeValue(forKey: asin)
             lruOrder.removeAll { $0 == asin }
             return nil
@@ -220,8 +220,9 @@ struct PriceHistoryChartView: View {
     }
 
     /// キャッシュへ格納する。上限を超えたら最も長く使われていないものから捨てる。
-    static func cache(_ data: GraphData, for asin: String) {
-        entries[asin] = CacheEntry(data: data, storedAt: Date())
+    /// storedAtはサーバーから受け取った時刻。保存ファイルから載せるときはファイルの保存時刻を渡す。
+    static func cache(_ data: GraphData, for asin: String, storedAt: Date = Date()) {
+        entries[asin] = CacheEntry(data: data, storedAt: storedAt)
         lruOrder.removeAll { $0 == asin }
         lruOrder.append(asin)
         while lruOrder.count > cacheMaxCount, let oldest = lruOrder.first {
@@ -276,9 +277,12 @@ struct PriceHistoryChartView: View {
             return
         }
         // メモリに無ければ保存済みファイルを見る。履歴からの表示はここで完結する
-        // (アプリを再起動してもグラフが残るのはこの経路のため)。
-        if let archived = GraphArchive.data(for: asin) {
-            Self.cache(archived, for: asin)
+        // (アプリを再起動してもグラフが残るのはこの経路のため)。検索では期限内の
+        // ファイルだけを使い、古いものは取り直す(取り直せなければ下のcatchで使う)。
+        let archivedAt = GraphArchive.storedAt(for: asin)
+        if !allowsRemoteFetch || GraphArchive.isFresh(storedAt: archivedAt),
+           let archived = GraphArchive.data(for: asin) {
+            Self.cache(archived, for: asin, storedAt: archivedAt ?? .distantPast)
             graphData = archived
             loadFailed = false
             return
@@ -320,11 +324,24 @@ struct PriceHistoryChartView: View {
             // 無料枠ユニットの残量をローカルへ反映する(Pro・SP-API連携済みはquota==nilで何もしない)。
             ScanQuotaStore.shared.apply(data.quota)
         } catch {
-            // 無料枠ユニット上限超過(429・quota_exceeded)も含め、失敗時は共通のfailureView
-            // (エラー表示+タップで再読込)にする。クラッシュや無限ローディングにはならない。
-            // quotaは反映しておき、検索タブのグラフ枠がfreeAdAreaへ即座に切り替わるようにする。
+            // 枠の残量は、下で保存データを出す場合もタスクが取り消された場合も反映する。
             if case APIClientError.quotaExceeded(let quota, _) = error {
                 ScanQuotaStore.shared.apply(quota)
+            }
+            // 商品が切り替わった・ビューが消えたときは何も表示を変えない
+            // (前の商品の保存データを、次の商品の表示に入れないため)。
+            if Task.isCancelled { return }
+            // 取り直せなければ、期限切れでも保存済みのグラフを出す(枠切れ・混雑を含む)。
+            // メモリには載せないので、次の表示でまた取り直しを試みる。
+            if let stale = GraphArchive.data(for: asin) {
+                graphData = stale
+                loadFailed = false
+                return
+            }
+            // 無料枠ユニット上限超過(429・quota_exceeded)も含め、失敗時は共通のfailureView
+            // (エラー表示+タップで再読込)にする。クラッシュや無限ローディングにはならない。
+            // quotaは上で反映済みで、検索タブのグラフ枠はfreeAdAreaへ即座に切り替わる。
+            if case APIClientError.quotaExceeded = error {
                 // 枠切れは「一時的な取得失敗」ではないので、失敗表示ではなくPro案内に
                 // 差し替えてもらう。Amazon連携済みの無料ユーザーは検索自体が枠を消費せず
                 // 成功するため、呼び出し側は検索の結果からは枠切れを知れない。

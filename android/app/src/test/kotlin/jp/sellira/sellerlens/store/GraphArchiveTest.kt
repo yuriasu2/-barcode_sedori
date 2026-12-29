@@ -41,7 +41,14 @@ class GraphArchiveTest {
         job.cancel()
         assertEquals(listOf("B000TEST01"), received)
         assertTrue(archive.hasData("B000TEST01"))
-        assertEquals(data, archive.data("B000TEST01"))
+        assertEquals(data, archive.saved("B000TEST01")?.data)
+    }
+
+    @Test fun savedReturnsFileModifiedTime() = runTest(UnconfinedTestDispatcher()) {
+        val archive = archive()
+        archive.store(sample(), "B000TEST01")
+        assertTrue(File(dir, "B000TEST01.json").setLastModified(1_700_000_000_000L))
+        assertEquals(1_700_000_000_000L, archive.saved("B000TEST01")?.storedAt)
     }
 
     @Test fun rejectsUnsafeAsin() = runTest(UnconfinedTestDispatcher()) {
@@ -53,7 +60,7 @@ class GraphArchiveTest {
         job.cancel()
         assertTrue(received.isEmpty())
         assertTrue(files().isEmpty())
-        assertNull(archive.data("../x"))
+        assertNull(archive.saved("../x"))
         assertFalse(archive.hasData("../x"))
     }
 
@@ -62,10 +69,10 @@ class GraphArchiveTest {
         val broken = File(dir, "B000BROKEN.json").apply { writeText("{ broken") }
         val archive = archive()
         archive.store(sample(), "B000GOOD01")
-        assertNull(archive.data("B000BROKEN"))
+        assertNull(archive.saved("B000BROKEN"))
         assertFalse(broken.exists())
         assertFalse(archive.hasData("B000BROKEN"))
-        assertNotNullData(archive.data("B000GOOD01"))
+        assertNotNullData(archive.saved("B000GOOD01")?.data)
     }
 
     private fun assertNotNullData(data: GraphData?) = assertTrue(data != null)

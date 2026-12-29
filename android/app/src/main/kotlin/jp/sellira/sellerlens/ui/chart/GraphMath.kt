@@ -14,6 +14,7 @@ import kotlin.math.pow
 
 /** 価格推移グラフの期間。[days] は「今日からの日数」で、0 は全期間。 */
 enum class GraphRange(val days: Int, val label: String) {
+    ONE_WEEK(7, "1週間"),
     ONE_MONTH(30, "1ヶ月"),
     THREE_MONTHS(90, "3ヶ月"),
     ONE_YEAR(365, "1年"),
