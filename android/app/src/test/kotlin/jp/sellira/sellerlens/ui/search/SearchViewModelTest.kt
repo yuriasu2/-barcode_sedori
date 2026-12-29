@@ -1656,6 +1656,7 @@ class SearchViewModelTest {
         nowMs += 8_000
         vm.submitManual("4901234567895")
         awaitIdle()
+        awaitHistory(2) // 出品制限の要求は、履歴の書き込みより先に始まる
         settleRestriction()
         assertEquals(2, restrictionRequests.size)
         assertEquals("used_very_good", restrictionRequests.last().url.queryParameter("condition"))
@@ -1674,6 +1675,7 @@ class SearchViewModelTest {
         nowMs += 8_000
         vm.submitManual("4901234567895")
         awaitIdle()
+        awaitHistory(2) // 出品制限の要求は、履歴の書き込みより先に始まる
         settleRestriction()
         assertTrue(restrictionRequests.size >= 2)
         assertFalse(vm.uiState.value.isListingRestricted)
