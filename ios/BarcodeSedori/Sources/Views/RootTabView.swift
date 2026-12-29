@@ -43,6 +43,7 @@ struct RootTabView: View {
                 }
                 .tag(3)
         }
+        .modifier(TabBarBandHidden())
         // タブバーの外観(不透明)はBarcodeSedoriApp.configureTabBarAppearance()で設定済み
         // (ここでtoolbarBackgroundを重ねると二重に色が乗って見た目がズレるため設定しない)。
         // Amazon連携画面。Pro案内・枠切れオーバーレイ・オファーロックなど、どの画面からでも
@@ -80,5 +81,20 @@ struct RootTabView: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: noticeStore.pending)
+    }
+}
+
+/// iOS 26以降は「透明度を下げる」がオンのとき、スクロール画面の下端に不透明な帯を敷く。
+/// 浮いた形のタブバーの後ろが余白に見えるため、そのときだけ下端の帯を出さない
+/// (タブバー自体はOSが不透明に描くので、裏の一覧と重なっても読める)。
+private struct TabBarBandHidden: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.scrollEdgeEffectHidden(reduceTransparency, for: .bottom)
+        } else {
+            content
+        }
     }
 }
