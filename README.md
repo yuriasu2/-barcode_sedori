@@ -15,7 +15,7 @@ Android 版は段階5 まで実装済みです(検索・バーコードと OCR �
 | アプリ名 | セラーレンズ(旧「アマレンズ」、さらに前は「バーコードせどり」。2026-08-14 に改名) |
 | 配信状態 | App Store で公開中。App ID `6801570852` |
 | Bundle ID | `jp.sellira.sellerlens`(`ios/BarcodeSedori/project.yml`) |
-| バージョン | `project.yml` 上は 1.0.4 (build 28、2026-12-28 に App Store の審査へ提出・審査待ち)。App Store で公開中なのは 1.0.3 (build 23) |
+| バージョン | `project.yml` 上は 1.0.5 (build 29、2026-12-29 に TestFlight へアップロード・App Store には未提出)。App Store で公開中なのは 1.0.4 (build 28) |
 | 対象OS | iOS 16.0 以上、iPhone 専用(`TARGETED_DEVICE_FAMILY: 1`)、縦向きのみ |
 | 運営 | sellira(LP: https://sellira.jp/sellerlens/ ) |
 | API | https://api.sellira.jp(Cloudflare Workers、Worker 名 `barcode-sedori-api`) |
@@ -539,6 +539,7 @@ LP(sellira.jp、プライバシーポリシー、お知らせページ、お問�
 
 新しいものを上に追記します(日付、1〜2行)。
 
+- 2026-12-29: iOS 1.0.5 (29) を TestFlight へアップロード(「透明度を下げる」がオンのときのタブの後ろの余白の修正。実機は未確認)。1.0.4 (28) は審査を通り、App Store で公開済み。
 - 2026-12-29: iOS版で、「透明度を下げる」がオンのときにタブの後ろへ不透明な帯(余白)が出るのを直した(iOS 26 以降。普段の表示は変更なし。App Store には未提出)。
 - 2026-12-29: Android版で、スクロールしたときの見出しの帯と線、設定の一覧の末尾の余白、説明文の次の見出しの間隔を iOS 版に合わせた。
 - 2026-12-29: Android版と iOS 版を全画面で見比べ、残っていた差(履歴の行の間隔、ダークの区切り線の色、選択中の行の線、設定の脚注の余白、グラフの凡例の折り返しなど)を直した。
