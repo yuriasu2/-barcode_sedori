@@ -122,7 +122,8 @@
     <string name="search_cancel">キャンセル</string>
     <string name="search_icon_description">検索</string>
     <string name="search_invalid_code">入力が間違っています。10桁or13桁で入力してください。</string>
-    <string name="search_ocr_limit">OCR機能を無制限に使うにはProにアップグレードしてください。</string>
+    <string name="search_ocr_limit_title">OCRは1日1回までです。</string>
+    <string name="search_ocr_limit_body">無制限でスキャンするにはProプランにアップグレードしてください。</string>
     <string name="common_ok">OK</string>
     <string name="common_close">閉じる</string>
     <string name="ad_description">広告</string>

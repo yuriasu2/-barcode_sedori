@@ -396,26 +396,123 @@ class SearchViewModelTest {
         assertEquals(1, server.requestCount)
     }
 
+    private fun scanOcr(code: String, body: String, status: Int = 200): SearchUiState {
+        enqueue(body, code = status)
+        vm.onDetected(code)
+        val s = awaitIdle()
+        nowMs += 7_000
+        return s
+    }
+
     @Test
     fun ocrLimit() {
         vm.setScanMode(ScanMode.OCR)
         assertEquals(ScanMode.OCR, vm.uiState.value.scanMode)
-        repeat(5) { i ->
-            enqueue(okBody)
-            vm.onDetected("490123456789$i")
-            awaitIdle()
-            nowMs += 7_000
+        // 結果が画面に出た瞬間の状態を記録する(記録が表示より後だと true が入る)。
+        val canUseWhenShown = CompletableDeferred<Boolean>()
+        val collector = hapticScope.launch {
+            vm.uiState.collect { if (it.latestResult != null) canUseWhenShown.complete(quota.state.value.canUseOcrToday) }
         }
-        assertEquals(5, server.requestCount)
-        vm.onDetected("4901234567899")
+        scanOcr("4901234567890", okBody)
+        assertFalse(runBlocking { withTimeout(10_000) { canUseWhenShown.await() } })
+        collector.cancel()
+        assertEquals(1, quota.state.value.ocrUsesToday)
+
+        vm.onDetected("4901234567891")
         assertTrue(vm.uiState.value.showsOcrLimitAlert)
-        assertEquals(5, server.requestCount)
+        assertEquals(1, server.requestCount)
 
         vm.dismissOcrLimitAlert()
         vm.setScanMode(ScanMode.BARCODE)
         vm.setScanMode(ScanMode.OCR)
         assertEquals(ScanMode.BARCODE, vm.uiState.value.scanMode)
         assertTrue(vm.uiState.value.showsOcrLimitAlert)
+    }
+
+    @Test
+    fun ocrWithoutProductIsNotCounted() {
+        vm.setScanMode(ScanMode.OCR)
+        scanOcr("4901234567890", """{"codeType":"unresolved"}""")
+        assertEquals(0, quota.state.value.ocrUsesToday)
+        scanOcr("4901234567891", """{"codeType":"jan","asin":"","title":"x"}""")
+        assertEquals(0, quota.state.value.ocrUsesToday)
+
+        scanOcr("4901234567892", okBody)
+        assertEquals(3, server.requestCount)
+        assertFalse(vm.uiState.value.showsOcrLimitAlert)
+        assertEquals(1, quota.state.value.ocrUsesToday)
+    }
+
+    @Test
+    fun ocrFailureIsNotCounted() {
+        vm.setScanMode(ScanMode.OCR)
+        val failed = scanOcr("4901234567890", "{}", status = 500)
+        assertNotNull(failed.searchErrorMessage)
+        assertEquals(0, quota.state.value.ocrUsesToday)
+
+        scanOcr("4901234567891", okBody)
+        assertEquals(2, server.requestCount)
+        assertFalse(vm.uiState.value.showsOcrLimitAlert)
+        assertEquals(1, quota.state.value.ocrUsesToday)
+    }
+
+    @Test
+    fun overtakenOcrSearchIsStillCounted() {
+        vm.setScanMode(ScanMode.OCR)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                when (request.url.queryParameter("code")) {
+                    "4901234567894" -> MockResponse.Builder().code(200).body(okBody)
+                        .headersDelay(1_000, TimeUnit.MILLISECONDS).build()
+                    else -> MockResponse.Builder().code(200).body("""{"codeType":"unresolved"}""").build()
+                }
+        }
+        vm.onDetected("4901234567894")
+        nowMs += 8_000
+        vm.submitManual("4901234567895")
+        awaitIdle()
+        runBlocking { withTimeout(10_000) { quota.state.first { it.ocrUsesToday == 1 } } }
+    }
+
+    @Test
+    fun proOcrIsNotCounted() {
+        vm = SearchViewModel(
+            api, history, quota, cooldown, EntitlementStore(initialServerPro = true), settings, Analytics(sink), review, paywall, FakeRewardedAds(), MutableStateFlow(true), navigation = navigation, listingSettings = listingSettings,
+        )
+        vm.setScanMode(ScanMode.OCR)
+        scanOcr("4901234567890", okBody)
+        scanOcr("4901234567891", okBody)
+        assertEquals(2, server.requestCount)
+        assertEquals(0, quota.state.value.ocrUsesToday)
+        assertFalse(vm.uiState.value.showsOcrLimitAlert)
+    }
+
+    @Test
+    fun barcodeAndManualAreNotCounted() {
+        enqueue(okBody)
+        vm.onDetected("4901234567890")
+        awaitIdle()
+        nowMs += 7_000
+        enqueue(okBody)
+        vm.submitManual("4901234567894")
+        awaitIdle()
+        assertEquals(2, server.requestCount)
+        assertEquals(0, quota.state.value.ocrUsesToday)
+        assertTrue(quota.state.value.canUseOcrToday)
+    }
+
+    @Test
+    fun ocrIsAvailableAgainOnNewDayWhileOpen() {
+        vm.setScanMode(ScanMode.OCR)
+        scanOcr("4901234567890", okBody)
+        assertFalse(quota.state.value.canUseOcrToday)
+
+        today = "2026-12-11"
+        // モードの切り替えや onResume を挟まず、そのまま読み取る。
+        scanOcr("4901234567891", okBody)
+        assertEquals(2, server.requestCount)
+        assertFalse(vm.uiState.value.showsOcrLimitAlert)
+        assertEquals(1, quota.state.value.ocrUsesToday)
     }
 
     @Test
@@ -792,7 +889,7 @@ class SearchViewModelTest {
 
     @Test
     fun ocrLimitAlertUpgradeOpensPaywall() {
-        repeat(ScanQuotaStore.FREE_OCR_DAILY_LIMIT) { assertTrue(quota.registerOcrUseIfAllowed()) }
+        quota.recordOcrUse()
         vm.setScanMode(ScanMode.OCR)
         assertTrue(vm.uiState.value.showsOcrLimitAlert)
         vm.upgradeFromOcrLimitAlert()

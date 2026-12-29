@@ -106,18 +106,13 @@ class ScanQuotaStore(
         persist(next, today())
     }
 
-    /** OCR を 1 回記録する。上限内なら true、上限に達していれば記録せず false。 */
-    fun registerOcrUseIfAllowed(): Boolean {
+    /** OCR を 1 回記録する。上限の判定はしない(呼ぶ側が読み取り時に [State.canUseOcrToday] を見る)。 */
+    fun recordOcrUse() {
         val now = today()
-        val count = ocrCountToday(now)
-        if (count >= FREE_OCR_DAILY_LIMIT) {
-            _state.value = _state.value.copy(ocrUsesToday = count)
-            return false
-        }
+        val count = ocrCountToday(now) + 1
         prefs.put(KEY_OCR_DATE, now)
-        prefs.put(KEY_OCR_COUNT, count + 1)
-        _state.value = _state.value.copy(ocrUsesToday = count + 1)
-        return true
+        prefs.put(KEY_OCR_COUNT, count)
+        _state.value = _state.value.copy(ocrUsesToday = count)
     }
 
     private fun persist(s: State, date: String) {
@@ -130,7 +125,7 @@ class ScanQuotaStore(
 
     companion object {
         const val BASE_DAILY_UNITS = 5
-        const val FREE_OCR_DAILY_LIMIT = 5
+        const val FREE_OCR_DAILY_LIMIT = 1
 
         private const val KEY_DATE = "scanQuota.date"
         private const val KEY_UNITS = "scanQuota.unitsRemaining"
@@ -140,5 +135,9 @@ class ScanQuotaStore(
         private const val KEY_OCR_DATE = "scanQuota.ocrDate"
         private const val KEY_OCR_COUNT = "scanQuota.ocrCount"
         private const val KEY_BASE_DAILY = "scanQuota.baseDailyUnitsFromServer"
+
+        /** 読み間違いや該当商品なしでその日の1回が無くならないように、無料の OCR は商品(ASIN)が見つかったときだけ数える。 */
+        fun shouldCountOcrUse(isOcr: Boolean, isPro: Boolean, asin: String?): Boolean =
+            isOcr && !isPro && !asin.isNullOrEmpty()
     }
 }

@@ -246,9 +246,13 @@ class SearchViewModel(
         _uiState.update { it.copy(cooldownNotice = null) }
         if (settings.scanSuccessHapticsEnabled.value) _hapticEvents.tryEmit(Unit)
         val source = if (_uiState.value.scanMode == ScanMode.OCR) SearchSource.OCR else SearchSource.BARCODE
-        if (source == SearchSource.OCR && !entitlements.isPro.value && !quota.registerOcrUseIfAllowed()) {
-            _uiState.update { it.copy(showsOcrLimitAlert = true) }
-            return
+        if (source == SearchSource.OCR && !entitlements.isPro.value) {
+            // アプリを開いたまま日付が変わった場合に備える。ここでは判定だけで、記録は商品が見つかってから。
+            quota.resetForNewDayIfNeeded()
+            if (!quota.state.value.canUseOcrToday) {
+                _uiState.update { it.copy(showsOcrLimitAlert = true) }
+                return
+            }
         }
         attemptSearch(code, source)
     }
@@ -352,6 +356,13 @@ class SearchViewModel(
             // 結果の表示を履歴の書き込み(全チャンクの読み直しを伴う)で待たせない。
             var restrictionTicket: Int? = null
             synchronized(lock) {
+                // 鍵の表示が結果と同時に変わるよう、表示より先に記録する。後の検索に追い越されても、成功した検索は数える。
+                if (ScanQuotaStore.shouldCountOcrUse(
+                        isOcr = source == SearchSource.OCR, isPro = entitlements.isPro.value, asin = result.asin,
+                    )
+                ) {
+                    quota.recordOcrUse()
+                }
                 if (generation == myGeneration) {
                     restrictionTicket = ++restrictionGeneration
                     latestItem = item

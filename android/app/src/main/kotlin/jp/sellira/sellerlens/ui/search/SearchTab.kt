@@ -378,7 +378,8 @@ fun SearchTab(
     if (state.showsOcrLimitAlert) {
         AlertDialog(
             onDismissRequest = viewModel::dismissOcrLimitAlert,
-            text = { Text(stringResource(R.string.search_ocr_limit)) },
+            title = { Text(stringResource(R.string.search_ocr_limit_title)) },
+            text = { Text(stringResource(R.string.search_ocr_limit_body)) },
             confirmButton = { TextButton(onClick = viewModel::upgradeFromOcrLimitAlert) { Text(stringResource(R.string.search_ocr_upgrade)) } },
             dismissButton = { TextButton(onClick = viewModel::dismissOcrLimitAlert) { Text(stringResource(R.string.common_close)) } },
         )

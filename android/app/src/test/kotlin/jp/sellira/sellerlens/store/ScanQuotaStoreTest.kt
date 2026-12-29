@@ -88,15 +88,33 @@ class ScanQuotaStoreTest {
     }
 
     @Test
-    fun OCRは1日5回まで() {
-        repeat(5) { assertTrue(store.registerOcrUseIfAllowed()) }
-        assertFalse(store.registerOcrUseIfAllowed())
+    fun OCRは1日1回まで() {
+        assertTrue(store.state.value.canUseOcrToday)
+        store.recordOcrUse()
         assertFalse(store.state.value.canUseOcrToday)
-        assertEquals(5, store.state.value.ocrUsesToday)
+        assertEquals(1, store.state.value.ocrUsesToday)
+        assertFalse(ScanQuotaStore(prefs) { day }.state.value.canUseOcrToday)
         day = "2026-12-13"
         store.resetForNewDayIfNeeded()
         assertTrue(store.state.value.canUseOcrToday)
-        assertTrue(store.registerOcrUseIfAllowed())
+        assertEquals(0, store.state.value.ocrUsesToday)
+    }
+
+    @Test
+    fun 日付が変わったあとの記録は0から数え直す() {
+        store.recordOcrUse()
+        day = "2026-12-13"
+        store.recordOcrUse()
         assertEquals(1, store.state.value.ocrUsesToday)
+        assertEquals(1, ScanQuotaStore(prefs) { day }.state.value.ocrUsesToday)
+    }
+
+    @Test
+    fun OCRで数えるのは無料で商品が見つかったときだけ() {
+        assertTrue(ScanQuotaStore.shouldCountOcrUse(isOcr = true, isPro = false, asin = "B000000001"))
+        assertFalse(ScanQuotaStore.shouldCountOcrUse(isOcr = false, isPro = false, asin = "B000000001"))
+        assertFalse(ScanQuotaStore.shouldCountOcrUse(isOcr = true, isPro = true, asin = "B000000001"))
+        assertFalse(ScanQuotaStore.shouldCountOcrUse(isOcr = true, isPro = false, asin = null))
+        assertFalse(ScanQuotaStore.shouldCountOcrUse(isOcr = true, isPro = false, asin = ""))
     }
 }
