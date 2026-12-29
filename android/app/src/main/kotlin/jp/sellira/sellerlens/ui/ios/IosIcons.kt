@@ -2,7 +2,6 @@ package jp.sellira.sellerlens.ui.ios
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NorthEast
 import androidx.compose.material.icons.filled.Warning
@@ -472,10 +471,21 @@ object IosIcons {
         icon("CheckmarkToolbar", 22) { stroke(6f) { moveTo(7f, 37f); lineTo(24f, 58f); lineTo(58f, 7f) } }
     }
 
+    /** 稲妻(bolt.fill)。11.7×18.7dp。 */
+    val Bolt: ImageVector by lazy {
+        traced("Bolt", width = 350f, height = 560f, unit = 10f) {
+            fill {
+                moveTo(234f, 10f); quadTo(250f, 0f, 265f, 8f); quadTo(271f, 16f, 267f, 30f); lineTo(195f, 230f); lineTo(336f, 230f)
+                quadTo(352f, 234f, 350f, 248f); quadTo(350f, 256f, 345f, 262f); lineTo(118f, 550f); quadTo(100f, 566f, 83f, 556f)
+                quadTo(78f, 548f, 82f, 532f); lineTo(159f, 330f); lineTo(14f, 330f); quadTo(0f, 326f, 0f, 314f)
+                quadTo(0f, 306f, 6f, 298f); close()
+            }
+        }
+    }
+
     // Material のアイコンで十分近いもの。
     val Plus: ImageVector get() = Icons.Filled.Add
     val Lock: ImageVector get() = Icons.Filled.Lock
-    val Bolt: ImageVector get() = Icons.Filled.Bolt
     val Warning: ImageVector get() = Icons.Filled.Warning
     val ArrowUpRight: ImageVector get() = Icons.Filled.NorthEast
 }

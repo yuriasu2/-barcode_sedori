@@ -216,7 +216,13 @@ private fun BenefitBlock(
         modifier = Modifier.fillMaxWidth().padding(horizontal = LocalIosRowPadding.current, vertical = 18.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(icon, contentDescription = null, tint = iconColor, modifier = Modifier.size(20.dp))
+            // 稲妻は iOS と同じ細い幅(左右の余白つき)、箱は 22dp。
+            val iconModifier = if (icon == IosIcons.Bolt) {
+                Modifier.padding(start = (7f / 3).dp, end = 2.5.dp).size(icon.defaultWidth, icon.defaultHeight)
+            } else {
+                Modifier.size(22.dp)
+            }
+            Icon(icon, contentDescription = null, tint = iconColor, modifier = iconModifier)
             IosText(
                 title,
                 style = IosTheme.type.body.copy(fontWeight = FontWeight.SemiBold),

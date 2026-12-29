@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.contentDescription
 import jp.sellira.sellerlens.R
 import jp.sellira.sellerlens.ui.ios.IosIcons
 import jp.sellira.sellerlens.ui.ios.IosText
+import jp.sellira.sellerlens.ui.products.IconBearing
 import jp.sellira.sellerlens.ui.theme.IosTheme
 import jp.sellira.sellerlens.models.CodeType
 import jp.sellira.sellerlens.models.LinkButtonKind
@@ -183,8 +184,8 @@ private fun CaptionAndLinks(buttonCount: Int, content: @Composable () -> Unit) {
 @Composable
 private fun CaptionLine(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String) {
     val color = IosTheme.colors.secondaryLabel
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, contentDescription = null, tint = color)
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp + IconBearing), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.padding(start = IconBearing))
         IosText(text, style = IosTheme.type.caption.copy(lineHeight = 14.333.sp), color = color, maxLines = 1)
     }
 }

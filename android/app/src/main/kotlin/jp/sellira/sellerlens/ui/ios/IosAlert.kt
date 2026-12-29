@@ -60,6 +60,7 @@ class IosAlertButton(
  * 3つ以上は縦(キャンセルが最後)。[content] は本文とボタンの間(入力欄など)。
  * 戻る操作・外側タップで閉じるかは [dismissOnBackPress]・[dismissOnClickOutside]。
  * [title] が無いときは、iOS の題だけの警告と同じく [message] を本文の大きさ・label の色で出す。
+ * [messagePhraseBreak] は [title] が無いときの本文を文節で折るか。長い文節があると1語だけの行ができる文では false。
  * [compact] は iOS の confirmationDialog の形(幅 241、題は標準の太さ、後ろを暗くしない。仕入れの削除確認など)。
  */
 @Composable
@@ -71,6 +72,7 @@ fun IosAlert(
     dismissOnBackPress: Boolean = true,
     dismissOnClickOutside: Boolean = true,
     compact: Boolean = false,
+    messagePhraseBreak: Boolean = true,
     content: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     Dialog(
@@ -115,7 +117,8 @@ fun IosAlert(
                             Spacer(Modifier.height(5.dp))
                             IosText(message, style = IosTheme.type.subheadline, color = colors.secondaryLabel)
                         } else {
-                            IosText(message, style = IosTheme.type.body.copy(lineBreak = PhraseBreak), color = colors.label)
+                            val body = IosTheme.type.body
+                            IosText(message, style = if (messagePhraseBreak) body.copy(lineBreak = PhraseBreak) else body, color = colors.label)
                         }
                     }
                 }

@@ -168,6 +168,9 @@ internal data class FitItem(val text: String, val icon: ImageVector? = null, val
 private val ShrinkScales = (0..6).map { 1f - 0.05f * it }
 private val IconGap = 3.dp
 
+/** iOS の記号(SF Symbols)が絵の左右に持つ余白。アイコンの前と、アイコンと文字の間に足す。 */
+internal val IconBearing = (4f / 3).dp
+
 /**
  * 1行に収まらないとき、行全体の文字とアイコンを同じ割合で 0.7 倍まで縮める(iOS の minimumScaleFactor(0.7) と同じ)。
  * 0.7 倍でも収まらなければ、入りきらない項目を次の行へ送る(数字を「…」で切らない)。
@@ -184,7 +187,7 @@ internal fun FitFlow(items: List<FitItem>, style: TextStyle, color: Color, spaci
                 fun widthOf(item: FitItem, scale: Float): Float {
                     val scaled = (item.style ?: style).scaled(scale)
                     val text = measurer.measure(iosAnnotated(item.text, scaled), scaled, softWrap = false, maxLines = 1).size.width
-                    return text + if (item.icon != null) ((item.icon.defaultWidth + IconGap) * scale).toPx() else 0f
+                    return text + if (item.icon != null) ((item.icon.defaultWidth + IconGap + IconBearing * 2) * scale).toPx() else 0f
                 }
                 val gap = spacing.toPx()
                 val slack = 1.dp.toPx()
@@ -217,9 +220,9 @@ internal fun FitFlow(items: List<FitItem>, style: TextStyle, color: Color, spaci
                 Row(horizontalArrangement = Arrangement.spacedBy(spacing), verticalAlignment = Alignment.CenterVertically) {
                     for (item in line) {
                         val scaled = (item.style ?: style).scaled(scale)
-                        Row(horizontalArrangement = Arrangement.spacedBy(IconGap * scale), verticalAlignment = Alignment.CenterVertically) {
+                        Row(horizontalArrangement = Arrangement.spacedBy((IconGap + IconBearing) * scale), verticalAlignment = Alignment.CenterVertically) {
                             item.icon?.let {
-                                Icon(it, contentDescription = null, tint = color, modifier = Modifier.size(it.defaultWidth * scale, it.defaultHeight * scale))
+                                Icon(it, contentDescription = null, tint = color, modifier = Modifier.padding(start = IconBearing * scale).size(it.defaultWidth * scale, it.defaultHeight * scale))
                             }
                             IosText(item.text, style = scaled, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }

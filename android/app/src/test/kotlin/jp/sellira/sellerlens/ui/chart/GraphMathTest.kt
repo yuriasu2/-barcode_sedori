@@ -149,11 +149,6 @@ class GraphMathTest {
         assertEquals(d(199)..d(200), GraphMath.xDomain(series(), d(200), 0))
     }
 
-    @Test
-    fun xTicks_4等分の左4本() {
-        assertEquals(listOf(d(100), d(125), d(150), d(175)), GraphMath.xTicks(d(100)..d(200)))
-    }
-
     private fun assertScale(min: Double, max: Double, ticks: List<Double>, actual: AxisScale) {
         assertEquals(min, actual.min, 1e-9)
         assertEquals(max, actual.max, 1e-9)

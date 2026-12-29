@@ -54,7 +54,7 @@ fun ChartCanvas(model: PlotModel, height: Dp, modifier: Modifier = Modifier) {
     val labelColor = colorsTheme.secondaryLabel
     val gridColor = colorsTheme.plainSeparator
     // 縦の破線は横の線より薄い。
-    val dashColor = colorsTheme.plainSeparator.copy(alpha = 0.7f)
+    val dashColor = colorsTheme.plainSeparator.copy(alpha = colorsTheme.plainSeparator.alpha * 0.7f)
     val measurer = rememberTextMeasurer()
     // 大きさは iOS の Swift Charts の軸(Y は 9、X は 11)。
     val labelStyle = remember(labelColor) { TextStyle(fontFamily = InterFontFamily, fontSize = 9.sp, color = labelColor) }

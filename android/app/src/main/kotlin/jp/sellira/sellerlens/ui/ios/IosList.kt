@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import jp.sellira.sellerlens.ui.theme.IosTheme
 
 /** カードの中の行の左右の余白。設定の一覧は 16、仕入れフォーム(シート)は 20。 */
@@ -64,6 +65,9 @@ fun IosGroupedList(
         Spacer(Modifier.height(bottomPadding))
     }
 }
+
+/** 脚注のあるまとまりの次に見出しの無いまとまりを置くときの [IosSection] の topSpacing(脚注の下が iOS で 26.4 になる値)。 */
+val IosTopSpacingAfterFooter = 24.3.dp
 
 /**
  * まとまり(見出し・白いカード・脚注)。カードの中の行の間には線が自動で入る(高さ 0 の行は数えない)。
@@ -110,9 +114,10 @@ fun IosSectionHeader(text: String, rowPadding: Dp = LocalIosRowPadding.current) 
 fun IosSectionFooter(text: String, rowPadding: Dp = LocalIosRowPadding.current, phraseBreak: Boolean = false) {
     IosText(
         text,
-        style = IosTheme.type.footnote.let { if (phraseBreak) it.copy(lineBreak = PhraseBreak) else it },
+        // 脚注の行の高さはカードの中の注記(18)より詰まっている(実測 16)。
+        style = IosTheme.type.footnote.copy(lineHeight = 16.sp).let { if (phraseBreak) it.copy(lineBreak = PhraseBreak) else it },
         color = IosTheme.colors.secondaryLabel,
-        modifier = Modifier.fillMaxWidth().padding(start = 16.dp + rowPadding, end = 16.dp + rowPadding, top = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp + rowPadding, end = 16.dp + rowPadding, top = 7.dp),
     )
 }
 

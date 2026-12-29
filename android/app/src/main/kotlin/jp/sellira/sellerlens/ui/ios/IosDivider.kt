@@ -13,7 +13,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import jp.sellira.sellerlens.ui.theme.IosTheme
 
-/** 1dp の線。素のリストの行の間は `color = IosTheme.colors.plainSeparator`。 */
+/** 1dp の線。素のリストの行の間は `color = IosTheme.colors.plainSeparator`。色は半透明で、下の地に重ねて iOS の色になる。 */
 @Composable
 fun IosDivider(modifier: Modifier = Modifier, startPadding: Dp = 0.dp, endPadding: Dp = 0.dp, color: Color = Color.Unspecified) {
     Box(

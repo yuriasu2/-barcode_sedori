@@ -149,12 +149,6 @@ object GraphMath {
         return minTime..now
     }
 
-    /** 範囲を4等分した左4本。 */
-    fun xTicks(domain: ClosedFloatingPointRange<Double>): List<Double> {
-        val span = domain.endInclusive - domain.start
-        return (0 until 4).map { domain.start + span * it / 4 }
-    }
-
     /** 1・2・5 × 10^n の間隔で内外に丸めた軸。区間数が targetTicks を超えない最小の間隔を使う。 */
     fun niceScale(dataMin: Double, dataMax: Double, targetTicks: Int = 5): AxisScale {
         var lo = dataMin

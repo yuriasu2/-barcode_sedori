@@ -48,6 +48,7 @@ import jp.sellira.sellerlens.ui.ios.IosSection
 import jp.sellira.sellerlens.ui.ios.IosText
 import jp.sellira.sellerlens.ui.ios.IosToggleRow
 import jp.sellira.sellerlens.ui.ios.LocalIosRowPadding
+import jp.sellira.sellerlens.ui.ios.IosTopSpacingAfterFooter
 import jp.sellira.sellerlens.ui.ios.iosDividerInset
 import jp.sellira.sellerlens.ui.links.LinkButtonStyle
 import jp.sellira.sellerlens.ui.theme.IosTheme
@@ -102,7 +103,7 @@ fun LinkButtonSettingsScreen(settings: SettingsStore, onBack: () -> Unit, modifi
                 }
             }
         }
-        IosSection {
+        IosSection(topSpacing = IosTopSpacingAfterFooter) {
             IosToggleRow(
                 stringResource(R.string.link_settings_model_number),
                 byModelNumber,

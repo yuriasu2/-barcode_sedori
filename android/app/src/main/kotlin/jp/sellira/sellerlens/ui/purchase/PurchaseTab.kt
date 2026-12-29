@@ -58,6 +58,7 @@ import jp.sellira.sellerlens.ui.ios.IosAlert
 import jp.sellira.sellerlens.ui.ios.IosAlertButton
 import jp.sellira.sellerlens.ui.ios.IosAlertRole
 import jp.sellira.sellerlens.ui.ios.IosDivider
+import jp.sellira.sellerlens.ui.ios.IosSwipeToDelete
 import jp.sellira.sellerlens.ui.ios.IosIcons
 import jp.sellira.sellerlens.ui.ios.IosMenu
 import jp.sellira.sellerlens.ui.ios.IosMenuItem
@@ -202,7 +203,14 @@ fun PurchaseTab(container: AppContainer, modifier: Modifier = Modifier) {
 /** 閉じるボタン1つの案内。 */
 @Composable
 private fun NoticeAlert(title: String?, message: String?, button: String, onDismiss: () -> Unit) {
-    IosAlert(title = title, message = message, buttons = listOf(IosAlertButton(button, onClick = onDismiss)), onDismissRequest = onDismiss)
+    IosAlert(
+        title = title,
+        message = message,
+        buttons = listOf(IosAlertButton(button, onClick = onDismiss)),
+        onDismissRequest = onDismiss,
+        // 出品できない案内は、文節で折ると「Pro」だけの行ができる。
+        messagePhraseBreak = false,
+    )
 }
 
 @Composable
@@ -289,9 +297,10 @@ private fun PurchaseContent(state: PurchaseViewModel.UiState, viewModel: Purchas
             }
             items(state.visible, key = { it.id }) { item ->
                 // 右から左へのスワイプで、確認なしに1件削除する。選択モード中は無効。
-                SwipeRow(
+                IosSwipeToDelete(
                     label = stringResource(R.string.products_delete),
-                    description = stringResource(R.string.purchase_swipe_delete),
+                    actionLabel = stringResource(R.string.purchase_swipe_delete),
+                    icon = IosIcons.Trash,
                     enabled = !state.isSelecting,
                     onDelete = { viewModel.removeOne(item.id) },
                 ) {
@@ -303,7 +312,12 @@ private fun PurchaseContent(state: PurchaseViewModel.UiState, viewModel: Purchas
                         markDimmed = state.showsDeleteConfirm,
                     )
                 }
-                IosDivider(startPadding = if (state.isSelecting) 118.dp else 78.dp, endPadding = 16.dp)
+                // iOS は選択中の行の区切り線を出さない(線の場所も行の色で塗る)。
+                if (state.isSelecting && item.id in state.selectedIds) {
+                    IosDivider(color = selectedRowColor())
+                } else {
+                    IosDivider(startPadding = if (state.isSelecting) 118.dp else 78.dp, endPadding = 16.dp)
+                }
             }
         }
     }

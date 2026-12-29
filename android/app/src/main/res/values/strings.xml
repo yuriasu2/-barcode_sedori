@@ -41,7 +41,7 @@
 
     <string name="sku_format_section_preview">プレビュー</string>
     <string name="sku_format_over_limit">40文字を超えています。このまま出品しようとするとサーバーでエラーになります。</string>
-    <string name="sku_format_section_parts">部品</string>
+    <string name="sku_format_section_parts">部品(ドラッグで並べ替え)</string>
     <string name="sku_format_text_empty">(未入力)</string>
     <string name="sku_format_sequence_note">(枝番は日付でリセットされます。重複防止のため日付とセット推薦)</string>
     <string name="sku_format_add_part">部品を追加</string>
@@ -205,7 +205,6 @@
     <string name="products_delete_selected">選択した履歴を削除</string>
     <string name="products_delete_confirm_title">選択した%1$d件を削除しますか?</string>
     <string name="products_delete">削除</string>
-    <string name="products_delete_cancel">キャンセル</string>
     <string name="products_row_scanned_at">検索日:%1$s</string>
     <string name="products_row_selected">選択中</string>
     <string name="products_row_unselected">未選択</string>

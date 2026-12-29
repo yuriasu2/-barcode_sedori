@@ -40,6 +40,9 @@ import jp.sellira.sellerlens.ui.theme.IosTheme
 private val SelectedRowLight = Color(0xFFD1D1D6)
 private val SelectedRowDark = Color(0xFF3A3A3C)
 
+@Composable
+internal fun selectedRowColor(): Color = if (IosTheme.colors.isDark) SelectedRowDark else SelectedRowLight
+
 /** 仕入れリストの行に出す文字の組み立て(iOS の PurchaseListRow と同じ。順位と価格は桁区切り)。 */
 internal object PurchaseRowText {
     fun title(item: PurchaseListItem): String = item.title ?: "(タイトル不明)"
@@ -87,11 +90,7 @@ fun PurchaseListRow(
     val colors = IosTheme.colors
     val secondary = colors.secondaryLabel
     val selectionDescription = stringResource(if (isSelected) R.string.products_row_selected else R.string.products_row_unselected)
-    val background = if (isSelecting && isSelected) {
-        if (colors.isDark) SelectedRowDark else SelectedRowLight
-    } else {
-        colors.background
-    }
+    val background = if (isSelecting && isSelected) selectedRowColor() else colors.background
     Row(
         modifier = modifier
             .fillMaxWidth()
