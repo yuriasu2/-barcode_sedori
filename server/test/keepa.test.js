@@ -1465,3 +1465,38 @@ test('computeKeepaBreakEven: 非メディアは成約料80円を引かず、メ�
   assert.equal(computeKeepaBreakEven(product, 2000, null), 1420);
   assert.equal(computeKeepaBreakEven(product, 2000), 1420);
 });
+
+// ---------------------------------------------------------------------------
+// keepa client: タイムアウト
+// ---------------------------------------------------------------------------
+
+test('keepa client: fetchに25秒のタイムアウトsignalを渡す', async (t) => {
+  const keepa = require('../src/keepa/client');
+  const timeout = t.mock.method(AbortSignal, 'timeout');
+  let options;
+  t.mock.method(global, 'fetch', async (url, opts) => {
+    options = opts;
+    return { ok: true, status: 200, json: async () => ({ tokensLeft: 1 }) };
+  });
+
+  await keepa.getTokenStatus({ apiKey: 'secret-key' });
+
+  assert.ok(options.signal instanceof AbortSignal);
+  assert.deepEqual(timeout.mock.calls[0].arguments, [25_000]);
+});
+
+for (const stage of ['fetch', 'res.json']) {
+  test(`keepa client: ${stage}中の時間切れはkeepa_request_failedになり、キーを含まない`, async (t) => {
+    const keepa = require('../src/keepa/client');
+    const fail = async () => {
+      throw new DOMException('timeout https://api.keepa.com/token?key=secret-key', 'TimeoutError');
+    };
+    t.mock.method(global, 'fetch', stage === 'fetch' ? fail : async () => ({ ok: true, status: 200, json: fail }));
+
+    await assert.rejects(keepa.getTokenStatus({ apiKey: 'secret-key' }), (err) => {
+      assert.equal(err.code, 'keepa_request_failed');
+      assert.doesNotMatch(err.message, /secret-key|keepa\.com/);
+      return true;
+    });
+  });
+}

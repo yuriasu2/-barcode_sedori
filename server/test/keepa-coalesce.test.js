@@ -121,3 +121,127 @@ test('coalesce: 実行中は_inFlightCountForTestが増え、完了後は0に戻
   await promise;
   assert.equal(keepaCoalesce._inFlightCountForTest(), 0);
 });
+
+// ---------------------------------------------------------------------------
+// 残骸entry(作ったリクエストが通信切断で打ち切られ、完了しなくなったもの)の取り直し
+// ---------------------------------------------------------------------------
+
+/** 呼ばれた回数を数えつつ、少し待ってからvalueを返すfn。 */
+function countingFn(value = 'fresh') {
+  const fn = async () => {
+    fn.calls += 1;
+    await null;
+    return value;
+  };
+  fn.calls = 0;
+  return fn;
+}
+
+/** 終了済みリクエストのpromiseを待ったときと同じく、settledが立たないままrejectする残骸。 */
+function deadEntry() {
+  const promise = Promise.reject(new Error('can never settle'));
+  promise.catch(() => {});
+  return { promise, startedAt: Date.now(), settled: false };
+}
+
+test('coalesce: settledでないままrejectされたentryは残骸とみなして取り直す', async () => {
+  keepaCoalesce._setEntryForTest('key-dead', deadEntry());
+  const fn = countingFn();
+
+  assert.equal(await keepaCoalesce.coalesce('key-dead', fn), 'fresh');
+  assert.equal(fn.calls, 1);
+  assert.equal(keepaCoalesce._inFlightCountForTest(), 0);
+});
+
+test('coalesce: 残骸に複数のjoinerがいても取り直しは1回にまとまる', async () => {
+  keepaCoalesce._setEntryForTest('key-dead', deadEntry());
+  const fn = countingFn();
+
+  const results = await Promise.all([1, 2, 3].map(() => keepaCoalesce.coalesce('key-dead', fn)));
+
+  assert.deepEqual(results, ['fresh', 'fresh', 'fresh']);
+  assert.equal(fn.calls, 1);
+});
+
+test('coalesce: 終わらないentryは10秒を過ぎたら残り時間で見切って取り直す', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const never = () => new Promise(() => {});
+  keepaCoalesce.coalesce('key-hang', never);
+
+  t.mock.timers.tick(4_000);
+  const fn = countingFn();
+  let results;
+  const joiners = Promise.all([
+    keepaCoalesce.coalesce('key-hang', fn),
+    keepaCoalesce.coalesce('key-hang', fn),
+  ]).then((r) => { results = r; });
+
+  t.mock.timers.tick(5_999);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(fn.calls, 0, '10秒までは取り直さない');
+
+  t.mock.timers.tick(1);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(fn.calls, 1, '取り直しは1回だけ');
+  await joiners;
+  assert.deepEqual(results, ['fresh', 'fresh']);
+});
+
+test('coalesce: 既に10秒を過ぎたentryは待たずに取り直す', async () => {
+  keepaCoalesce._setEntryForTest('key-old', {
+    promise: new Promise(() => {}),
+    startedAt: Date.now() - 10_000,
+    settled: false,
+  });
+  const fn = countingFn();
+
+  const result = keepaCoalesce.coalesce('key-old', fn);
+  assert.equal(fn.calls, 1, 'タイマーを待たず同期的に取り直す');
+  assert.equal(await result, 'fresh');
+});
+
+test('coalesce: 時間内に終われば共有し、joinerのタイマーは残さない', async (t) => {
+  const clear = t.mock.method(global, 'clearTimeout');
+  let resolveFn;
+  const fn = countingFn();
+  const owner = keepaCoalesce.coalesce('key-ok', () => new Promise((r) => { resolveFn = r; }));
+  const joiner = keepaCoalesce.coalesce('key-ok', fn);
+
+  resolveFn('shared');
+
+  assert.deepEqual(await Promise.all([owner, joiner]), ['shared', 'shared']);
+  assert.equal(fn.calls, 0);
+  assert.equal(clear.mock.callCount(), 1);
+});
+
+test('coalesce: 本当の失敗は取り直さず、全員に同じエラーが伝わる', async () => {
+  const error = new Error('real failure');
+  let rejectFn;
+  const owner = keepaCoalesce.coalesce('key-fail', () => new Promise((_, r) => { rejectFn = r; }));
+  const fn = countingFn();
+  const joiners = [keepaCoalesce.coalesce('key-fail', fn), keepaCoalesce.coalesce('key-fail', fn)];
+
+  rejectFn(error);
+  const results = await Promise.allSettled([owner, ...joiners]);
+
+  assert.deepEqual(results.map((r) => r.reason), [error, error, error]);
+  assert.equal(fn.calls, 0);
+  assert.equal(keepaCoalesce._inFlightCountForTest(), 0);
+});
+
+test('coalesce: 古いownerが後から完了しても新しいentryを消さない', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  let resolveOld;
+  const oldOwner = keepaCoalesce.coalesce('key-late', () => new Promise((r) => { resolveOld = r; }));
+  t.mock.timers.tick(10_000);
+  let resolveNew;
+  const newOwner = keepaCoalesce.coalesce('key-late', () => new Promise((r) => { resolveNew = r; }));
+
+  resolveOld('old');
+  assert.equal(await oldOwner, 'old');
+  assert.equal(keepaCoalesce._inFlightCountForTest(), 1, '新しいentryは残る');
+
+  resolveNew('new');
+  assert.equal(await newOwner, 'new');
+  assert.equal(keepaCoalesce._inFlightCountForTest(), 0);
+});

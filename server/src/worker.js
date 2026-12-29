@@ -77,6 +77,13 @@ export default {
     // 名前空間の default に本体が入る場合と、プロパティが直接コピーされる場合の両方に対応する。
     const routesModule = await loadRoutes();
     const router = routesModule.default || routesModule;
-    return router.fetchHandler()(request);
+    const response = router.fetchHandler()(request);
+    // Keepaを呼ぶ経路は、クライアントが通信を切っても取得とキャッシュ保存を最後まで続ける
+    // (打ち切られるとコアレッシングの登録が残り、同じ商品が取り直せなくなる)。
+    // globalThis.__execCtxは並行リクエストで上書きされるため、引数のctxを直接使う。
+    if (request.method === 'GET' && (url.pathname === '/api/search' || url.pathname === '/api/graph-data')) {
+      ctx.waitUntil(response.catch(() => {}));
+    }
+    return response;
   },
 };

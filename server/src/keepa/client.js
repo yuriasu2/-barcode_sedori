@@ -43,6 +43,7 @@ const { toTaxIncludedJpy } = require('../taxUtil');
 
 const KEEPA_BASE_URL = 'https://api.keepa.com';
 const JP_DOMAIN_ID = 5; // amazon.co.jp
+const KEEPA_TIMEOUT_MS = 25_000;
 
 // Product.CsvType インデックス(公式Java SDKソースより)
 const CSV_TYPE = {
@@ -147,11 +148,16 @@ async function keepaFetch(path, params, apiKey) {
   const query = new URLSearchParams({ key: resolvedApiKey, ...params });
   const url = `${KEEPA_BASE_URL}${path}?${query.toString()}`;
 
+  // 応答が返らないと呼び出し元(とコアレッシング中の後続)が待ち続けるため、時間で打ち切る。
+  // signalは本文の読み取りにも効く。時間切れの文言は固定にする(URL=APIキーを混ぜない)。
+  const signal = AbortSignal.timeout(KEEPA_TIMEOUT_MS);
+  const isTimeout = (err) => err.name === 'TimeoutError' || err.name === 'AbortError';
+
   let res;
   try {
-    res = await fetch(url);
+    res = await fetch(url, { signal });
   } catch (err) {
-    const wrapped = new Error(`keepa_request_failed: ${err.message}`);
+    const wrapped = new Error(`keepa_request_failed: ${isTimeout(err) ? 'timeout' : err.message}`);
     wrapped.code = 'keepa_request_failed';
     throw wrapped;
   }
@@ -170,7 +176,15 @@ async function keepaFetch(path, params, apiKey) {
     throw err;
   }
 
-  const json = await res.json();
+  let json;
+  try {
+    json = await res.json();
+  } catch (err) {
+    if (!isTimeout(err)) throw err;
+    const wrapped = new Error('keepa_request_failed: timeout');
+    wrapped.code = 'keepa_request_failed';
+    throw wrapped;
+  }
 
   if (typeof json.tokensLeft === 'number' && json.tokensLeft < 0) {
     const err = new Error('keepa_tokens_exhausted');

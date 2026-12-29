@@ -188,7 +188,7 @@ iOS 版の仕様に合わせて作っています。違う点は `docs/superpowe
 | 認可 | `server/src/billing/service.js` が入口で署名を検証し、Pro 判定を提供。出品系は Pro + SP-API 連携 + 出品者 ID が必須 |
 | OAuth | `server/src/oauth.js`。state は HMAC-SHA256 署名付きの自己完結トークン(サーバー側に状態を持たない)。完了後は `barcodesedori://spapi-auth` のディープリンクでアプリへ渡し、アプリは `ASWebAuthenticationSession` で受け取って検証後に Keychain へ保存。refresh token はサーバーに保存しない。Android 向け(`/oauth/login?platform=android&pk=<アプリの公開鍵>`)は公開鍵つきの4要素 state を使い、戻りは ECDH(P-256)+HKDF-SHA256+AES-256-GCM で暗号化した `barcodesedori://spapi-auth?v=2&epk=&iv=&ct=` で返す(平文のトークンを URL に載せない。2026-12-11 に本番へデプロイ済み) |
 | キャッシュ | L1 は isolate 内の LRU、L2 は Cloudflare Cache API(`server/src/sharedCache.js`)。L2 に載せるのは Keepa 経路の検索結果とグラフ生データのみ。TTL は Keepa 経路の検索30分、グラフ生データ6時間(`GRAPH_CACHE_TTL_MS`)。広告設定・告知・無料枠設定は KV を60秒キャッシュ。ローカルの `wrangler dev` では Cache API が働かない |
-| コアレッシング | `server/src/keepaCoalesce.js`。同一商品への同時リクエストを1回の Keepa 取得にまとめる(isolate 内のベストエフォート) |
+| コアレッシング | `server/src/keepaCoalesce.js`。同一商品への同時リクエストを1回の Keepa 取得にまとめる(isolate 内のベストエフォート)。まとめ先が通信切断で打ち切られた場合や10秒たっても終わらない場合は、後から来たリクエストが取り直す |
 | Keepa スロットル | `server/src/keepaThrottle.js`。補充レート `KEEPA_REFILL_PER_MIN`(wrangler.jsonc では5)に基づきトークン残量を推定し、枯渇時は待たせず即 `keepa_busy` を返す。枯渇に向かうときは適応ブレーキで無料側を先に遅くする。Keepa プランを上げたら `wrangler.jsonc` の値も更新して再デプロイが必要 |
 | IP レート制限 | `server/src/ipRateLimit.js`。共有 Keepa キーを実際に消費する経路と無料枠確認に対し、IP 単位(IPv6 は /64 に丸める)で `IP_RATE_LIMIT_PER_MIN`(20回/分)。DO 障害時は可用性を優先して許可する |
 | ステージング | Worker `barcode-sedori-api-staging`(`server/wrangler.staging.jsonc`)。DO は本番と独立で、購入検証の実機確認に使う。本番ドメイン・KV は参照しない |
@@ -539,6 +539,7 @@ LP(sellira.jp、プライバシーポリシー、お知らせページ、お問�
 
 新しいものを上に追記します(日付、1〜2行)。
 
+- 2026-12-30: グラフが「一時的に取得できません」のまま再取得できない不具合を修正(通信を切ったリクエストの残骸を取り直し、切れても取得とキャッシュ保存は続ける。Keepa 呼び出しは25秒で打ち切り)。
 - 2026-12-29: iOS 1.0.5 (30) を TestFlight へアップロード(グラフの1週間表示と、24時間以上たった保存グラフの取り直しを追加)。
 - 2026-12-29: Android の versionCode 4(1.0.0)を Play Console の内部テストで公開(テスター1人、未審査)。エラーは無し、警告は1件(ネイティブコードのデバッグ シンボル)。実機での確認はまだ。
 - 2026-12-29: Android の番号を versionCode 4(1.0.0)に上げた。中身はグラフの「1週間」と24時間での取り直し、リンクボタンの折り返しとカメラの許可の案内の文字切れの修正。内部テストへの公開はまだ。
