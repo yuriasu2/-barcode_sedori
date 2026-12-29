@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.PathEffect
+import jp.sellira.sellerlens.ui.ios.iosAnnotated
 import jp.sellira.sellerlens.ui.common.Formatters
 import jp.sellira.sellerlens.ui.theme.InterFontFamily
 import jp.sellira.sellerlens.ui.theme.IosTheme
@@ -61,8 +62,8 @@ fun ChartCanvas(model: PlotModel, height: Dp, modifier: Modifier = Modifier) {
     val labels = remember(model, labelStyle) {
         val zone = ZoneId.systemDefault()
         LabelLayouts(
-            left = model.leftLabels.map { it to measurer.measure(it.text, labelStyle) },
-            right = model.rightLabels.map { it to measurer.measure(it.text, labelStyle) },
+            left = model.leftLabels.map { it to measurer.measure(iosAnnotated(it.text, labelStyle), labelStyle) },
+            right = model.rightLabels.map { it to measurer.measure(iosAnnotated(it.text, labelStyle), labelStyle) },
             x = chartXTicks(model.domain, zone).map { it to measurer.measure(Formatters.axisDate(it, zone), xLabelStyle) },
         )
     }

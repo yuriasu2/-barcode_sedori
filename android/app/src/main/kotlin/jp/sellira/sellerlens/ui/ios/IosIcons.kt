@@ -134,7 +134,12 @@ object IosIcons {
 
     /** チェック(18dp)。 */
     val Checkmark: ImageVector by lazy {
-        icon("Checkmark", 18) { stroke(6f) { moveTo(3f, 30f); lineTo(21f, 52f); lineTo(51f, 5f) } }
+        icon("Checkmark", 18) { stroke(8f) { moveTo(8f, 28.5f); lineTo(22f, 45f); lineTo(46f, 8.5f) } }
+    }
+
+    /** 細いチェック(連携で使える機能の一覧。14dp)。 */
+    val CheckmarkThin: ImageVector by lazy {
+        icon("CheckmarkThin", 14) { stroke(4f) { moveTo(6.5f, 22f); lineTo(17f, 35.5f); lineTo(35.5f, 6.5f) } }
     }
 
     /** 丸チェックの塗り(選択の印。22dp)。チェックは抜き。 */
@@ -142,7 +147,15 @@ object IosIcons {
         icon("CheckmarkCircleFill", 22) {
             fill(PathFillType.EvenOdd) {
                 circle(33f, 33f, 32f)
-                polygon(19f, 35f, 23f, 31f, 28f, 38f, 41f, 19f, 46f, 22f, 29f, 48f, 27f, 48f)
+                // チェックの抜き(線の太さは直径の 8%、両端と下の角は丸い)。
+                moveTo(18.5f, 36.5f); lineTo(27.2f, 47.1f)
+                quadTo(29.2f, 48.8f, 31.4f, 46.9f)
+                lineTo(47.1f, 22.5f)
+                arcTo(2.6f, 2.6f, 0f, false, false, 42.7f, 19.7f)
+                lineTo(28.9f, 41.1f)
+                lineTo(22.5f, 33.3f)
+                arcTo(2.6f, 2.6f, 0f, false, false, 18.5f, 36.5f)
+                close()
             }
         }
     }

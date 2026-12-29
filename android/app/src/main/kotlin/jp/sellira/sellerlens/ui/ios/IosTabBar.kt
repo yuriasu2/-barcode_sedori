@@ -67,6 +67,15 @@ class IosTabBarState {
     internal fun add(delta: Int) {
         requests += delta
     }
+
+    private var alerts by mutableIntStateOf(0)
+
+    /** 確認ダイアログを出している間(iOS は選択中のタブの色が灰色になる)。 */
+    val isDimmed: Boolean get() = alerts > 0
+
+    internal fun addAlert(delta: Int) {
+        alerts += delta
+    }
 }
 
 val LocalIosTabBarState = staticCompositionLocalOf { IosTabBarState() }
@@ -103,13 +112,17 @@ fun iosTabBarInsetHeight(): Dp = tabBarBottomMargin() + BarHeight
 @Composable
 fun IosTabBar(items: List<IosTabItem>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val colors = IosTheme.colors
+    val dimmed = LocalIosTabBarState.current.isDimmed
+    // 後ろの暗幕が掛かった後で iOS と同じ灰色になる値。
+    val dimmedTint = if (colors.isDark) Color(0xFF6E6E73) else Color(0xFFB4B4B4)
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
             .padding(start = BarSideMargin, end = BarSideMargin, bottom = tabBarBottomMargin())
             .height(BarHeight)
-            .iosGlass(CircleShape)
+            // タブの下の影と縁は iOS ではごく薄い。
+            .iosGlass(CircleShape, shadowAlpha = if (colors.isDark) 0.25f else 0.08f, borderWidth = 0.33.dp)
             .selectableGroup(),
     ) {
         // 下地は隣と 13dp 重なる(402dp 幅で 98dp ずつ)。
@@ -124,7 +137,12 @@ fun IosTabBar(items: List<IosTabItem>, selected: Int, onSelect: (Int) -> Unit, m
         )
         items.forEachIndexed { index, item ->
             val isSelected = index == selected
-            val color = if (isSelected) colors.tint else colors.label
+            val color = when {
+                // iOS は暗幕の下で、選んでいないタブも黒より少し薄い。
+                !isSelected -> if (dimmed && !colors.isDark) Color(0xFF3E3E3E) else colors.label
+                dimmed -> dimmedTint
+                else -> colors.tint
+            }
             Box(
                 modifier = Modifier
                     .offset(x = 4.dp + step * index, y = 4.dp)
@@ -160,15 +178,19 @@ fun IosTabBar(items: List<IosTabItem>, selected: Int, onSelect: (Int) -> Unit, m
 
 /** すりガラスの代わり。ほぼ不透明な面に、細い縁と柔らかい影。 */
 @Composable
-fun Modifier.iosGlass(shape: androidx.compose.ui.graphics.Shape): Modifier {
+fun Modifier.iosGlass(
+    shape: androidx.compose.ui.graphics.Shape,
+    shadowAlpha: Float = if (IosTheme.colors.isDark) 0.5f else 0.35f,
+    borderWidth: Dp = 0.67.dp,
+): Modifier {
     val colors = IosTheme.colors
-    val shadowColor = Color.Black.copy(alpha = if (colors.isDark) 0.5f else 0.35f)
+    val shadowColor = Color.Black.copy(alpha = shadowAlpha)
     return this
         .shadow(elevation = 10.dp, shape = shape, clip = false, ambientColor = shadowColor, spotColor = shadowColor)
         .background(colors.glass, shape)
         // iOS の縁の光り方: 明るい画面は左右が濃く、暗い画面は上下だけが明るい。
         .border(
-            0.67.dp,
+            borderWidth,
             if (colors.isDark) {
                 Brush.verticalGradient(0f to Color(0xFF404040), 0.3f to Color.Transparent, 0.7f to Color.Transparent, 1f to Color(0xFF404040))
             } else {

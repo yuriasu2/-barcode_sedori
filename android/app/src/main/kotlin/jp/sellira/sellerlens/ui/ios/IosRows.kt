@@ -231,6 +231,8 @@ fun IosNoteRow(
     color: Color = Color.Unspecified,
     icon: ImageVector? = null,
     phraseBreak: Boolean = false,
+    // iOS の和文は約1%広い。折り返しの位置が合わない注記だけ、右を狭めて合わせる。
+    extraEnd: Dp = 0.dp,
 ) {
     val colors = IosTheme.colors
     val padding = LocalIosRowPadding.current
@@ -241,7 +243,7 @@ fun IosNoteRow(
             .then(modifier)
             .fillMaxWidth()
             .heightIn(min = IosRowMinHeight)
-            .padding(horizontal = padding, vertical = 14.dp),
+            .padding(start = padding, end = padding + extraEnd, top = 14.dp, bottom = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {

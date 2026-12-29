@@ -77,7 +77,7 @@ class IosJapaneseTest {
     @Test
     fun spacesAreInsertedOnlyInDisplayText() {
         val (display, inserted) = iosWithGaps(AnnotatedString("5,000件をProで"))
-        assertEquals("5,000 件を Pro で", display.text)
+        assertEquals("5,000\u00A0件を Pro で", display.text)
         assertEquals(listOf(5, 8, 12), inserted)
     }
 
@@ -85,6 +85,9 @@ class IosJapaneseTest {
     fun noBreakSpaceWhereLineMustNotBreak() {
         assertEquals("額 ¥\u00A0円", iosWithGaps(AnnotatedString("額¥円")).first.text)
         assertEquals("率\u00A0%", iosWithGaps(AnnotatedString("率%")).first.text)
+        // 数と助数詞、閉じ括弧と助詞の間。
+        assertEquals("4\u00A0つ", iosWithGaps(AnnotatedString("4つ")).first.text)
+        assertEquals("(書籍など)\u00A0は", iosWithGaps(AnnotatedString("(書籍など)は")).first.text)
     }
 
     @Test

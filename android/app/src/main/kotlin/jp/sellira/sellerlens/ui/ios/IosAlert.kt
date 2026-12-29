@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,6 +59,7 @@ class IosAlertButton(
  * 確認ダイアログ(幅 320、角丸 34、後ろを 20% 暗く)。ボタンは2つなら横並び(左がキャンセル)、1つは横いっぱい、
  * 3つ以上は縦(キャンセルが最後)。[content] は本文とボタンの間(入力欄など)。
  * 戻る操作・外側タップで閉じるかは [dismissOnBackPress]・[dismissOnClickOutside]。
+ * [title] が無いときは、iOS の題だけの警告と同じく [message] を本文の大きさ・label の色で出す。
  * [compact] は iOS の confirmationDialog の形(幅 241、題は標準の太さ、後ろを暗くしない。仕入れの削除確認など)。
  */
 @Composable
@@ -82,6 +84,12 @@ fun IosAlert(
         val view = LocalView.current
         SideEffect { (view.parent as? DialogWindowProvider)?.window?.setDimAmount(if (compact) 0f else 0.2f) }
         val colors = IosTheme.colors
+        // 出している間は、下部タブの選択中の色を灰色にする(confirmationDialog は iOS でも変わらない)。
+        val tabBar = LocalIosTabBarState.current
+        DisposableEffect(tabBar, compact) {
+            if (!compact) tabBar.addAlert(1)
+            onDispose { if (!compact) tabBar.addAlert(-1) }
+        }
         val shape = RoundedCornerShape(34.dp)
         Column(
             modifier = Modifier
@@ -103,15 +111,23 @@ fun IosAlert(
                     IosText(title, style = titleStyle.copy(lineBreak = PhraseBreak), color = colors.label, modifier = Modifier.semantics { heading() })
                     }
                     if (message != null) {
-                        if (title != null) Spacer(Modifier.height(5.dp))
-                        IosText(message, style = IosTheme.type.subheadline, color = colors.secondaryLabel)
+                        if (title != null) {
+                            Spacer(Modifier.height(5.dp))
+                            IosText(message, style = IosTheme.type.subheadline, color = colors.secondaryLabel)
+                        } else {
+                            IosText(message, style = IosTheme.type.body.copy(lineBreak = PhraseBreak), color = colors.label)
+                        }
                     }
                 }
                 if (content != null) {
                     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), content = content)
                 }
             }
-            val bottom = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = if (compact) 17.dp else 20.dp, bottom = 16.dp)
+            val bottom = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = when {
+                compact -> 17.dp
+                title == null -> 18.dp
+                else -> 20.dp
+            }, bottom = 16.dp)
             if (buttons.size == 2 && !compact) {
                 val ordered = buttons.sortedBy { it.role != IosAlertRole.Cancel }
                 Row(bottom.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -224,7 +224,8 @@ private fun BenefitBlock(
                 modifier = Modifier.weight(1f),
             )
         }
-        IosText(detail, style = IosTheme.type.subheadline, color = colors.secondaryLabel)
+        // iOS の和文は約1%広い。折り返しの位置を合わせるため右を少し狭める。
+        IosText(detail, style = IosTheme.type.subheadline, color = colors.secondaryLabel, modifier = Modifier.padding(end = 9.dp))
         extra()
     }
 }
@@ -232,7 +233,7 @@ private fun BenefitBlock(
 @Composable
 private fun FeatureLine(text: String) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
-        Icon(IosIcons.Checkmark, contentDescription = null, tint = IosTheme.colors.green, modifier = Modifier.padding(top = 2.dp).size(14.dp))
+        Icon(IosIcons.CheckmarkThin, contentDescription = null, tint = IosTheme.colors.green, modifier = Modifier.padding(top = 2.dp).size(14.dp))
         IosText(text, style = IosTheme.type.subheadline, color = IosTheme.colors.label, modifier = Modifier.weight(1f))
     }
 }

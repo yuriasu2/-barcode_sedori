@@ -397,7 +397,8 @@ fun SearchTab(
 
     if (state.showsInvalidCodeAlert) {
         IosAlert(
-            title = stringResource(R.string.search_invalid_code),
+            title = null,
+            message = stringResource(R.string.search_invalid_code),
             buttons = listOf(IosAlertButton(stringResource(R.string.common_ok), onClick = viewModel::dismissInvalidCodeAlert)),
             onDismissRequest = viewModel::dismissInvalidCodeAlert,
         )

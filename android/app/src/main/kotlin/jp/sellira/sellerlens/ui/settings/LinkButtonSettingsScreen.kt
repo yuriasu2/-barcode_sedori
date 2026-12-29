@@ -108,7 +108,7 @@ fun LinkButtonSettingsScreen(settings: SettingsStore, onBack: () -> Unit, modifi
                 byModelNumber,
                 { settings.setLinkSearchByModelNumber(it) },
             )
-            IosNoteRow(stringResource(R.string.link_settings_model_number_note), phraseBreak = true)
+            IosNoteRow(stringResource(R.string.link_settings_model_number_note), extraEnd = 26.dp)
         }
     }
 }

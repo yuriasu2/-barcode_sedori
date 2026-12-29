@@ -109,7 +109,11 @@ fun iosGapPositions(text: String): List<Int> {
 
 /** この2文字の間では、もともと行を折り返さない(折り返せる空白を入れると iOS にない折り返しが増える)。 */
 private fun keepsTogether(before: Int, after: Int): Boolean =
-    after.toChar() in "%/|}ー・々ぁぃぅぇぉっゃゅょァィゥェォッャュョ" || before.toChar() in "¥+±{"
+    after.toChar() in "%/|}ー・々ぁぃぅぇぉっゃゅょァィゥェォッャュョ" || before.toChar() in "¥+±{)" ||
+        // 数と助数詞(「4つ」「5,000件」)、閉じ括弧と続く助詞(「など)は」)は iOS でも離れない。
+        (before.toChar().isDigit() && after.toChar() in COUNTERS)
+
+private const val COUNTERS = "つ件円個回秒日人位分時月年本冊点桁"
 
 /**
  * すき間の空白を差し込んだ表示用の文字列。元の装飾の範囲は差し込んだ分だけずらす。

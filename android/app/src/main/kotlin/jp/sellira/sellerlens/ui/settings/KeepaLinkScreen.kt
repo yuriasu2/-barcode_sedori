@@ -1,5 +1,6 @@
 package jp.sellira.sellerlens.ui.settings
 
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -75,7 +76,7 @@ fun KeepaLinkScreen(container: AppContainer, onBack: () -> Unit, modifier: Modif
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
-            IosNoteRow(stringResource(R.string.keepa_link_note), phraseBreak = true)
+            IosNoteRow(stringResource(R.string.keepa_link_note), phraseBreak = true, extraEnd = 9.dp)
         }
         // iOS は入力と同時に保存するが、Android は「保存」で確定する(保存・削除は接続テストと同じ枠に置く)。
         IosSection {

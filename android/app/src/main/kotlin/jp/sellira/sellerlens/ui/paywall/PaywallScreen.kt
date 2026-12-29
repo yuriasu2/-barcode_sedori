@@ -151,7 +151,7 @@ fun PaywallScreen(container: AppContainer) {
 
 @Composable
 private fun Heading() {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         IosText(
             stringResource(R.string.paywall_heading),
             style = IosTheme.type.title2,
@@ -178,7 +178,7 @@ private fun Benefits(items: List<String>) {
                     IosIcons.CheckmarkCircleFill,
                     contentDescription = null,
                     tint = colors.green,
-                    modifier = Modifier.padding(top = 2.dp).size(17.dp),
+                    modifier = Modifier.padding(top = 2.dp).size(17.5.dp),
                 )
                 IosText(item, style = IosTheme.type.subheadline, color = colors.label, modifier = Modifier.weight(1f))
             }

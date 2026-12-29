@@ -158,10 +158,10 @@ fun NoticePopup(notice: ServerNotice, onOpenUrl: (String) -> Unit, onClose: () -
                                     .background(colors.label.copy(alpha = 0.06f))
                                     .clickable(role = Role.Button) { onOpenUrl(url) }
                                     .padding(horizontal = 12.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                                horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(IosIcons.Link, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
+                                Icon(IosIcons.Link, contentDescription = null, tint = accent, modifier = Modifier.padding(horizontal = 1.25.dp).size(13.5.dp))
                                 // 省略は URL の途中で行う(iOS と同じ)。
                                 Text(
                                     text = url,
@@ -179,7 +179,7 @@ fun NoticePopup(notice: ServerNotice, onOpenUrl: (String) -> Unit, onClose: () -
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(accent)
                                 .clickable(role = Role.Button, onClick = onClose)
-                                .padding(vertical = 12.dp),
+                                .padding(vertical = 11.25.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             IosText(
