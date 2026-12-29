@@ -55,8 +55,6 @@ import androidx.compose.ui.unit.TextUnit
 import jp.sellira.sellerlens.R
 import jp.sellira.sellerlens.ui.common.Formatters
 import jp.sellira.sellerlens.ui.ios.IosText
-import jp.sellira.sellerlens.ui.ios.iosAnnotated
-import jp.sellira.sellerlens.ui.ios.iosLineBox
 import jp.sellira.sellerlens.ui.theme.IosTheme
 import jp.sellira.sellerlens.models.ProfitInputs
 import jp.sellira.sellerlens.models.Offer
@@ -241,7 +239,7 @@ private fun LabelPriceRow(label: String, labelStyle: TextStyle, price: String, r
     val rowPx = with(LocalDensity.current) { rowHeight.roundToPx() }
     Layout(
         content = {
-            Text(iosAnnotated(label, labelStyle), style = labelStyle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.iosLineBox(labelStyle))
+            IosText(label, style = labelStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
             // 測定用(自然な幅)。そのままの大きさと、縮めた下限の 9sp。
             Text(price, style = priceStyle, maxLines = 1, softWrap = false)
             Text(price, style = priceStyle.copy(fontSize = 9.sp), maxLines = 1, softWrap = false)

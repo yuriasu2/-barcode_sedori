@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.layout.Layout
@@ -119,7 +118,7 @@ private fun ListingRestrictedBadge() {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Icon(Icons.Filled.Warning, contentDescription = null, tint = IosTheme.colors.orange, modifier = Modifier.size(18.dp))
+        Icon(IosIcons.WarningTriangle, contentDescription = null, tint = IosTheme.colors.orange, modifier = Modifier.size(19.dp, 17.3.dp))
         IosText(
             text = stringResource(R.string.result_listing_restricted),
             style = IosTheme.type.caption2.copy(fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold),

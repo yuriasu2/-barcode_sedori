@@ -17,6 +17,7 @@ import kotlin.math.ceil
 /**
  * 高さが「行数 × 行高」になる Text。日本語は端末の書体に落ちるので、そのままの Text だと
  * 端末の書体の高さ(1.45em)まで広がり、iOS より行がずれる。はみ出した分を上下から均等に削る。
+ * [onTextLayout] の文字の添字は、和欧の間の空白を差し込んだ表示用の文字列のもの([text] とはずれる)。
  */
 @Composable
 fun IosText(
@@ -37,7 +38,7 @@ fun IosText(
         maxLines = maxLines,
         overflow = overflow,
         onTextLayout = { onTextLayout?.invoke(it) },
-        modifier = modifier.iosLineBox(style),
+        modifier = modifier.iosOriginalText(text).iosLineBox(style),
     )
 }
 

@@ -22,8 +22,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Campaign
-import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,6 +49,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import jp.sellira.sellerlens.R
+import jp.sellira.sellerlens.ui.ios.IosIcons
 import jp.sellira.sellerlens.ui.ios.IosText
 import jp.sellira.sellerlens.ui.ios.iosLineBox
 import jp.sellira.sellerlens.ui.theme.IosTheme
@@ -120,10 +119,10 @@ fun NoticePopup(notice: ServerNotice, onOpenUrl: (String) -> Unit, onClose: () -
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                imageVector = if (level == NoticeLevel.WARNING) Icons.Filled.Warning else Icons.Filled.Campaign,
+                                imageVector = if (level == NoticeLevel.WARNING) IosIcons.WarningTriangle else Icons.Filled.Campaign,
                                 contentDescription = null,
                                 tint = Color.White,
-                                modifier = Modifier.size(30.dp),
+                                modifier = if (level == NoticeLevel.WARNING) Modifier else Modifier.size(30.dp),
                             )
                         }
                         IosText(
@@ -162,7 +161,7 @@ fun NoticePopup(notice: ServerNotice, onOpenUrl: (String) -> Unit, onClose: () -
                                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(Icons.Filled.Link, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
+                                Icon(IosIcons.Link, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
                                 // 省略は URL の途中で行う(iOS と同じ)。
                                 Text(
                                     text = url,

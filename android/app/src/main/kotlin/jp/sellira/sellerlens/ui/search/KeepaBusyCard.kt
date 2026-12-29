@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -25,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.draw.clip
+import jp.sellira.sellerlens.ui.ios.IosIcons
 import jp.sellira.sellerlens.ui.ios.IosText
 import jp.sellira.sellerlens.ui.theme.IosTheme
 
@@ -47,7 +47,7 @@ fun KeepaBusyCard(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.History, contentDescription = null, tint = colors.orange, modifier = Modifier.size(18.dp))
+            Icon(IosIcons.ClockArrow, contentDescription = null, tint = colors.orange)
             IosText(message, style = strong)
         }
         Row(

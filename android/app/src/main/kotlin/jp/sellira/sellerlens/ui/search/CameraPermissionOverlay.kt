@@ -10,10 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -49,7 +46,7 @@ fun CameraPermissionOverlay(onOpenSettings: () -> Unit, modifier: Modifier = Mod
             verticalArrangement = Arrangement.spacedBy(14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Icon(Icons.Filled.CameraAlt, contentDescription = null, tint = Color.White, modifier = Modifier.size(44.dp))
+            Icon(IosIcons.CameraFill, contentDescription = null, tint = Color.White)
             IosText(
                 text = stringResource(R.string.camera_permission_title),
                 style = IosTheme.type.headline.copy(fontWeight = FontWeight.Bold),
@@ -75,14 +72,14 @@ fun CameraPermissionOverlay(onOpenSettings: () -> Unit, modifier: Modifier = Mod
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(IosIcons.GearFill, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                Icon(IosIcons.Gear, contentDescription = null, tint = Color.White)
                 IosText(
                     text = stringResource(R.string.camera_permission_open_settings),
                     style = IosTheme.type.subheadline.copy(fontWeight = FontWeight.Bold),
                     color = Color.White,
                     modifier = Modifier.weight(1f),
                 )
-                Icon(IosIcons.ChevronRight, contentDescription = null, tint = Color.White, modifier = Modifier.size(6.dp, 10.3.dp))
+                Icon(IosIcons.ChevronRightCaption, contentDescription = null, tint = Color.White)
             }
         }
     }

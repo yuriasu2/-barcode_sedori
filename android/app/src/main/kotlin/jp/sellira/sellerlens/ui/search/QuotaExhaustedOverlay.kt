@@ -1,5 +1,7 @@
 package jp.sellira.sellerlens.ui.search
 
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -25,6 +27,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.draw.clip
@@ -41,6 +44,7 @@ data class QuotaAction(
     val emphasized: Boolean,
     val enabled: Boolean,
     val onClick: () -> Unit,
+    val iconSize: Dp = 20.dp,
 )
 
 /** カメラの上に黒 75% を重ね、「本日の無料スキャンを使い切りました」と [actions] を並べる。下のカメラ・切替は押せなくなる。 */
@@ -95,17 +99,23 @@ private fun QuotaActionButton(action: QuotaAction) {
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(action.icon, contentDescription = null, tint = content, modifier = Modifier.size(20.dp))
+        // iOS のアイコンの欄は形によらず約 22pt。
+        Box(Modifier.width(22.dp), contentAlignment = Alignment.Center) {
+            Icon(action.icon, contentDescription = null, tint = content, modifier = Modifier.size(action.iconSize))
+        }
         Column(Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             IosText(action.title, style = IosTheme.type.subheadline.copy(fontWeight = FontWeight.Bold), color = content)
             if (action.subtitle != null) {
                 IosText(
                     action.subtitle,
-                    style = IosTheme.type.caption2,
+                    // iOS と同じく文の終わりが 1〜2 文字だけ次の行へ落ちないよう、文節で折り返す。
+                    style = IosTheme.type.caption2.copy(
+                        lineBreak = LineBreak(LineBreak.Strategy.Simple, LineBreak.Strictness.Strict, LineBreak.WordBreak.Phrase),
+                    ),
                     color = if (action.emphasized) Color.White.copy(alpha = 0.85f) else colors.secondaryLabel,
                 )
             }
         }
-        Icon(IosIcons.ChevronRight, contentDescription = null, tint = content, modifier = Modifier.size(6.dp, 10.3.dp))
+        Icon(IosIcons.ChevronRightCaption, contentDescription = null, tint = content)
     }
 }

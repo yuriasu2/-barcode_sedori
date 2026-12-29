@@ -1,6 +1,10 @@
 package jp.sellira.sellerlens.ui.ios
 
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -18,8 +22,6 @@ data class IosSegment(
     val end: Int,
     /** 和文(かな・漢字・全角記号)なら true。 */
     val japanese: Boolean,
-    /** 最後の1文字の後ろに、和欧の間のすき間を足す。 */
-    val gapAfter: Boolean = false,
     /** 全角の括弧・約物を詰める量(和文の em。負の値)。 */
     val tighten: Float = 0f,
 )
@@ -53,6 +55,8 @@ private fun needsGap(before: Int, after: Int): Boolean = when {
     else -> false
 }
 
+private const val NO_BREAK_SPACE = '\u00A0'
+
 private fun tightening(c: Int, next: Int): Float {
     if (c > 0xFFFF) return 0f
     val ch = c.toChar()
@@ -65,7 +69,7 @@ private fun tightening(c: Int, next: Int): Float {
     return value
 }
 
-/** 文字列を、和文と欧文の連なり・すき間の位置で分ける。サロゲートペアは分けない。 */
+/** 文字列を、和文と欧文の連なりに分ける。サロゲートペアは分けない。 */
 fun iosSegments(text: String): List<IosSegment> {
     val result = mutableListOf<IosSegment>()
     var index = 0
@@ -79,22 +83,68 @@ fun iosSegments(text: String): List<IosSegment> {
         val japanese = isJapanese(c)
         val tighten = tightening(c, next)
         if (index > start && (japanese != runJapanese || tighten != runTighten)) {
-            result += IosSegment(start, index, runJapanese, tighten = runTighten)
+            result += IosSegment(start, index, runJapanese, runTighten)
             start = index
         }
         runJapanese = japanese
         runTighten = tighten
-        val gap = next >= 0 && needsGap(c, next)
-        if (gap) {
-            // すき間は最後の1文字だけに足すので、その文字を別の連なりにする。
-            if (index > start) result += IosSegment(start, index, japanese, tighten = tighten)
-            result += IosSegment(index, nextIndex, japanese, gapAfter = true, tighten = tighten)
-            start = nextIndex
-        }
         index = nextIndex
     }
-    if (start < text.length) result += IosSegment(start, text.length, runJapanese, tighten = runTighten)
+    if (start < text.length) result += IosSegment(start, text.length, runJapanese, runTighten)
     return result
+}
+
+/** 和欧の間のすき間を入れる位置(元の文字列の添字。その文字の前に入れる)。 */
+fun iosGapPositions(text: String): List<Int> {
+    val result = mutableListOf<Int>()
+    var index = 0
+    while (index < text.length) {
+        val c = text.codePointAt(index)
+        val nextIndex = index + Character.charCount(c)
+        if (nextIndex < text.length && needsGap(c, text.codePointAt(nextIndex))) result += nextIndex
+        index = nextIndex
+    }
+    return result
+}
+
+/** この2文字の間では、もともと行を折り返さない(折り返せる空白を入れると iOS にない折り返しが増える)。 */
+private fun keepsTogether(before: Int, after: Int): Boolean =
+    after.toChar() in "%/|}ー・々ぁぃぅぇぉっゃゅょァィゥェォッャュョ" || before.toChar() in "¥+±{"
+
+/**
+ * すき間の空白を差し込んだ表示用の文字列。元の装飾の範囲は差し込んだ分だけずらす。
+ * `letterSpacing` は端末によって文字の前後に半分ずつ入り、すき間の位置がずれるので使わない。
+ */
+internal fun iosWithGaps(text: AnnotatedString): Pair<AnnotatedString, List<Int>> {
+    val positions = iosGapPositions(text.text)
+    if (positions.isEmpty()) return text to emptyList()
+    val source = text.text
+    val inserted = mutableListOf<Int>()
+    val display = StringBuilder()
+    var from = 0
+    for (position in positions) {
+        display.append(source, from, position)
+        inserted += display.length
+        val keep = keepsTogether(source.codePointBefore(position), source.codePointAt(position))
+        display.append(if (keep) NO_BREAK_SPACE else ' ')
+        from = position
+    }
+    display.append(source, from, source.length)
+    fun start(index: Int) = index + positions.count { it <= index }
+    fun end(index: Int) = index + positions.count { it < index }
+    val result = buildAnnotatedString {
+        append(display.toString())
+        text.spanStyles.forEach { addStyle(it.item, start(it.start), end(it.end)) }
+        text.paragraphStyles.forEach { addStyle(it.item, start(it.start), end(it.end)) }
+        text.getStringAnnotations(0, source.length).forEach { addStringAnnotation(it.tag, it.item, start(it.start), end(it.end)) }
+        text.getLinkAnnotations(0, source.length).forEach { range ->
+            when (val link = range.item) {
+                is LinkAnnotation.Url -> addLink(link, start(range.start), end(range.end))
+                is LinkAnnotation.Clickable -> addLink(link, start(range.start), end(range.end))
+            }
+        }
+    }
+    return result to inserted
 }
 
 /** 端末の和文書体は 600 だとヒラギノの 600 より細く出るので、墨の量が揃うように足す。 */
@@ -121,11 +171,16 @@ private fun westernTracking(size: Float, weight: FontWeight): Float {
     }
 }
 
-/**
- * [style] で表示する文字列に、iOS と同じ組み方になる SpanStyle を付ける。色などの元の装飾は残る。
- * [IosText] は内側でこれを使う。素の Text や AnnotatedString を組むときに呼ぶ。
- */
-fun iosAnnotated(text: AnnotatedString, style: TextStyle): AnnotatedString {
+/** Inter の空白の幅(em)。太さで変わる。 */
+private fun interSpaceWidth(weight: FontWeight): Float = when {
+    weight.weight >= 700 -> 0.2319f
+    weight.weight >= 600 -> 0.2482f
+    weight.weight >= 500 -> 0.2649f
+    else -> 0.2813f
+}
+
+/** 文字の並びを変えずに、字の大きさ・太さ・字間だけを付ける。 */
+private fun iosSpans(text: AnnotatedString, style: TextStyle): AnnotatedString {
     val baseSize = if (style.fontSize.isSp) style.fontSize.value else 17f
     val baseWeight = style.fontWeight ?: FontWeight.Normal
     // 元の装飾で太さが変わる所は、そこで分けて太さを決める。
@@ -137,16 +192,15 @@ fun iosAnnotated(text: AnnotatedString, style: TextStyle): AnnotatedString {
             val edges = listOf(segment.start) + cuts.filter { it > segment.start && it < segment.end } + segment.end
             edges.zipWithNext().forEach { (from, to) ->
                 val weight = weights.lastOrNull { from >= it.start && from < it.end }?.item?.fontWeight ?: baseWeight
-                val gap = if (segment.gapAfter && to == segment.end) GAP else 0f
                 val span = if (segment.japanese) {
                     SpanStyle(
                         fontSize = JA_SCALE.em,
                         fontWeight = japaneseWeight(weight),
                         fontFeatureSettings = "'kern' 0, 'chws' 0, 'palt' 0, 'halt' 0",
-                        letterSpacing = (segment.tighten + gap / JA_SCALE).em,
+                        letterSpacing = segment.tighten.em,
                     )
                 } else {
-                    SpanStyle(letterSpacing = (westernTracking(baseSize, weight) + gap).em)
+                    SpanStyle(letterSpacing = westernTracking(baseSize, weight).em)
                 }
                 addStyle(span, from, to)
             }
@@ -154,11 +208,39 @@ fun iosAnnotated(text: AnnotatedString, style: TextStyle): AnnotatedString {
     }
 }
 
+/**
+ * [style] で表示する文字列を、iOS と同じ組み方にする。色などの元の装飾は残る。
+ * 和欧の間に空白を差し込むので、素の Text に渡すときは読み上げ用に [iosOriginalText] も付ける。
+ * [IosText] はこの両方を行う。返る文字列の添字は元の文字列とずれる。
+ */
+fun iosAnnotated(text: AnnotatedString, style: TextStyle): AnnotatedString {
+    val (display, inserted) = iosWithGaps(text)
+    val spanned = iosSpans(display, style)
+    if (inserted.isEmpty()) return spanned
+    val baseWeight = style.fontWeight ?: FontWeight.Normal
+    val weights = text.spanStyles.filter { it.item.fontWeight != null }
+    return buildAnnotatedString {
+        append(spanned)
+        inserted.forEachIndexed { order, at ->
+            val original = at - order
+            val weight = weights.lastOrNull { original > it.start && original <= it.end }?.item?.fontWeight ?: baseWeight
+            // 幅がちょうど 0.125em になる大きさの空白。
+            addStyle(SpanStyle(fontSize = (GAP / interSpaceWidth(weight)).em, letterSpacing = 0.em), at, at + 1)
+        }
+    }
+}
+
 fun iosAnnotated(text: String, style: TextStyle): AnnotatedString = iosAnnotated(AnnotatedString(text), style)
 
-/** 入力欄の文字も同じ組み方にする。文字の位置の対応は [inner] のまま。 */
+/** 表示用に空白を差し込んでも、読み上げと文字列の検索には元の文字列が出るようにする。 */
+fun Modifier.iosOriginalText(text: String): Modifier = semantics { this.text = AnnotatedString(text) }
+
+/**
+ * 入力欄の文字も同じ字の大きさ・太さにする。文字の位置の対応を [inner] のまま保つため、
+ * 和欧の間のすき間は入れない。
+ */
 fun iosVisualTransformation(style: TextStyle, inner: VisualTransformation = VisualTransformation.None): VisualTransformation =
     VisualTransformation { text ->
         val result = inner.filter(text)
-        TransformedText(iosAnnotated(result.text, style), result.offsetMapping)
+        TransformedText(iosSpans(result.text, style), result.offsetMapping)
     }

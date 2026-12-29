@@ -33,7 +33,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
@@ -325,7 +324,8 @@ fun SearchTab(
                                         QuotaAction(
                                             title = stringResource(R.string.quota_link_title),
                                             subtitle = stringResource(R.string.quota_link_subtitle),
-                                            icon = Icons.Filled.Link,
+                                            icon = IosIcons.Link,
+                                            iconSize = 18.dp,
                                             emphasized = false,
                                             enabled = true,
                                             onClick = { container.navigation.setOpensAmazonLink(true) },
@@ -528,6 +528,6 @@ private fun GraphQuotaGuidanceButton(dailyUnits: Int, onClick: () -> Unit) {
             style = IosTheme.type.subheadline.copy(fontWeight = FontWeight.SemiBold),
             modifier = Modifier.weight(1f),
         )
-        Icon(IosIcons.ChevronRight, contentDescription = null, modifier = Modifier.size(6.dp, 10.3.dp))
+        Icon(IosIcons.ChevronRightCaption, contentDescription = null)
     }
 }

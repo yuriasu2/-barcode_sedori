@@ -70,19 +70,22 @@ object IosIcons {
     /** 下部タブ「仕入れ」。カートの塗り(30dp)。 */
     val CartFill: ImageVector by lazy { icon("CartFill", 30) { cart() } }
 
-    /** 仕入れリストへの追加。カートと右上の丸プラス(30dp)。 */
+    /** 仕入れリストへの追加(cart.badge.plus)。22.7×18.2dp。 */
     val CartBadgePlus: ImageVector by lazy {
-        icon("CartBadgePlus", 30) {
-            // 丸の周りはカートを切り抜く(逆向きの円で穴をあける)。
-            group(
-                clipPathData = androidx.compose.ui.graphics.vector.PathData {
-                    rect(0f, 0f, 90f, 90f)
-                    circle(68f, 22f, 23f, clockwise = false)
-                },
-            ) { cart() }
+        traced("CartBadgePlus", width = 614f, height = 490f, unit = 9f) {
+            stroke(46f) {
+                moveTo(23f, 64f); lineTo(105f, 64f) // 持ち手
+                moveTo(113f, 75f); lineTo(150f, 325f); quadTo(155f, 351f, 185f, 351f); lineTo(445f, 351f) // 側面と下の枠
+            }
+            stroke(44f, StrokeCap.Butt) { moveTo(128f, 114f); lineTo(352f, 114f) }
+            fill {
+                polygon(150f, 246f, 424f, 246f, 446f, 260f, 494f, 268f, 470f, 290f, 156f, 290f)
+                circle(203f, 448f, 41f)
+                circle(410f, 448f, 41f)
+            }
             fill(PathFillType.EvenOdd) {
-                circle(68f, 22f, 19f)
-                plus(68f, 22f, 10f, 2.5f)
+                circle(497f, 117f, 117f)
+                plus(497f, 117f, 73f, 17f)
             }
         }
     }
@@ -233,6 +236,124 @@ object IosIcons {
         }
     }
 
+    /** 進む印の細い「>」(ボタンの中の chevron.right。5.7×10.3dp)。 */
+    val ChevronRightCaption: ImageVector by lazy {
+        icon("ChevronRightCaption", 17f / 3, 31f / 3) {
+            stroke(2.8f) { moveTo(1.5f, 1.5f); lineTo(15.5f, 15.5f); lineTo(1.5f, 29.5f) }
+        }
+    }
+
+    /** 鎖(link)。斜めの2つの輪。18dp。 */
+    val Link: ImageVector by lazy {
+        traced("Link", width = 540f, height = 540f, unit = 10f) {
+            stroke(43f, StrokeCap.Butt) {
+                // 右上の輪
+                moveTo(418f, 305f); lineTo(490f, 232f)
+                curveTo(535f, 185f, 530f, 105f, 478f, 58f)
+                curveTo(428f, 12f, 352f, 12f, 303f, 58f)
+                lineTo(205f, 156f)
+                curveTo(160f, 205f, 165f, 280f, 205f, 320f)
+                curveTo(228f, 343f, 250f, 355f, 280f, 358f)
+                // 左下の輪
+                moveTo(260f, 185f)
+                curveTo(292f, 188f, 315f, 200f, 335f, 220f)
+                curveTo(378f, 265f, 378f, 335f, 335f, 380f)
+                lineTo(237f, 482f)
+                curveTo(190f, 528f, 112f, 528f, 63f, 482f)
+                curveTo(15f, 435f, 12f, 358f, 55f, 312f)
+                lineTo(125f, 240f)
+            }
+        }
+    }
+
+    /** カメラ(camera.fill)。40.8×31.7dp。 */
+    val CameraFill: ImageVector by lazy {
+        traced("CameraFill", width = 734f, height = 570f, unit = 6f) {
+            fill(PathFillType.EvenOdd) {
+                moveTo(0f, 152f)
+                curveTo(0f, 100f, 30f, 72f, 82f, 72f)
+                lineTo(180f, 72f)
+                curveTo(215f, 72f, 228f, 60f, 245f, 32f)
+                curveTo(262f, 8f, 275f, 0f, 305f, 0f)
+                lineTo(429f, 0f)
+                curveTo(459f, 0f, 472f, 8f, 489f, 32f)
+                curveTo(506f, 60f, 519f, 72f, 554f, 72f)
+                lineTo(652f, 72f)
+                curveTo(704f, 72f, 734f, 100f, 734f, 152f)
+                lineTo(734f, 490f)
+                curveTo(734f, 542f, 704f, 570f, 652f, 570f)
+                lineTo(82f, 570f)
+                curveTo(30f, 570f, 0f, 542f, 0f, 490f)
+                close()
+                circle(366f, 318f, 163f)
+                circle(366f, 318f, 117f)
+                circle(618f, 192f, 37f)
+            }
+        }
+    }
+
+    /** 輪郭の歯車(gear)。24の歯と3本の支え。19dp。 */
+    val Gear: ImageVector by lazy {
+        traced("Gear", width = 684f, height = 684f, unit = 12f) {
+            val c = 342f
+            fun x(r: Float, deg: Float) = c + r * cos(Math.toRadians(deg.toDouble())).toFloat()
+            fun y(r: Float, deg: Float) = c + r * sin(Math.toRadians(deg.toDouble())).toFloat()
+            fill(PathFillType.EvenOdd) {
+                moveTo(x(296f, -7.5f), y(296f, -7.5f))
+                for (i in 0 until 24) {
+                    val a = i * 15f
+                    lineTo(x(292f, a - 5.5f), y(292f, a - 5.5f))
+                    lineTo(x(340f, a - 2f), y(340f, a - 2f))
+                    lineTo(x(340f, a + 2f), y(340f, a + 2f))
+                    lineTo(x(292f, a + 5.5f), y(292f, a + 5.5f))
+                }
+                close()
+                circle(c, c, 248f)
+            }
+            stroke(46f, StrokeCap.Butt) {
+                for (deg in listOf(0f, 120f, 240f)) {
+                    moveTo(x(28f, deg), y(28f, deg)); lineTo(x(260f, deg), y(260f, deg))
+                }
+            }
+            stroke(28f) { circle(c, c, 30f) }
+        }
+    }
+
+    /** 警告の三角(exclamationmark.triangle.fill)。27×24.6dp。 */
+    val WarningTriangle: ImageVector by lazy {
+        traced("WarningTriangle", width = 648f, height = 591f, unit = 8f) {
+            fill(PathFillType.EvenOdd) {
+                moveTo(254f, 40f)
+                curveTo(286f, -13f, 364f, -13f, 396f, 40f)
+                lineTo(634f, 455f)
+                curveTo(668f, 516f, 630f, 591f, 560f, 591f)
+                lineTo(88f, 591f)
+                curveTo(18f, 591f, -20f, 516f, 14f, 455f)
+                close()
+                // 感嘆符の抜き
+                moveTo(288f, 205f)
+                curveTo(288f, 157f, 360f, 157f, 360f, 205f)
+                lineTo(360f, 345f)
+                curveTo(360f, 392f, 288f, 392f, 288f, 345f)
+                close()
+                circle(324f, 450f, 40f)
+            }
+        }
+    }
+
+    /** 待ち時間の時計(clock.arrow.circlepath)。iOS の見本画像が無いので形は推定。18dp。 */
+    val ClockArrow: ImageVector by lazy {
+        icon("ClockArrow", 18) {
+            stroke(4.8f) {
+                // 左上が切れた円(12時の手前から反時計回りの矢印)
+                moveTo(9f, 24f)
+                arcTo(20f, 20f, 0f, true, true, 11.5f, 38f)
+                moveTo(29f, 16f); lineTo(29f, 28f); lineTo(37f, 33f)
+            }
+            fill { polygon(1.5f, 20f, 17f, 21f, 8f, 33f) }
+        }
+    }
+
     /** 虫眼鏡(検索欄。20dp)。 */
     val Magnifier: ImageVector by lazy {
         icon("Magnifier", 20) {
@@ -271,15 +392,19 @@ private fun icon(name: String, size: Int, block: ImageVector.Builder.() -> Unit)
 private fun icon(name: String, width: Float, height: Float, block: ImageVector.Builder.() -> Unit): ImageVector =
     ImageVector.Builder(name, width.dp, height.dp, width * 3f, height * 3f).apply(block).build()
 
+/** iOS の実画面をなぞった形。座標は切り抜きを [unit] 倍に拡大した画素(1dp = 3×unit)。 */
+private fun traced(name: String, width: Float, height: Float, unit: Float, block: ImageVector.Builder.() -> Unit): ImageVector =
+    ImageVector.Builder(name, (width / unit / 3).dp, (height / unit / 3).dp, width, height).apply(block).build()
+
 private fun ImageVector.Builder.fill(type: PathFillType = PathFillType.NonZero, block: PathBuilder.() -> Unit) {
     path(fill = Ink, pathFillType = type, pathBuilder = block)
 }
 
-private fun ImageVector.Builder.stroke(width: Float, block: PathBuilder.() -> Unit) {
+private fun ImageVector.Builder.stroke(width: Float, cap: StrokeCap = StrokeCap.Round, block: PathBuilder.() -> Unit) {
     path(
         stroke = Ink,
         strokeLineWidth = width,
-        strokeLineCap = StrokeCap.Round,
+        strokeLineCap = cap,
         strokeLineJoin = StrokeJoin.Round,
         pathBuilder = block,
     )

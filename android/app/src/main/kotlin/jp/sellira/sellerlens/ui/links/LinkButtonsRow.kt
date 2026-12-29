@@ -119,7 +119,7 @@ private fun LinkButton(kind: LinkButtonKind, onClick: () -> Unit, modifier: Modi
                 if (added) {
                     Icon(IosIcons.Checkmark, contentDescription = null, tint = if (dark) AddedCheckDark else AddedCheckLight, modifier = Modifier.size(16.dp))
                 } else {
-                    Icon(IosIcons.CartBadgePlus, contentDescription = null, tint = foreground, modifier = Modifier.size(26.dp))
+                    Icon(IosIcons.CartBadgePlus, contentDescription = null, tint = foreground)
                 }
             } else {
                 GlyphLabel(kind, foreground)

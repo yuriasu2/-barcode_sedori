@@ -151,7 +151,7 @@ fun IosTabBar(items: List<IosTabItem>, selected: Int, onSelect: (Int) -> Unit, m
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.offset(y = 34.dp).width(itemWidth),
+                    modifier = Modifier.offset(y = 34.dp).width(itemWidth).iosOriginalText(item.label),
                 )
             }
         }
