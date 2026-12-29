@@ -2,26 +2,24 @@ package jp.sellira.sellerlens.ui.ios
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,7 +37,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -54,7 +54,7 @@ class IosTabItem(val label: String, val icon: ImageVector)
 
 /**
  * 画面の下に空けるべき高さ(画面の下端から下部タブの上端まで)。タブを隠している間はナビゲーションバーの高さ。
- * タブの下まで内容を流す画面は、スクロールの末尾にこの分の余白を足す。
+ * タブは内容の上に重ねるので、各画面はスクロールの末尾にこの分の余白を足す。
  */
 val LocalTabBarInset = compositionLocalOf { 0.dp }
 
@@ -90,107 +90,86 @@ fun HideIosTabBar(hidden: Boolean) {
     }
 }
 
-private val BarHeight = 62.dp
-private val BarSideMargin = 21.dp
-private val BarBottomMargin = 21.dp
-private val ButtonNavGap = 8.dp
-/** これより高いナビゲーションバーはボタン操作(ジェスチャー操作は 16〜32dp)。 */
-private val GestureNavMax = 34.dp
+private val BarHeight = 56.dp
 
-/** 画面の下端からタブの下端までの距離。 */
+/** 下部タブを出しているときに [LocalTabBarInset] へ入れる高さ(ナビゲーションバーの分を含む)。 */
 @Composable
-private fun tabBarBottomMargin(): Dp {
-    val nav = with(LocalDensity.current) { WindowInsets.navigationBars.getBottom(this).toDp() }
-    return if (nav > GestureNavMax) nav + ButtonNavGap else BarBottomMargin
-}
+fun iosTabBarInsetHeight(): Dp =
+    with(LocalDensity.current) { WindowInsets.navigationBars.getBottom(this).toDp() } + BarHeight
 
-/** 下部タブを出しているときに [LocalTabBarInset] へ入れる高さ。 */
-@Composable
-fun iosTabBarInsetHeight(): Dp = tabBarBottomMargin() + BarHeight
-
-/** 浮いたカプセルの下部タブ。画面の下端に重ねて置く(余白とナビゲーションバーは自分で避ける)。 */
+/**
+ * 画面の下端に付けた、幅いっぱいの下部タブ(iOS の浮いた形にはしない)。
+ * 面はナビゲーションバーの裏まで塗る。画面の下端に重ねて置く。
+ */
 @Composable
 fun IosTabBar(items: List<IosTabItem>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val colors = IosTheme.colors
     val dimmed = LocalIosTabBarState.current.isDimmed
     // 後ろの暗幕が掛かった後で iOS と同じ灰色になる値。
     val dimmedTint = if (colors.isDark) Color(0xFF6E6E73) else Color(0xFFB4B4B4)
-    BoxWithConstraints(
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
-            .padding(start = BarSideMargin, end = BarSideMargin, bottom = tabBarBottomMargin())
-            .height(BarHeight)
-            // タブの下の影と縁は iOS ではごく薄い。
-            .iosGlass(CircleShape, shadowAlpha = if (colors.isDark) 0.25f else 0.08f, borderWidth = 0.33.dp)
-            .selectableGroup(),
+            .background(colors.glass)
+            // ナビゲーションバーの部分を押しても、裏に隠れた一覧の行が反応しないようにする。
+            .pointerInput(Unit) {}
+            .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)),
     ) {
-        // 下地は隣と 13dp 重なる(402dp 幅で 98dp ずつ)。
-        val itemWidth = (maxWidth - 8.dp + 13.dp * (items.size - 1)) / items.size
-        val step = itemWidth - 13.dp
-        // 下地は先にまとめて描く(重なった隣の項目に隠れないように)。
-        Box(
-            Modifier
-                .offset(x = 4.dp + step * selected, y = 4.dp)
-                .size(itemWidth, 54.dp)
-                .background(colors.glassSelected, CircleShape),
-        )
-        items.forEachIndexed { index, item ->
-            val isSelected = index == selected
-            val color = when {
-                // iOS は暗幕の下で、選んでいないタブも黒より少し薄い。
-                !isSelected -> if (dimmed && !colors.isDark) Color(0xFF3E3E3E) else colors.label
-                dimmed -> dimmedTint
-                else -> colors.tint
-            }
-            Box(
-                modifier = Modifier
-                    .offset(x = 4.dp + step * index, y = 4.dp)
-                    .size(itemWidth, 54.dp)
-                    .clip(CircleShape)
-                    .selectable(
-                        selected = isSelected,
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        role = Role.Tab,
-                        onClick = { onSelect(index) },
-                    ),
-                contentAlignment = Alignment.TopCenter,
-            ) {
-                Icon(item.icon, contentDescription = null, tint = color, modifier = Modifier.offset(y = 5.dp).size(30.dp))
-                // iOS のタブの文字は文字サイズの設定で大きくならないので dp で指定する。
-                val fontSize = with(LocalDensity.current) { 10.dp.toSp() }
-                val lineHeight = with(LocalDensity.current) { 12.dp.toSp() }
-                val style = IosTheme.type.caption2.copy(fontSize = fontSize, lineHeight = lineHeight, fontWeight = FontWeight.Medium)
-                Text(
-                    text = iosAnnotated(item.label, style),
-                    color = color,
-                    style = style,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.offset(y = 34.dp).width(itemWidth).iosOriginalText(item.label),
-                )
+        Row(Modifier.fillMaxWidth().height(BarHeight).selectableGroup()) {
+            items.forEachIndexed { index, item ->
+                val isSelected = index == selected
+                val color = when {
+                    // iOS は暗幕の下で、選んでいないタブも黒より少し薄い。
+                    !isSelected -> if (dimmed && !colors.isDark) Color(0xFF3E3E3E) else colors.label
+                    dimmed -> dimmedTint
+                    else -> colors.tint
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .selectable(
+                            selected = isSelected,
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            role = Role.Tab,
+                            onClick = { onSelect(index) },
+                        ),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Icon(item.icon, contentDescription = null, tint = color, modifier = Modifier.size(30.dp))
+                    // タブの文字は文字サイズの設定で大きくしない(iOS と同じ)ので dp で指定する。
+                    val fontSize = with(LocalDensity.current) { 10.dp.toSp() }
+                    val lineHeight = with(LocalDensity.current) { 12.dp.toSp() }
+                    val style = IosTheme.type.caption2.copy(fontSize = fontSize, lineHeight = lineHeight, fontWeight = FontWeight.Medium)
+                    Text(
+                        text = iosAnnotated(item.label, style),
+                        color = color,
+                        style = style,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().iosOriginalText(item.label),
+                    )
+                }
             }
         }
+        IosDivider()
     }
 }
 
 /** すりガラスの代わり。ほぼ不透明な面に、細い縁と柔らかい影。 */
 @Composable
-fun Modifier.iosGlass(
-    shape: androidx.compose.ui.graphics.Shape,
-    shadowAlpha: Float = if (IosTheme.colors.isDark) 0.5f else 0.35f,
-    borderWidth: Dp = 0.67.dp,
-): Modifier {
+fun Modifier.iosGlass(shape: Shape): Modifier {
     val colors = IosTheme.colors
-    val shadowColor = Color.Black.copy(alpha = shadowAlpha)
+    val shadowColor = Color.Black.copy(alpha = if (colors.isDark) 0.5f else 0.35f)
     return this
         .shadow(elevation = 10.dp, shape = shape, clip = false, ambientColor = shadowColor, spotColor = shadowColor)
         .background(colors.glass, shape)
         // iOS の縁の光り方: 明るい画面は左右が濃く、暗い画面は上下だけが明るい。
         .border(
-            borderWidth,
+            0.67.dp,
             if (colors.isDark) {
                 Brush.verticalGradient(0f to Color(0xFF404040), 0.3f to Color.Transparent, 0.7f to Color.Transparent, 1f to Color(0xFF404040))
             } else {

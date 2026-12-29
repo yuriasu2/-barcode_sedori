@@ -83,7 +83,7 @@ fun ProductsTab(container: AppContainer, modifier: Modifier = Modifier) {
     HideIosTabBar(state.isSelecting)
 
     val detail = state.detailItem
-    // 中身は下部タブの下まで流れる(iOS と同じ)。広告があるときは、広告を下部タブの上に置く。
+    // 中身は下部タブの裏まで続くので、末尾にタブの高さの余白を付ける。広告があるときは、広告を下部タブの上に置く。
     val density = LocalDensity.current
     var adHeightPx by remember { mutableIntStateOf(0) }
     val imeVisible = WindowInsets.ime.getBottom(density) > 0
