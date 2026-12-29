@@ -51,7 +51,7 @@ val LocalIosRowPadding = compositionLocalOf { 16.dp }
 fun IosGroupedList(
     modifier: Modifier = Modifier,
     scrollState: ScrollState = rememberScrollState(),
-    bottomPadding: Dp = LocalTabBarInset.current + 35.dp,
+    bottomPadding: Dp = LocalTabBarInset.current + 20.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
@@ -68,6 +68,9 @@ fun IosGroupedList(
 
 /** 脚注のあるまとまりの次に見出しの無いまとまりを置くときの [IosSection] の topSpacing(脚注の下が iOS で 26.4 になる値)。 */
 val IosTopSpacingAfterFooter = 24.3.dp
+
+/** 脚注のあるまとまりの次に見出しのあるまとまりを置くときの [IosSection] の topSpacing(見出しの位置が iOS と合う値)。 */
+val IosHeaderSpacingAfterFooter = 6.5.dp
 
 /**
  * まとまり(見出し・白いカード・脚注)。カードの中の行の間には線が自動で入る(高さ 0 の行は数えない)。

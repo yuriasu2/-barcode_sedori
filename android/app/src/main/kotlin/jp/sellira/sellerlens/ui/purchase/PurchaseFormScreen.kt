@@ -13,10 +13,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,6 +20,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
@@ -68,6 +67,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
@@ -111,6 +111,8 @@ import jp.sellira.sellerlens.ui.common.LegacyInitialFocusEffect
 import jp.sellira.sellerlens.ui.common.ProductSummaryHeader
 import jp.sellira.sellerlens.ui.common.openInBrowser
 import jp.sellira.sellerlens.ui.ios.*
+import jp.sellira.sellerlens.ui.ios.IosBarBand
+import jp.sellira.sellerlens.ui.ios.iosBarBand
 import jp.sellira.sellerlens.ui.purchase.PurchaseFormViewModel.FeesState
 import jp.sellira.sellerlens.ui.purchase.PurchaseFormViewModel.RestrictionState
 import jp.sellira.sellerlens.ui.theme.IosElevatedColors
@@ -176,7 +178,7 @@ fun PurchaseFormScreen(
         IosElevatedColors {
             IosSheet(onDismissRequest = close, underNavigationBar = underNavigationBar) {
                 val dark = IosTheme.colors.isDark
-                val headerColor = if (dark) Color(0xFF242426) else Color(0xFFF9F9FE)
+                val band = iosBarBand(dark, elevated = true)
                 LaunchedEffect(state.isDone) {
                     if (state.isDone) {
                         releaseFocus()
@@ -184,8 +186,7 @@ fun PurchaseFormScreen(
                     }
                 }
                 FormHeader(
-                    headerColor = headerColor,
-                    lineColor = if (dark) Color(0xFF3A3A3D) else Color(0xFFE1E2E6),
+                    band = band,
                     canSave = state.canSave,
                     onSave = {
                         focus.clearFocus()
@@ -196,7 +197,7 @@ fun PurchaseFormScreen(
                         releaseFocus()
                         dismiss()
                     },
-                    modifier = Modifier.sheetDragHandle().background(headerColor).padding(top = 16.dp),
+                    modifier = Modifier.sheetDragHandle().background(band.color).padding(top = 16.dp),
                 )
                 FormBody(viewModel, state, Modifier.weight(1f))
             }
@@ -205,11 +206,11 @@ fun PurchaseFormScreen(
         LaunchedEffect(state.isDone) { if (state.isDone) close() }
         PushScreen(onDismissRequest = close) { back ->
             val dark = IosTheme.colors.isDark
-            val headerColor = if (dark) Color(0xFF080808) else Color(0xFFF9F9FE)
+            val band = iosBarBand(dark)
             Column(
                 Modifier
                     .fillMaxSize()
-                    .background(headerColor)
+                    .background(band.color)
                     .windowInsetsPadding(
                         WindowInsets.systemBars.union(WindowInsets.displayCutout).only(
                             if (underNavigationBar) WindowInsetsSides.Top + WindowInsetsSides.Horizontal
@@ -219,8 +220,7 @@ fun PurchaseFormScreen(
                     .background(IosTheme.colors.groupedBackground),
             ) {
                 FormHeader(
-                    headerColor = headerColor,
-                    lineColor = if (dark) Color(0xFF222121) else Color(0xFFE1E2E6),
+                    band = band,
                     canSave = state.canSave,
                     onSave = {
                         focus.clearFocus()
@@ -303,33 +303,30 @@ private fun PushScreen(onDismissRequest: () -> Unit, content: @Composable (back:
 /** 見出し(左は「‹」か「キャンセル」、中央に題、右に保存の緑のチェック、下に細い線)。 */
 @Composable
 private fun FormHeader(
-    headerColor: Color,
-    lineColor: Color,
+    band: IosBarBand,
     canSave: Boolean,
     onSave: () -> Unit,
     onBack: (() -> Unit)?,
     onCancel: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    Box(modifier.fillMaxWidth()) {
-        IosNavBar(
-            title = stringResource(R.string.purchase_form_title),
-            onBack = onBack,
-            backDescription = stringResource(R.string.purchase_form_back),
-            leading = onCancel?.let { { IosCapsuleButton(stringResource(R.string.purchase_form_cancel), onClick = it) } },
-            trailing = {
-                IosCircleButton(
-                    IosIcons.CheckmarkToolbar,
-                    contentDescription = stringResource(R.string.purchase_form_save),
-                    onClick = onSave,
-                    tint = if (canSave) IosTheme.colors.green else IosTheme.colors.tertiaryLabel,
-                    enabled = canSave,
-                )
-            },
-            containerColor = headerColor,
-        )
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(0.34.dp).background(lineColor))
-    }
+    IosNavBar(
+        title = stringResource(R.string.purchase_form_title),
+        onBack = onBack,
+        backDescription = stringResource(R.string.purchase_form_back),
+        leading = onCancel?.let { { IosCapsuleButton(stringResource(R.string.purchase_form_cancel), onClick = it) } },
+        trailing = {
+            IosCircleButton(
+                IosIcons.CheckmarkToolbar,
+                contentDescription = stringResource(R.string.purchase_form_save),
+                onClick = onSave,
+                tint = if (canSave) IosTheme.colors.green else IosTheme.colors.tertiaryLabel,
+                enabled = canSave,
+            )
+        },
+        modifier = modifier,
+        band = band,
+    )
 }
 
 @Composable

@@ -1,5 +1,6 @@
 package jp.sellira.sellerlens.ui.products
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -19,15 +21,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.unit.Dp
-import androidx.compose.foundation.background
-import jp.sellira.sellerlens.ui.ios.IosNavBar
-import jp.sellira.sellerlens.ui.ios.IosText
-import jp.sellira.sellerlens.ui.ios.LocalTabBarInset
-import jp.sellira.sellerlens.ui.theme.IosTheme
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import jp.sellira.sellerlens.AppContainer
@@ -39,9 +36,15 @@ import jp.sellira.sellerlens.ui.chart.GraphRangeSegment
 import jp.sellira.sellerlens.ui.chart.PriceHistoryChart
 import jp.sellira.sellerlens.ui.common.ProductSummaryHeader
 import jp.sellira.sellerlens.ui.common.openInBrowser
+import jp.sellira.sellerlens.ui.ios.IosNavBar
+import jp.sellira.sellerlens.ui.ios.IosText
+import jp.sellira.sellerlens.ui.ios.LocalTabBarInset
+import jp.sellira.sellerlens.ui.ios.bandBehindStatusBar
+import jp.sellira.sellerlens.ui.ios.iosBarBand
 import jp.sellira.sellerlens.ui.links.LinkButtonsRow
 import jp.sellira.sellerlens.ui.links.LinkUrlBuilder
 import jp.sellira.sellerlens.ui.offers.OffersPanels
+import jp.sellira.sellerlens.ui.theme.IosTheme
 
 private val CardShape = RoundedCornerShape(14.dp)
 
@@ -59,17 +62,22 @@ fun ProductDetailScreen(
 ) {
     val asin = item.asin ?: return
     val context = LocalContext.current
+    val scrollState = rememberScrollState()
+    val scrolled by remember(scrollState) { derivedStateOf { scrollState.value > 0 } }
+    val band = if (scrolled) iosBarBand(IosTheme.colors.isDark) else null
     Column(modifier = modifier.fillMaxSize()) {
         IosNavBar(
             title = stringResource(R.string.detail_title),
             onBack = onBack,
             backDescription = stringResource(R.string.products_back),
+            modifier = Modifier.bandBehindStatusBar(band),
+            band = band,
         )
         Column(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
                 .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp + bottomInset),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {

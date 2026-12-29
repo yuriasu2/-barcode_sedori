@@ -17,6 +17,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
@@ -30,9 +33,11 @@ import jp.sellira.sellerlens.ui.ios.IosGroupedList
 import jp.sellira.sellerlens.ui.ios.IosIcons
 import jp.sellira.sellerlens.ui.ios.IosNavBar
 import jp.sellira.sellerlens.ui.ios.IosRowMinHeight
+import jp.sellira.sellerlens.ui.ios.IosSwipeToDelete
 import jp.sellira.sellerlens.ui.ios.IosText
 import jp.sellira.sellerlens.ui.ios.LocalIosRowPadding
-import jp.sellira.sellerlens.ui.ios.IosSwipeToDelete
+import jp.sellira.sellerlens.ui.ios.bandBehindStatusBar
+import jp.sellira.sellerlens.ui.ios.iosBarBand
 import jp.sellira.sellerlens.ui.ios.iosDividerInset
 import jp.sellira.sellerlens.ui.theme.IosTheme
 
@@ -50,6 +55,8 @@ internal fun SettingsSubScreen(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val focus = LocalFocusManager.current
+    val scrolled by remember(scrollState) { derivedStateOf { scrollState.value > 0 } }
+    val band = if (scrolled) iosBarBand(IosTheme.colors.isDark) else null
     Column(modifier = modifier.fillMaxSize().background(IosTheme.colors.groupedBackground)) {
         IosNavBar(
             title = title,
@@ -59,6 +66,8 @@ internal fun SettingsSubScreen(
             },
             backDescription = stringResource(R.string.products_back),
             trailing = trailing,
+            modifier = Modifier.bandBehindStatusBar(band),
+            band = band,
         )
         IosGroupedList(modifier = Modifier.weight(1f), scrollState = scrollState, content = content)
     }

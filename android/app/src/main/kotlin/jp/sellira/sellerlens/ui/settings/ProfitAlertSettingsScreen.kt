@@ -24,6 +24,7 @@ import jp.sellira.sellerlens.models.ProfitAlertSettings
 import jp.sellira.sellerlens.models.ProfitAlertTarget
 import jp.sellira.sellerlens.store.SettingsStore
 import jp.sellira.sellerlens.ui.common.GroupedNumberTransformation
+import jp.sellira.sellerlens.ui.ios.IosHeaderSpacingAfterFooter
 import jp.sellira.sellerlens.ui.ios.IosIcons
 import jp.sellira.sellerlens.ui.ios.IosMenu
 import jp.sellira.sellerlens.ui.ios.IosMenuItem
@@ -68,13 +69,13 @@ fun ProfitAlertSettingsScreen(settings: SettingsStore, onBack: () -> Unit, modif
             NumberRow(R.string.profit_alert_sellers_used, R.string.profit_alert_sellers_suffix, alert.sellerCountUsedThreshold, on) { v -> update { it.copy(sellerCountUsedThreshold = v) } }
         }
         IosSection(
-            header = stringResource(R.string.profit_alert_section_target),
+            header = stringResource(R.string.profit_alert_section_target), topSpacing = IosHeaderSpacingAfterFooter,
             footer = stringResource(R.string.profit_alert_target_note),
             footerPhraseBreak = true,
         ) {
             TargetRow(alert.targetCondition, on) { target -> update { it.copy(targetCondition = target) } }
         }
-        IosSection(header = stringResource(R.string.profit_alert_section_premium)) {
+        IosSection(header = stringResource(R.string.profit_alert_section_premium), topSpacing = IosHeaderSpacingAfterFooter) {
             AlertToggle(R.string.profit_alert_list_price_enable, alert.listPriceEnabled, on) { v -> update { it.copy(listPriceEnabled = v) } }
         }
     }

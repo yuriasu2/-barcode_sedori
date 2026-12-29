@@ -1,6 +1,7 @@
 package jp.sellira.sellerlens.ui.link
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -12,10 +13,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -51,6 +55,7 @@ import jp.sellira.sellerlens.ui.ios.IosSheet
 import jp.sellira.sellerlens.ui.ios.IosSpinner
 import jp.sellira.sellerlens.ui.ios.IosText
 import jp.sellira.sellerlens.ui.ios.LocalIosRowPadding
+import jp.sellira.sellerlens.ui.ios.iosBarBand
 import jp.sellira.sellerlens.ui.ios.iosDividerInset
 import jp.sellira.sellerlens.ui.settings.SettingsSubScreen
 import jp.sellira.sellerlens.ui.theme.IosTheme
@@ -68,12 +73,16 @@ private const val LOGIN_BUTTON_ASPECT = 195f / 46f
 @Composable
 fun AmazonLinkScreen(container: AppContainer, onClose: () -> Unit) {
     IosSheet(onDismissRequest = onClose) {
+        val scrollState = rememberScrollState()
+        val scrolled by remember(scrollState) { derivedStateOf { scrollState.value > 0 } }
+        val band = if (scrolled) iosBarBand(IosTheme.colors.isDark) else null
         IosNavBar(
             title = "",
-            modifier = Modifier.padding(top = 16.dp).sheetDragHandle(),
+            modifier = Modifier.background(band?.color ?: Color.Transparent).padding(top = 16.dp).sheetDragHandle(),
+            band = band,
             leading = { IosCapsuleButton(stringResource(R.string.amazon_link_close), onClick = { dismiss() }) },
         )
-        IosGroupedList(modifier = Modifier.weight(1f), bottomPadding = 35.dp) {
+        IosGroupedList(modifier = Modifier.weight(1f), scrollState = scrollState, bottomPadding = 35.dp) {
             IosText(
                 stringResource(R.string.amazon_link_title),
                 style = IosTheme.type.title.copy(fontSize = 34.sp, lineHeight = 41.sp, fontWeight = FontWeight.Bold),
