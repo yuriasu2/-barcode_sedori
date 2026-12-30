@@ -95,23 +95,27 @@ struct ProductSummaryHeader<Badge: View>: View {
 
     /// 左列は中身の自然幅、右列は残り幅いっぱいに広げる。
     private var twoColumnRows: some View {
-        HStack(alignment: .top, spacing: 10) {
+        // 線の左右の余白は、幅375ptの端末でも2列のまま収まる値にしている。
+        HStack(alignment: .top, spacing: 5) {
             // 左列はGridにして、行の長さが違っても値の右端が揃うようにする。
             Grid(horizontalSpacing: 4, verticalSpacing: 3) {
                 GridRow {
                     infoLabel(codeLabel)
                         .gridColumnAlignment(.leading)
                     infoValue(codeValue)
-                        .foregroundColor(.secondary)
                         .gridColumnAlignment(.trailing)
                 }
                 GridRow {
                     infoLabel("ランク")
                     infoValue(rankText)
-                        .foregroundColor(.secondary)
                 }
             }
             .fixedSize(horizontal: true, vertical: false)
+
+            // 左右の列の区切り線。
+            Rectangle()
+                .fill(Color(.systemGray3))
+                .frame(width: 1)
 
             VStack(spacing: 3) {
                 trailingRow(label: "参考価格", value: listPriceText)
@@ -119,12 +123,14 @@ struct ProductSummaryHeader<Badge: View>: View {
             }
             .frame(maxWidth: .infinity)
         }
+        // 区切り線が文字2行分の高さで止まるようにする(無いと上下に伸びる)。
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var singleColumnRows: some View {
         VStack(spacing: 3) {
-            trailingRow(label: codeLabel, value: codeValue, isEmphasized: false)
-            trailingRow(label: "ランク", value: rankText, isEmphasized: false)
+            trailingRow(label: codeLabel, value: codeValue)
+            trailingRow(label: "ランク", value: rankText)
             trailingRow(label: "参考価格", value: listPriceText)
             trailingRow(label: dateLabel, value: dateText)
         }
@@ -132,13 +138,11 @@ struct ProductSummaryHeader<Badge: View>: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func trailingRow(label: String, value: String, isEmphasized: Bool = true) -> some View {
+    private func trailingRow(label: String, value: String) -> some View {
         HStack(spacing: 4) {
             infoLabel(label)
             Spacer(minLength: 0)
             infoValue(value)
-                .fontWeight(isEmphasized ? .semibold : .regular)
-                .foregroundColor(isEmphasized ? .primary : .secondary)
         }
     }
 
@@ -152,6 +156,8 @@ struct ProductSummaryHeader<Badge: View>: View {
 
     private func infoValue(_ text: String) -> some View {
         Text(text)
+            .fontWeight(.semibold)
+            .foregroundColor(.primary)
             .monospacedDigit()
             .lineLimit(1)
             .minimumScaleFactor(0.7)
