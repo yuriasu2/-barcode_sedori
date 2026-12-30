@@ -3,7 +3,7 @@ import SwiftUI
 /// 商品のサムネイル・タイトルと、JAN/ランク/参考価格/日付をまとめて出す部品。
 /// 商品詳細画面と仕入れ内容画面で見た目を揃えるため、両方からこれを使う
 /// (別々に書くと片方だけ直し忘れてズレるため)。
-/// 組みは検索タブの結果カード(LatestResultCardView)に合わせ、箱や区切り線は持たない。
+/// 組みは検索タブの結果カード(LatestResultCardView)に合わせ、箱では囲まない。
 ///
 /// 日付は画面によってラベルが変わる(商品詳細は「検索日」、仕入れ内容は「仕入れ日」)ので、
 /// ラベルと値を引数で受け取る。タイトル右のバッジも画面で中身が違うため呼び出し側が渡す。
@@ -24,6 +24,8 @@ struct ProductSummaryHeader<Badge: View>: View {
     let date: Date?
     /// タイトル右端に置く出品制限バッジ。出さないときは空にする。
     @ViewBuilder let badge: () -> Badge
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -83,11 +85,16 @@ struct ProductSummaryHeader<Badge: View>: View {
         }
     }
 
-    /// 情報欄。ふだんは2行×2列。画面表示の「拡大」や大きい文字サイズで横に入りきらないときは、
-    /// 値が「¥2…」のように切れてしまうため1列4行にする。
+    /// 情報欄。2行×2列を基本にし、横に入りきらないと値が「¥2…」のように切れるため、
+    /// 余白と文字を詰めた2列 → 1列4行の順に切り替える。
     private var infoRows: some View {
         ViewThatFits(in: .horizontal) {
             twoColumnRows
+            // 画面表示の「拡大」(幅320pt)用。全体が拡大されるので、小さくしても見た目はふだんと同じくらいになる。
+            // 文字サイズを大きくしている人には、小さい文字にせず1列4行で見せる。
+            if dynamicTypeSize <= .large {
+                compactTwoColumnRows
+            }
             singleColumnRows
         }
         .font(.caption)
@@ -112,19 +119,52 @@ struct ProductSummaryHeader<Badge: View>: View {
             }
             .fixedSize(horizontal: true, vertical: false)
 
-            // 左右の列の区切り線。
-            Rectangle()
-                .fill(Color(.systemGray3))
-                .frame(width: 1)
+            columnDivider
 
-            VStack(spacing: 3) {
-                trailingRow(label: "参考価格", value: listPriceText)
-                trailingRow(label: dateLabel, value: dateText)
-            }
-            .frame(maxWidth: .infinity)
+            trailingColumn
         }
         // 区切り線が文字2行分の高さで止まるようにする(無いと上下に伸びる)。
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// 余白を最小まで詰め、文字を少し小さくした2列。
+    private var compactTwoColumnRows: some View {
+        HStack(alignment: .top, spacing: 3) {
+            // Gridだと「ランク」の幅までJANの値が右へ押されるため、行ごとに詰めた幅に合わせる。
+            compactLeadingRows
+                .fixedSize()
+                .hidden()
+                .overlay(compactLeadingRows)
+
+            columnDivider
+
+            trailingColumn
+        }
+        // 10だと幅320ptの仕入れ内容(「仕入れ日」が「検索日」より長い)で僅かに入りきらない。
+        .font(.system(size: 9.5))
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var compactLeadingRows: some View {
+        VStack(spacing: 3) {
+            trailingRow(label: codeLabel, value: codeValue)
+            trailingRow(label: "ランク", value: rankText)
+        }
+    }
+
+    /// 左右の列の区切り線。
+    private var columnDivider: some View {
+        Rectangle()
+            .fill(Color(.systemGray3))
+            .frame(width: 1)
+    }
+
+    private var trailingColumn: some View {
+        VStack(spacing: 3) {
+            trailingRow(label: "参考価格", value: listPriceText)
+            trailingRow(label: dateLabel, value: dateText)
+        }
+        .frame(maxWidth: .infinity)
     }
 
     private var singleColumnRows: some View {
