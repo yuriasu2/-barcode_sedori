@@ -90,6 +90,8 @@ final class SettingsStore: ObservableObject {
         static let purchaseUseFbaDefault = "purchase.useFbaDefault"
         /// 出品価格の自動入力で、最安値から配送料(purchaseShippingIncomeDefault)を引くか。既定OFF。
         static let purchaseSubtractShippingFromLowest = "purchase.subtractShippingFromLowest"
+        /// 出品価格の自動入力で、コンディションの違いを見ず新品/中古の区分だけで最安値を選ぶか。既定OFF。
+        static let purchaseIgnoresConditionGrade = "purchase.ignoresConditionGrade"
         /// 【旧】発送費用の単一値。プリセット化前のバージョンが書いた値で、初回起動時の移行にのみ読む
         /// (移行後は削除する)。キー名は導入時の「配送料」のまま流用していた。
         static let purchaseShippingCostDefault = "purchase.shippingDefault"
@@ -397,6 +399,14 @@ final class SettingsStore: ObservableObject {
         }
     }
 
+    /// 出品価格の自動入力で、コンディションを問わず最安値を使うか。
+    /// 既定OFF(同じコンディションの最安値を優先する)。
+    @Published var purchaseIgnoresConditionGrade: Bool {
+        didSet {
+            defaults.set(purchaseIgnoresConditionGrade, forKey: Keys.purchaseIgnoresConditionGrade)
+        }
+    }
+
     /// 配送料(購入者が支払い自分に入金される額)の名前付きプリセット一覧(追加順)。
     @Published var purchaseShippingIncomePresets: [ShippingPreset] {
         didSet {
@@ -607,6 +617,7 @@ final class SettingsStore: ObservableObject {
         // 仕入れ設定(PurchaseSettingsView)。未設定時は既定値(FBA OFF・配送料/発送費用0円・仕入先リスト空)で読み込む。
         self.purchaseUseFbaDefault = defaults.bool(forKey: Keys.purchaseUseFbaDefault)
         self.purchaseSubtractShippingFromLowest = defaults.bool(forKey: Keys.purchaseSubtractShippingFromLowest)
+        self.purchaseIgnoresConditionGrade = defaults.bool(forKey: Keys.purchaseIgnoresConditionGrade)
         // 送料プリセット。旧バージョンの単一値が残っていれば初回だけ1件へ移行する(loadShippingPresets参照)。
         let (costPresets, costSelectedId) = Self.loadShippingPresets(
             defaults: defaults,

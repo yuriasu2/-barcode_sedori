@@ -28,7 +28,7 @@ final class PurchaseFormViewModel: ObservableObject {
         didSet {
             // コンディション変更でテンプレートを再適用する(旧ListingFormViewと同じ挙動)。
             conditionNote = settings.listingTemplate(for: condition)
-            // 価格の自動提案(新品/中古バケット最安)は新規追加時のみ再計算する。
+            // 価格の自動提案(同じコンディションの最安値を優先)は新規追加時のみ再計算する。
             // 編集時にコンディションを変えても、既に保存されている(またはユーザーが入力した)価格は保持する。
             if case .add(let draft) = mode {
                 price = ListingModels.autoFillListingPrice(
@@ -36,6 +36,7 @@ final class PurchaseFormViewModel: ObservableObject {
                     condition: condition,
                     shippingIncome: shippingToSubtract,
                     subtractShipping: subtractShippingFromLowest,
+                    ignoresConditionGrade: settings.purchaseIgnoresConditionGrade,
                     landedPrices: draft.landedPrices,
                     plainPrices: draft.plainPrices
                 )
@@ -107,6 +108,7 @@ final class PurchaseFormViewModel: ObservableObject {
                     condition: condition,
                     shippingIncome: shippingToSubtract,
                     subtractShipping: true,
+                    ignoresConditionGrade: settings.purchaseIgnoresConditionGrade,
                     landedPrices: draft.landedPrices,
                     plainPrices: draft.plainPrices
                 ) {
@@ -300,6 +302,7 @@ final class PurchaseFormViewModel: ObservableObject {
                 condition: initialCondition,
                 shippingIncome: settings.purchaseUseFbaDefault ? 0 : settings.purchaseShippingIncomeDefault,
                 subtractShipping: settings.purchaseSubtractShippingFromLowest,
+                ignoresConditionGrade: settings.purchaseIgnoresConditionGrade,
                 landedPrices: draft.landedPrices,
                 plainPrices: draft.plainPrices
             )

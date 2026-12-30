@@ -694,6 +694,10 @@ struct SettingsView: View {
                 }
                 // 仕入れフォームのデフォルト値。商品ごとにフォーム側で変更できる。
                 Toggle("FBAを利用", isOn: $settings.purchaseUseFbaDefault)
+                Toggle("コンディションを問わず最安値を自動入力", isOn: $settings.purchaseIgnoresConditionGrade)
+                Text("オフのときは、同じコンディションの最安値を出品価格に自動入力します。オンにすると、新品か中古かだけで判断した最安値を自動入力します。")
+                    .font(.footnote)
+                    .foregroundColor(.secondary)
                 Toggle("配送料を引いた最安値自動入力", isOn: $settings.purchaseSubtractShippingFromLowest)
                 Text("出品価格に、最安値から「送料設定」の配送料を引いた額を自動入力します。FBA利用時は配送料を引きません。")
                     .font(.footnote)

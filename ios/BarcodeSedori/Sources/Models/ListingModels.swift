@@ -83,7 +83,16 @@ enum ListingModels {
         return (referral, closing, tax, referral + closing + tax, rate)
     }
 
-    /// 仕入れフォームの価格初期値: 新品/中古の2区分(バケット)だけで選ぶ最安値(送料込みlanded)。
+    /// 同じコンディションのオファーの最安値(送料込みlanded)。該当が無ければnil。
+    static func sameConditionLowestPrice(offers: OffersResult?, condition: ListingConditionType) -> Int? {
+        let bucket = (condition.isNew ? offers?.new : offers?.used) ?? []
+        return bucket
+            .filter { $0.condition == condition.offerConditionCode }
+            .compactMap { $0.landed }
+            .min()
+    }
+
+    /// 新品/中古の2区分(バケット)だけで選ぶ最安値(送料込みlanded)。
     /// コンディションが新品なら新品バケット全体の最安landed、中古系4種なら中古バケット全体の
     /// 最安landedを返す(同コンディション細分での絞り込みはしない)。オファーが無ければnil。
     static func bucketLowestPrice(offers: OffersResult?, condition: ListingConditionType) -> Int? {
@@ -92,6 +101,11 @@ enum ListingModels {
     }
 
     /// 仕入れフォームの出品価格に自動入力する額。
+    ///
+    /// 最安値は次の順で選ぶ。
+    /// 1. SP-APIオファーのうち同じコンディションの最安値(`ignoresConditionGrade`がオンなら飛ばす)
+    /// 2. 同じ区分(新品/中古)のオファー全体の最安値
+    /// 3. Keepaの値(landedPrices → prices)
     ///
     /// 自己発送では購入者が払う総額が「出品価格 + 配送料」になるため、競合の最安値
     /// (landed = 商品代 + 送料)と総額で並ぶには自分の配送料を引いた額を出す必要がある。
@@ -104,18 +118,22 @@ enum ListingModels {
     ///   - shippingIncome: 差し引く配送料。**FBA利用時は0を渡すこと**(Amazonが配送するため
     ///     出品者に配送料収入が無く、引くと実際より安い価格で出品してしまう)。
     ///   - subtractShipping: 設定トグルのオン/オフ。
+    ///   - ignoresConditionGrade: 設定「コンディションを問わず最安値を自動入力」のオン/オフ。
     /// - Returns: 最安値が取れなければnil(従来どおり空欄のまま)。
     static func autoFillListingPrice(
         offers: OffersResult?,
         condition: ListingConditionType,
         shippingIncome: Int,
         subtractShipping: Bool,
+        ignoresConditionGrade: Bool,
         landedPrices: LandedPrices? = nil,
         plainPrices: LandedPrices? = nil
     ) -> Int? {
-        // 指定コンディションの最安値: SP-APIのオファー → Keepa(landedPrices → prices)の順。
+        // 指定コンディションの最安値: SP-APIのオファー(同じコンディション → 区分全体)
+        // → Keepa(landedPrices → prices)の順。
         func lowestPrice(for target: ListingConditionType) -> Int? {
-            bucketLowestPrice(offers: offers, condition: target)
+            (ignoresConditionGrade ? nil : sameConditionLowestPrice(offers: offers, condition: target))
+                ?? bucketLowestPrice(offers: offers, condition: target)
                 ?? fallbackLowestPrice(landed: landedPrices, plain: plainPrices, condition: target)
         }
         // 中古の出品・価格がどこにも無いときは、新品の最安値を目安として使う。
