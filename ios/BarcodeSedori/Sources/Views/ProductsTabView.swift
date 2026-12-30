@@ -453,6 +453,37 @@ private struct HistoryRow: View {
         return nil
     }
 
+    private var searchDateText: String {
+        "検索日:\(Self.dateFormatter.string(from: item.scannedAt))"
+    }
+
+    private var infoRow: some View {
+        HStack(spacing: 8) {
+            Text(searchDateText)
+
+            HStack(spacing: 3) {
+                Image(systemName: "barcode.viewfinder")
+                Text(janCode)
+            }
+
+            if let rank = item.salesRank {
+                HStack(spacing: 3) {
+                    Image(systemName: "chart.line.uptrend.xyaxis")
+                    Text("\(rank)位")
+                }
+            }
+        }
+    }
+
+    /// infoRowと同じ内容を1つのTextにまとめたもの。
+    private var infoLine: Text {
+        let line = Text(searchDateText)
+            + Text("  ") + Text(Image(systemName: "barcode.viewfinder")) + Text(" ") + Text(janCode)
+        guard let rank = item.salesRank else { return line }
+        return line
+            + Text("  ") + Text(Image(systemName: "chart.line.uptrend.xyaxis")) + Text(" ") + Text("\(rank)位")
+    }
+
     var body: some View {
         HStack(spacing: 12) {
             VStack(spacing: 4) {
@@ -489,20 +520,11 @@ private struct HistoryRow: View {
 
                 // 1行目: 検索日 / JAN / ランク。
                 // JANは検索タブの結果カードと同じbarcode.viewfinder、ランクは折れ線グラフアイコンで表す。
-                HStack(spacing: 8) {
-                    Text("検索日:\(Self.dateFormatter.string(from: item.scannedAt))")
-
-                    HStack(spacing: 3) {
-                        Image(systemName: "barcode.viewfinder")
-                        Text(janCode)
-                    }
-
-                    if let rank = item.salesRank {
-                        HStack(spacing: 3) {
-                            Image(systemName: "chart.line.uptrend.xyaxis")
-                            Text("\(rank)位")
-                        }
-                    }
+                // 横に入りきらないとき(画面表示の「拡大」や大きい文字サイズ)は、項目ごとに縮むと
+                // JANだけ「498728…」と切れるため、1つのTextにして行全体を均等に縮める。
+                ViewThatFits(in: .horizontal) {
+                    infoRow
+                    infoLine
                 }
                 .font(.caption2)
                 .foregroundColor(.secondary)
