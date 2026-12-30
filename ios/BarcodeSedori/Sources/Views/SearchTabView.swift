@@ -858,7 +858,9 @@ struct SearchTabView: View {
                 prices: selectedResult.prices,
                 // 検索直後の遷移なので「検索日」は今日。
                 scannedAt: Date(),
-                sellerCounts: selectedResult.profitInputs?.sellerCounts
+                sellerCounts: selectedResult.profitInputs?.sellerCounts,
+                // 検索時に確認済みなら最初から出し、問い合わせ直さない。
+                isListingRestricted: viewModel.isListingRestricted
             )
         } else {
             EmptyView()
@@ -1184,22 +1186,6 @@ private struct LatestResultCardView: View {
             )
     }
 
-    /// 出品制限あり(出品許可申請が必要)を示す警告バッジ。警告マークの下に「出品制限」を置く。
-    private var listingRestrictedBadge: some View {
-        VStack(spacing: 2) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 18))
-            Text("出品制限")
-                .font(.system(size: 10))
-                .fontWeight(.bold)
-        }
-        .foregroundColor(.orange)
-        // 発火時の緑の縁取りに文字が接触しないよう右に少し逃がす。
-        .padding(.trailing, 4)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("出品制限あり。出品許可申請が必要です")
-    }
-
     private var cardContent: some View {
         HStack(alignment: .top, spacing: 12) {
             // 画像URLが無い(見つからない商品等)場合、AsyncImageはempty phaseのまま
@@ -1252,7 +1238,7 @@ private struct LatestResultCardView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
 
                         if isListingRestricted {
-                            listingRestrictedBadge
+                            ListingRestrictedBadge()
                                 .fixedSize()
                         }
                     }

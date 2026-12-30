@@ -2,7 +2,7 @@ import SwiftUI
 
 /// 「商品」タブ: これまでにスキャンした履歴の一覧。
 /// CHANGES-v6.1.md: 履歴タップ時はスキャン時に取得済みのデータ(SearchResult + OffersResult)のみで
-/// 詳細画面を描画し、APIを再度呼び出さない。そのため選択状態はASIN文字列ではなくScanHistoryItem全体を保持する。
+/// 詳細画面を描画し、オファー・グラフは取り直さない(出品制限の確認だけ行う)。そのため選択状態はASIN文字列ではなくScanHistoryItem全体を保持する。
 struct ProductsTabView: View {
     @ObservedObject private var historyStore = ScanHistoryStore.shared
     @ObservedObject private var purchaseListStore = PurchaseListStore.shared
@@ -308,7 +308,9 @@ struct ProductsTabView: View {
                 salesRank: item.salesRank,
                 listPrice: item.listPrice,
                 releaseDate: item.releaseDate,
-                offersResult: item.offersResult
+                offersResult: item.offersResult,
+                plainPrices: item.prices.map { LandedPrices(new: $0.new, used: $0.used) },
+                sellerCounts: item.sellerCounts
             ))
             addedCount += 1
         }
@@ -320,7 +322,7 @@ struct ProductsTabView: View {
     @ViewBuilder
     private var destinationView: some View {
         if let selectedItem, let asin = selectedItem.asin {
-            // 静的モード: スキャン時に保存済みのOffersResultのみで描画し、APIは一切呼ばない。
+            // オファー・グラフは取り直さない。出品制限の確認だけ行う。
             // JANコードは isbn13 ?? スキャンコード。
             ProductDetailView(
                 asin: asin,
@@ -333,7 +335,8 @@ struct ProductsTabView: View {
                 releaseDate: selectedItem.releaseDate,
                 prices: selectedItem.prices,
                 scannedAt: selectedItem.scannedAt,
-                sellerCounts: selectedItem.sellerCounts
+                sellerCounts: selectedItem.sellerCounts,
+                isListingRestricted: false
             )
         } else {
             EmptyView()

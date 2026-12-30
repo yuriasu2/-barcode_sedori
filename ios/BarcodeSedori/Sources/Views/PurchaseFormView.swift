@@ -48,11 +48,6 @@ final class PurchaseFormViewModel: ObservableObject {
     }
     @Published private(set) var restrictionState: RestrictionState = .unavailable
 
-    /// 出品制限タイルを出すか。`.unavailable`(Pro+SP-API未連携)では出さない。
-    /// VStackの子として丸ごと省くために使う(空のビューを置くと隙間だけが残るため)。
-    var showsRestrictionTile: Bool {
-        restrictionState != .unavailable
-    }
     @Published var price: Int? {
         didSet {
             // 出品価格が変わるたびに手数料を取り直す(0.5秒デバウンス。連打で無駄打ちしない)。
@@ -244,7 +239,7 @@ final class PurchaseFormViewModel: ObservableObject {
         }
     }
 
-    /// 情報グリッドの「参考価格」。編集時は保存値、新規追加時は下書きの値。
+    /// ヘッダーの「参考価格」。編集時は保存値、新規追加時は下書きの値。
     var listPrice: Int? {
         switch mode {
         case .add(let draft): return draft.listPrice
@@ -252,12 +247,33 @@ final class PurchaseFormViewModel: ObservableObject {
         }
     }
 
-    /// 情報グリッドの「発売日」(ISO日付文字列)。
-    var releaseDate: String? {
+    /// 価格カード用の保存値(検索した時点のもの。取り直さない)。
+    var offersResult: OffersResult? {
         switch mode {
-        case .add(let draft): return draft.releaseDate
-        case .edit(let item): return item.releaseDate
+        case .add(let draft): return draft.offersResult
+        case .edit(let item): return item.offersResult
         }
+    }
+
+    /// 価格カードの簡易価格(オファーが無いときに出す)。
+    var simplePrices: LandedPrices? {
+        switch mode {
+        case .add(let draft): return draft.plainPrices ?? draft.landedPrices
+        case .edit(let item): return item.plainPrices ?? item.landedPrices
+        }
+    }
+
+    var sellerCounts: ProfitInputs.ConditionCounts? {
+        switch mode {
+        case .add(let draft): return draft.sellerCounts
+        case .edit(let item): return item.sellerCounts
+        }
+    }
+
+    /// 価格を1つも持たない古い保存データではカードを出さない
+    /// (中身の無いカードに連携の案内だけが出ると、連携済みの人に誤った案内になるため)。
+    var showsOffersPanels: Bool {
+        offersResult != nil || simplePrices?.new != nil || simplePrices?.used != nil
     }
 
     /// キャンセルボタンを出すか。編集モードは画面遷移(NavigationLink)で開くため
@@ -669,6 +685,7 @@ final class PurchaseFormViewModel: ObservableObject {
 struct PurchaseFormView: View {
     @StateObject private var viewModel: PurchaseFormViewModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
 
     /// キーボードを表示するTextField/TextEditorのフォーカス対象。キーボードツールバーの「完了」で
     /// nilにしてフォーカスを外す(numberPadにはReturnキーが無いため。ListingFormViewと同方式。
@@ -712,40 +729,41 @@ struct PurchaseFormView: View {
     }
 
     var body: some View {
-        Form {
-            Section {
-                // 商品カードと出品制限は隙間なく1枚のカードとして繋げる。
-                // 角丸と背景は個々ではなく外側のVStackにまとめて掛けるのが要点で、
-                // 商品カード自身の下側の角丸は同色の外側背景が埋めるため継ぎ目が出ず、
-                // カード全体の上下の角が同じ丸みで揃う(内部の区切りはDividerで見せる)。
-                VStack(spacing: 0) {
-                    ProductSummaryHeader(
-                        imageUrl: viewModel.imageUrl,
-                        title: viewModel.title,
-                        jan: viewModel.janCode,
-                        asin: viewModel.asin,
-                        salesRank: viewModel.salesRank,
-                        listPrice: viewModel.listPrice,
-                        releaseDate: viewModel.releaseDate,
-                        dateLabel: "仕入れ日",
-                        // ラベルに合わせて仕入れ日(仕入れ情報セクションで変更できる値)を出す。
-                        // 追加日のままだと、仕入れ日を変えたときに食い違った日付が並んでしまう。
-                        date: viewModel.purchaseDate
-                    )
+        // Formは角丸の箱と灰色の背景が付くため、検索タブに合わせてplainのListにする。
+        List {
+            ProductSummaryHeader(
+                imageUrl: viewModel.imageUrl,
+                title: viewModel.title,
+                jan: viewModel.janCode,
+                asin: viewModel.asin,
+                salesRank: viewModel.salesRank,
+                listPrice: viewModel.listPrice,
+                dateLabel: "仕入れ日",
+                // ラベルに合わせて仕入れ日(仕入れ情報で変更できる値)を出す。
+                // 追加日のままだと、仕入れ日を変えたときに食い違った日付が並んでしまう。
+                date: viewModel.purchaseDate
+            ) {
+                restrictionBadge
+            }
+            .listRowInsets(EdgeInsets())
+            // 区切り線はタイトルの文字位置から始まり中途半端になるため出さない。
+            .listRowSeparator(.hidden)
 
-                    if viewModel.showsRestrictionTile {
-                        Divider()
-                        restrictionRow
-                    }
-                }
-                .background(Color(.secondarySystemGroupedBackground))
-                .cornerRadius(14)
-                // Formの行の余白と背景を消して、カードの見た目をそのまま出す。
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(Color.clear)
+            if viewModel.showsOffersPanels {
+                OffersPanelsRow(
+                    offers: viewModel.offersResult,
+                    simpleNew: viewModel.simplePrices?.new,
+                    simpleUsed: viewModel.simplePrices?.used,
+                    sellerCounts: viewModel.sellerCounts
+                )
+                // 下はカードの影が切れないように空ける。
+                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 8, trailing: 0))
+                .listRowSeparator(.hidden)
             }
 
-            Section("出品内容") {
+            sectionHeading("出品内容")
+
+            Group {
                 HStack {
                     Text("出品価格")
                     Spacer()
@@ -791,6 +809,7 @@ struct PurchaseFormView: View {
                         Text(condition.displayName).tag(condition)
                     }
                 }
+                .pickerStyle(.menu)
 
                 // コンディション説明。設定タブのテンプレートを自動適用し、この商品だけ個別に編集できる。
                 TextField("コンディション説明", text: $viewModel.conditionNote, axis: .vertical)
@@ -846,16 +865,13 @@ struct PurchaseFormView: View {
                     }
                 }
             }
+            .modifier(FieldRowStyle())
 
             purchaseInfoSection
         }
-        // 商品詳細(ScrollView + padding 16/上12)とカード位置を揃えるための補正。
-        // 左右: insetGroupedのセクション余白はiPhoneで既定20ptあり、差分の4ptを外へ押し出す。
-        // 上: Formは先頭セクションの上に既定の余白を持ち、商品詳細より約22pt低い位置から
-        //     始まるため同じだけ引き上げる。iOS 16のFormはUICollectionView実装に変わっており
-        //     UITableView.appearance().sectionHeaderTopPaddingでは詰められないため負のpaddingで行う。
-        .padding(.horizontal, -4)
-        .padding(.top, -22)
+        .listStyle(.plain)
+        // 既定の最小の高さ(44)があると見出しの行まで広がるため外し、入力欄の行はFieldRowStyleで高さを確保する。
+        .environment(\.defaultMinListRowHeight, 1)
         .navigationTitle("仕入れ内容")
         .navigationBarTitleDisplayMode(.inline)
         // numberPadキーボードにはReturnキーが無く閉じる手段が無いため、キーボード上に「完了」を出す。
@@ -888,57 +904,55 @@ struct PurchaseFormView: View {
         }
     }
 
-    /// 出品制限の1行表示。商品セクションに出す(Pro+SP-API未連携のunavailableのみ非表示)。
+    /// ヘッダーに出す出品制限バッジ。検索タブと同じく、制限ありのときだけ警告を出す
+    /// (確認できなかったときは再確認の手段として同じ位置にボタンを出す)。
     /// 保存はブロックしない(制限があっても仕入れ登録は可能。出品時のブロックは一括出品側が担う)。
     @ViewBuilder
-    private var restrictionRow: some View {
+    private var restrictionBadge: some View {
         switch viewModel.restrictionState {
-        case .unavailable:
+        case .unavailable, .checking, .allowed:
             EmptyView()
-        case .checking:
-            restrictionLine {
-                ProgressView()
-                    .scaleEffect(0.8)
-                Text("出品制限を確認中…")
-                    .foregroundColor(.secondary)
-            }
-        case .allowed:
-            restrictionLine {
-                Text("✅出品可能です")
-            }
         case .restricted(_, let approvalUrl):
-            restrictionLine {
-                Text("⚠️出品制限により出品不可")
-                    .foregroundColor(.orange)
-                Spacer()
-                if let approvalUrl, let url = URL(string: approvalUrl) {
-                    Link("許可を申請", destination: url)
+            if let url = approvalUrl.flatMap(URL.init(string:)) {
+                Button {
+                    openURL(url)
+                } label: {
+                    ListingRestrictedBadge()
                 }
+                // 既定のままだとListの行全体が押せるようになるため。
+                .buttonStyle(.borderless)
+                .accessibilityHint("許可の申請ページを開きます")
+            } else {
+                ListingRestrictedBadge()
             }
         case .failed:
-            restrictionLine {
-                Text("⚠️出品制限を確認できませんでした")
-                    .foregroundColor(.secondary)
-                Spacer()
-                Button("再確認") {
-                    viewModel.retryRestrictionCheck()
+            Button {
+                viewModel.retryRestrictionCheck()
+            } label: {
+                VStack(spacing: 2) {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 18))
+                    Text("再確認")
+                        .font(.system(size: 10))
+                        .fontWeight(.bold)
                 }
+                .foregroundColor(.secondary)
+                .padding(.trailing, 4)
             }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("出品制限を確認できませんでした。再確認します")
         }
     }
 
-    /// 出品制限の1行に共通の体裁(他の行と同じ文字サイズで1行に収める)。
-    /// 背景と角丸は商品カードと共通の外側VStackが持つため、ここでは余白だけを整える
-    /// (ここで背景を持たせると継ぎ目ができ、商品カードの角丸が潰れて見える)。
-    private func restrictionLine<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        HStack(spacing: 8) {
-            content()
-        }
-        .lineLimit(1)
-        .minimumScaleFactor(0.7)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
+    /// 見出しの行。Sectionの標準ヘッダーは上の余白が大きいため、小さい文字の行にする。
+    private func sectionHeading(_ title: String) -> some View {
+        Text(title)
+            .font(.caption)
+            .foregroundColor(.secondary)
+            .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 2, trailing: 12))
+            .listRowSeparator(.hidden)
+            // 行の白い背景が、すぐ上の価格カードの影を切ってしまうため透明にする。
+            .listRowBackground(Color.clear)
     }
 
     /// 粗利益の折りたたみ。タップで明細が開き、明細の中の手数料はさらに入れ子で開く。
@@ -1032,9 +1046,12 @@ struct PurchaseFormView: View {
         }
     }
 
-    /// 仕入れ情報セクション: 仕入れ日・仕入先・自分用メモ(出品には使わない)。
+    /// 仕入れ情報: 仕入れ日・仕入先・自分用メモ(出品には使わない)。
+    @ViewBuilder
     private var purchaseInfoSection: some View {
-        Section("仕入れ情報") {
+        sectionHeading("仕入れ情報")
+
+        Group {
             DatePicker(
                 "仕入れ日",
                 selection: $viewModel.purchaseDate,
@@ -1046,10 +1063,23 @@ struct PurchaseFormView: View {
                     Text(option ?? "未選択").tag(option)
                 }
             }
+            .pickerStyle(.menu)
 
             TextField("メモ", text: $viewModel.memo, axis: .vertical)
                 .lineLimit(1...6)
                 .focused($focusedField, equals: .memo)
         }
+        .modifier(FieldRowStyle())
+    }
+}
+
+/// 仕入れ内容の入力欄の行の体裁。余白を詰めつつ、指で押せる高さ(40pt)は残す。
+private struct FieldRowStyle: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .frame(minHeight: 32)
+            .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
+            // 既定では行の中身によって線の始まりがずれるため、文字の左端に揃える。
+            .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
     }
 }

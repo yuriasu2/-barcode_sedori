@@ -199,6 +199,61 @@ struct OffersPanelView: View {
     }
 }
 
+// MARK: - 新品・中古の2枚組
+
+/// 保存済みの値から新品・中古のパネルを並べる部品。商品詳細と仕入れ内容で共有する
+/// (検索タブはタップ処理と読み込み中の表示が別なので使わない)。
+struct OffersPanelsRow: View {
+    let offers: OffersResult?
+    /// オファーが無いときに出す簡易価格。
+    let simpleNew: Int?
+    let simpleUsed: Int?
+    /// オファー一覧が無いとき(Keepa経路)に出品者数を出すためのフォールバック値。
+    let sellerCounts: ProfitInputs.ConditionCounts?
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            OffersPanelView(
+                title: panelTitle(
+                    base: "新品",
+                    // オファー一覧(SP-API経路)→ 保存済みの出品者数(Keepa経路)の順に解決する。
+                    // 検索画面と同じ順序。どちらも無ければ人数を出さない(0人と誤表示しない)。
+                    sellerCount: offers?.newCount ?? offers?.new?.count ?? sellerCounts?.new
+                ),
+                color: OffersPanelColors.newBlue,
+                offers: offers?.new ?? [],
+                isLoading: false,
+                // オファー未保存(Keepa経路の検索履歴など)は検索画面と同じロック表示
+                // (簡易価格+ぼかしダミー。Amazon連携で見られることの案内を兼ねる)。
+                isLocked: offers == nil,
+                simplePrice: simpleNew,
+                simpleLabel: "新品",
+                isShippingKnown: offers?.source == "spapi"
+            )
+
+            OffersPanelView(
+                title: panelTitle(
+                    base: "中古",
+                    sellerCount: offers?.usedCount ?? offers?.used?.count ?? sellerCounts?.used
+                ),
+                color: OffersPanelColors.usedOrange,
+                offers: offers?.used ?? [],
+                isLoading: false,
+                isLocked: offers == nil,
+                simplePrice: simpleUsed,
+                simpleLabel: "中古",
+                isShippingKnown: offers?.source == "spapi"
+            )
+        }
+    }
+
+    /// パネルタイトル。出品者数が取得できていれば併記する(検索画面と同じ書式)。
+    private func panelTitle(base: String, sellerCount: Int?) -> String {
+        guard let sellerCount else { return base }
+        return "\(base)(出品者数\(sellerCount)人)"
+    }
+}
+
 // MARK: - モダン配色ヘルパー
 
 extension Color {

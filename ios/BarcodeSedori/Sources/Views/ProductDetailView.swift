@@ -3,41 +3,66 @@ import SwiftUI
 @MainActor
 final class ProductDetailViewModel: ObservableObject {
     @Published var offers: OffersResult?
+    /// 出品制限あり(出品許可申請が必要)。trueのときだけヘッダーに警告バッジを出す。
+    @Published private(set) var isListingRestricted: Bool
+    /// 確認が済んだか。失敗・キャンセルでは立てず、次に表示されたときにもう一度試す。
+    private var hasCheckedRestriction: Bool
 
     let asin: String
 
     /// 検索タブ・商品タブ(履歴)のどちらから開いても、取得済みのOffersResultのみで描画する。
     /// 検索時に/api/searchへ同梱されたオファーが手元にあるため、別リクエストでの再取得はしない
     /// (旧第2段階/api/offersエンドポイントは撤去済み。無駄なAmazonへのリクエストと待ち時間を無くす)。
-    init(asin: String, cachedOffers: OffersResult?) {
+    init(asin: String, cachedOffers: OffersResult?, isListingRestricted: Bool) {
         self.asin = asin
         self.offers = cachedOffers
+        self.isListingRestricted = isListingRestricted
+        self.hasCheckedRestriction = isListingRestricted
+    }
+
+    /// 出品制限を確認する。実行条件と問い合わせるコンディションは
+    /// SearchTabViewModel.startListingRestrictionCheckと同じにする。
+    func checkListingRestrictionIfNeeded() async {
+        guard !hasCheckedRestriction,
+              EntitlementStore.shared.isPro,
+              SettingsStore.shared.isListingReady else { return }
+        let condition = SettingsStore.shared.lastListingCondition ?? .newNew
+        do {
+            let result = try await APIClient.shared.listingsRestrictions(
+                asin: asin,
+                condition: condition.rawValue
+            )
+            isListingRestricted = result.restricted
+            hasCheckedRestriction = true
+        } catch {
+            // 失敗したときは「制限あり」と誤表示しない(バッジを出さない)。
+        }
     }
 }
 
-/// 商品詳細画面。検索画面の結果カードと同じコンパクトな構成
-/// (画像+タイトル → 情報行 → 新品/中古パネル → グラフ)で表示する。
+/// 商品詳細画面。検索画面の結果表示と同じく、余白と箱の無い構成
+/// (画像+タイトル・情報欄 → 新品/中古パネル → リンクボタン → グラフ)で表示する。
 /// リンクボタンは9種すべてをオファーカードの下に置く(ユーザー指示 2026-08-08。
 /// 2026-08-02の「置かない」から変更)。仕入れボタンもこの中に含むため、
 /// 専用の「仕入れリストに追加」ボタンは置かない。
 struct ProductDetailView: View {
     @StateObject private var viewModel: ProductDetailViewModel
-    /// ASIN。情報グリッドの「ASIN」欄に出す(JANの無い商品でも識別できるようにするため)。
+    /// ASIN。JANの無い商品でも識別できるよう、ヘッダーのJANの代わりに出す。
     let asin: String?
     let title: String?
     /// 商品画像URL(検索結果/履歴の保存値)。無ければプレースホルダを出す。
     let imageUrl: String?
-    /// 商品情報の「JANコード」行に表示する値(isbn13 ?? スキャンコード)。
+    /// ヘッダーの「JAN」欄に表示する値(isbn13 ?? スキャンコード)。
     let janCode: String?
-    /// ランキング(salesRank)。「ランキング 〇〇位」行に表示する。
+    /// ランキング(salesRank)。ヘッダーの「ランク」欄に表示する。
     let salesRank: Int?
     /// 定価(税込・円)。「参考価格」欄に表示する(値の意味は定価=メーカー希望小売価格)。
     let listPrice: Int?
-    /// 発売日(ISO日付文字列、例:"2019-05-30")。表示時に「2019/5/30」形式へ整形する。
+    /// 発売日(ISO日付文字列、例:"2019-05-30")。画面には出さず、仕入れ下書きとリンク生成に渡す。
     let releaseDate: String?
     /// /api/searchの簡易価格(新品/中古の最安値)。オファー未取得時のパネル仮表示に使う。
     let prices: SearchPrices?
-    /// 検索日(履歴の`scannedAt`)。情報グリッドの右下セルに出す。
+    /// 検索日(履歴の`scannedAt`)。ヘッダーの「検索日」欄に出す。
     let scannedAt: Date?
     /// オファー一覧が無いとき(Keepa経路)に出品者数を出すためのフォールバック値。
     /// 検索画面のSearchTabViewModel.newSellerCount/usedSellerCountと同じ解決順にする。
@@ -55,7 +80,7 @@ struct ProductDetailView: View {
     /// グラフの期間切替(検索画面と同じセグメント)。
     @State private var selectedGraphRange: GraphRange = .threeMonths
 
-    /// 取得済みのOffersResultのみで描画する(APIは呼ばない)。
+    /// オファー・グラフは取り直さない。出品制限の確認だけ行う。
     init(
         asin: String,
         title: String?,
@@ -67,9 +92,14 @@ struct ProductDetailView: View {
         releaseDate: String?,
         prices: SearchPrices?,
         scannedAt: Date?,
-        sellerCounts: ProfitInputs.ConditionCounts?
+        sellerCounts: ProfitInputs.ConditionCounts?,
+        isListingRestricted: Bool
     ) {
-        _viewModel = StateObject(wrappedValue: ProductDetailViewModel(asin: asin, cachedOffers: cachedOffers))
+        _viewModel = StateObject(wrappedValue: ProductDetailViewModel(
+            asin: asin,
+            cachedOffers: cachedOffers,
+            isListingRestricted: isListingRestricted
+        ))
         self.asin = asin
         self.title = title
         self.imageUrl = imageUrl
@@ -84,7 +114,8 @@ struct ProductDetailView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            // 検索タブと同じく要素間の余白は0にする。
+            VStack(alignment: .leading, spacing: 0) {
                 ProductSummaryHeader(
                     imageUrl: imageUrl,
                     title: title,
@@ -92,18 +123,25 @@ struct ProductDetailView: View {
                     asin: asin,
                     salesRank: salesRank,
                     listPrice: listPrice,
-                    releaseDate: releaseDate,
                     dateLabel: "検索日",
                     date: scannedAt
+                ) {
+                    if viewModel.isListingRestricted {
+                        ListingRestrictedBadge()
+                    }
+                }
+                OffersPanelsRow(
+                    offers: viewModel.offers,
+                    simpleNew: prices?.new,
+                    simpleUsed: prices?.used,
+                    sellerCounts: sellerCounts
                 )
-                offersPanels
                 linkButtons
+                    // パネルの影との重なりと、押し間違いを避けるための余白。
+                    .padding(.vertical, 8)
                 graphSection
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
         }
-        .background(Color(.systemGroupedBackground))
         // ProductsTabViewの固定広告は遷移先のNavigationViewでは安全領域として
         // 反映されないことがあるため、無料ユーザーの詳細画面にも広告分の余白を確保する。
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -127,49 +165,8 @@ struct ProductDetailView: View {
         .sheet(item: $browserTarget) { target in
             SafariView(url: target.url)
         }
-    }
-
-    // MARK: - オファーパネル(検索画面と同じ見た目)
-
-    /// パネルタイトル。出品者数が取得できていれば併記する(検索画面と同じ書式)。
-    private func panelTitle(base: String, sellerCount: Int?) -> String {
-        guard let sellerCount else { return base }
-        return "\(base)(出品者数\(sellerCount)人)"
-    }
-
-    private var offersPanels: some View {
-        HStack(alignment: .top, spacing: 12) {
-            OffersPanelView(
-                title: panelTitle(
-                    base: "新品",
-                    // オファー一覧(SP-API経路)→ 保存済みの出品者数(Keepa経路)の順に解決する。
-                    // 検索画面と同じ順序。どちらも無ければ人数を出さない(0人と誤表示しない)。
-                    sellerCount: viewModel.offers?.newCount ?? viewModel.offers?.new?.count ?? sellerCounts?.new
-                ),
-                color: OffersPanelColors.newBlue,
-                offers: viewModel.offers?.new ?? [],
-                isLoading: false,
-                // オファー未保存(Keepa経路の検索履歴など)は検索画面と同じロック表示
-                // (簡易価格+ぼかしダミー。Amazon連携で見られることの案内を兼ねる)。
-                isLocked: viewModel.offers == nil,
-                simplePrice: prices?.new,
-                simpleLabel: "新品",
-                isShippingKnown: viewModel.offers?.source == "spapi"
-            )
-
-            OffersPanelView(
-                title: panelTitle(
-                    base: "中古",
-                    sellerCount: viewModel.offers?.usedCount ?? viewModel.offers?.used?.count ?? sellerCounts?.used
-                ),
-                color: OffersPanelColors.usedOrange,
-                offers: viewModel.offers?.used ?? [],
-                isLoading: false,
-                isLocked: viewModel.offers == nil,
-                simplePrice: prices?.used,
-                simpleLabel: "中古",
-                isShippingKnown: viewModel.offers?.source == "spapi"
-            )
+        .task {
+            await viewModel.checkListingRestrictionIfNeeded()
         }
     }
 
@@ -208,7 +205,9 @@ struct ProductDetailView: View {
             salesRank: salesRank,
             listPrice: listPrice,
             releaseDate: releaseDate,
-            offersResult: viewModel.offers
+            offersResult: viewModel.offers,
+            plainPrices: prices.map { LandedPrices(new: $0.new, used: $0.used) },
+            sellerCounts: sellerCounts
         )
     }
 
@@ -255,18 +254,12 @@ struct ProductDetailView: View {
                 PriceHistoryChartView(asin: viewModel.asin, range: selectedGraphRange, allowsRemoteFetch: false)
                 graphRangeSegment
             }
-            .padding(12)
-            .background(Color(.secondarySystemGroupedBackground))
-            .cornerRadius(14)
         } else {
             Text("グラフは検索時に取得してないため表示できません。")
                 .font(.footnote)
                 .foregroundColor(.secondary)
                 .frame(maxWidth: .infinity, alignment: .center)
                 .padding(.vertical, 16)
-                .padding(.horizontal, 12)
-                .background(Color(.secondarySystemGroupedBackground))
-                .cornerRadius(14)
         }
     }
 

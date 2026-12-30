@@ -16,7 +16,7 @@ struct PurchaseListItem: Codable, Equatable, Identifiable {
     let salesRank: Int?
     /// 定価(税込・円)。仕入れ内容画面の「参考価格」に出す。追加時に検索結果から引き継ぐ。
     var listPrice: Int?
-    /// 発売日(ISO日付文字列、例 "2025-06-17")。仕入れ内容画面の「発売日」に出す。
+    /// 発売日(ISO日付文字列、例 "2025-06-17")。画面には出していない(保存だけ続ける)。
     var releaseDate: String?
     /// 追加時点のオファー一覧スナップショット。出品フォームの初期価格(同コンディション最安landed)に使う。
     /// 追加時点で未取得ならnil(再取得はしないため、その場合は仕入れフォームで価格を手動入力する)。
@@ -74,6 +74,9 @@ struct PurchaseListItem: Codable, Equatable, Identifiable {
     var landedPrices: LandedPrices?
     /// Keepa経路の最安値(SearchPrices.new/used。日本では送料込み)。landedPricesも無いときの最後のフォールバック。
     var plainPrices: LandedPrices?
+    /// 新品/中古の出品者数(追加時の値)。Keepa経路ではオファー一覧が無いため、仕入れ内容の価格カードに使う。
+    /// 旧データはnil。
+    var sellerCounts: ProfitInputs.ConditionCounts?
 
     init(
         id: UUID = UUID(),
@@ -108,7 +111,8 @@ struct PurchaseListItem: Codable, Equatable, Identifiable {
         memo: String? = nil,
         feeInfo: FeeInfo? = nil,
         landedPrices: LandedPrices? = nil,
-        plainPrices: LandedPrices? = nil
+        plainPrices: LandedPrices? = nil,
+        sellerCounts: ProfitInputs.ConditionCounts? = nil
     ) {
         self.id = id
         self.addedAt = addedAt
@@ -143,6 +147,7 @@ struct PurchaseListItem: Codable, Equatable, Identifiable {
         self.feeInfo = feeInfo
         self.landedPrices = landedPrices
         self.plainPrices = plainPrices
+        self.sellerCounts = sellerCounts
     }
 
     /// 検索タブの最新結果カードから追加する場合のコンビニエンスinit。
@@ -165,7 +170,8 @@ struct PurchaseListItem: Codable, Equatable, Identifiable {
             offersResult: offersResult,
             feeInfo: result.feeInfo,
             landedPrices: result.landedPrices,
-            plainPrices: result.prices.map { LandedPrices(new: $0.new, used: $0.used) }
+            plainPrices: result.prices.map { LandedPrices(new: $0.new, used: $0.used) },
+            sellerCounts: result.profitInputs?.sellerCounts
         )
     }
 }
