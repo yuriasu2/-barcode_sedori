@@ -140,9 +140,11 @@ struct ProductSummaryHeader<Badge: View>: View {
 
             trailingColumn
         }
-        // 10だと幅320ptの仕入れ内容(「仕入れ日」が「検索日」より長い)で僅かに入りきらない。
-        .font(.system(size: 9.5))
+        // 幅320ptの仕入れ内容(「仕入れ日」が「検索日」より長い)にちょうど収まる大きさ。
+        .font(.system(size: 10))
         .fixedSize(horizontal: false, vertical: true)
+        // 右端の余白を8→4に減らし、その分を文字に使う。
+        .padding(.trailing, -4)
     }
 
     private var compactLeadingRows: some View {
@@ -179,9 +181,10 @@ struct ProductSummaryHeader<Badge: View>: View {
     }
 
     private func trailingRow(label: String, value: String) -> some View {
-        HStack(spacing: 4) {
+        // 間隔はSpacerだけで取る(HStackのspacingだとSpacerの両側に付いて2倍空く)。
+        HStack(spacing: 0) {
             infoLabel(label)
-            Spacer(minLength: 0)
+            Spacer(minLength: 4)
             infoValue(value)
         }
     }
