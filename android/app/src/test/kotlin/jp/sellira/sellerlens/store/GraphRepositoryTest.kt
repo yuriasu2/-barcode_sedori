@@ -59,7 +59,7 @@ class GraphRepositoryTest {
 
     private fun repo(
         cacheMax: Int = 500,
-        fetchDelayMs: () -> Long = { 0L },
+        fetchDelayMs: (Boolean) -> Long = { 0L },
         pause: suspend (Long) -> Unit = {},
     ) = GraphRepository(api, archive, quota, { now }, cacheMax, fetchDelayMs, pause)
 
@@ -168,10 +168,20 @@ class GraphRepositoryTest {
     @Test fun waitsBeforeFetchWhenDelayIsSet() = runTest {
         enqueueGraph()
         val pauses = mutableListOf<Long>()
-        val repo = repo(fetchDelayMs = { 5000 }, pause = { pauses += it })
+        val repo = repo(fetchDelayMs = { 7000 }, pause = { pauses += it })
         assertTrue(repo.load(asin, true) is GraphRepository.Result.Loaded)
-        assertEquals(listOf(5000L), pauses)
+        assertEquals(listOf(7000L), pauses)
         assertEquals(1, server.requestCount)
+    }
+
+    @Test fun passesIsRetryToFetchDelay() = runTest {
+        val seen = mutableListOf<Boolean>()
+        val repo = repo(fetchDelayMs = { seen += it; 0 })
+        enqueueError(500, "oops")
+        repo.load(asin, true)
+        enqueueGraph()
+        repo.load(asin, true, isRetry = true)
+        assertEquals(listOf(false, true), seen)
     }
 
     @Test fun doesNotWaitWhenDelayIsZero() = runTest {
@@ -185,13 +195,13 @@ class GraphRepositoryTest {
     @Test fun doesNotWaitWhenInMemoryOrArchived() = runTest {
         enqueueGraph()
         val pauses = mutableListOf<Long>()
-        val first = repo(fetchDelayMs = { 5000 }, pause = { pauses += it })
+        val first = repo(fetchDelayMs = { 7000 }, pause = { pauses += it })
         first.load(asin, true)
         pauses.clear()
         first.load(asin, true) // メモリ
         stampArchive(age = 0)
         // 保存ファイルだけにある(新しいリポジトリ)
-        val second = repo(fetchDelayMs = { 5000 }, pause = { pauses += it })
+        val second = repo(fetchDelayMs = { 7000 }, pause = { pauses += it })
         assertTrue(second.load(asin, true) is GraphRepository.Result.Loaded)
         assertTrue(pauses.isEmpty())
         assertEquals(1, server.requestCount)
@@ -200,7 +210,7 @@ class GraphRepositoryTest {
     @Test fun cancelDuringWaitDoesNotFetch() = runTest {
         val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
         val entered = kotlinx.coroutines.CompletableDeferred<Unit>()
-        val repo = repo(fetchDelayMs = { 5000 }, pause = { entered.complete(Unit); gate.await() })
+        val repo = repo(fetchDelayMs = { 7000 }, pause = { entered.complete(Unit); gate.await() })
         val job = launch(UnconfinedTestDispatcher(testScheduler)) { repo.load(asin, true) }
         entered.await()
         job.cancel()
@@ -289,7 +299,7 @@ class GraphRepositoryTest {
         seedArchive(age = 25 * hour)
         val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
         val entered = kotlinx.coroutines.CompletableDeferred<Unit>()
-        val repo = repo(fetchDelayMs = { 5000 }, pause = { entered.complete(Unit); gate.await() })
+        val repo = repo(fetchDelayMs = { 7000 }, pause = { entered.complete(Unit); gate.await() })
         var result: GraphRepository.Result? = null
         val job = launch(UnconfinedTestDispatcher(testScheduler)) { result = repo.load(asin, true) }
         entered.await()

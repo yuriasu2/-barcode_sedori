@@ -13,7 +13,7 @@ import kotlinx.coroutines.delay
  * サーバー側も6時間保存するので、表示する価格は最も古くて約30時間前のもの。
  * 期限切れでも、通信に失敗したときと通信しない読み込み(履歴の商品詳細)では保存ファイルを返す。
  * メモリは [cacheMax] 件を超えたら最も長く使われていないものから捨てる。
- * 通信の直前だけ [fetchDelayMs] 分(連携済みのとき5秒)待つ。待っている間に取り消されたら通信しない
+ * 通信の直前だけ [fetchDelayMs] 分(連携済みの連続スキャンのとき)待つ。待っている間に取り消されたら通信しない
  * (別の商品へ切り替えた分の枠を使わないため)。メモリ・保存ファイルにあるときは待たない。
  */
 class GraphRepository(
@@ -23,7 +23,7 @@ class GraphRepository(
     private val nowMillis: () -> Long = { System.currentTimeMillis() },
     private val cacheMax: Int = 500,
     /** 通信の前に待つ時間(ミリ秒)。呼ぶたびに今の連携状態から求める。 */
-    private val fetchDelayMs: () -> Long = { 0L },
+    private val fetchDelayMs: (isRetry: Boolean) -> Long = { 0L },
     private val pause: suspend (Long) -> Unit = { delay(it) },
 ) {
     sealed interface Result {
@@ -54,10 +54,11 @@ class GraphRepository(
 
     /**
      * 読み込む。[allowsRemoteFetch] が false なら、保存ファイルは何日前のものでも返す。
+     * [isRetry] は「タップして再読み込み」からの呼び出しで、[fetchDelayMs] にそのまま渡す。
      * 通信したときは、残量の反映(`quota.apply`)から戻りまでの間に中断(suspend)を足さない。
      * `SearchViewModel.onGraphLoaded` が、この順序(反映 → 戻り)に頼っている。
      */
-    suspend fun load(asin: String, allowsRemoteFetch: Boolean): Result {
+    suspend fun load(asin: String, allowsRemoteFetch: Boolean, isRetry: Boolean = false): Result {
         cached(asin)?.let { return Result.Loaded(it) }
         // 期限切れの分は、通信に失敗したときのために持っておく。
         val saved = archive.saved(asin)
@@ -68,7 +69,7 @@ class GraphRepository(
         if (!allowsRemoteFetch) return Result.Failed(null)
         val fallback = saved?.let { Result.Loaded(it.data) }
         return try {
-            val wait = fetchDelayMs()
+            val wait = fetchDelayMs(isRetry)
             if (wait > 0) pause(wait)
             val data = api.graphData(asin)
             // 先にメモリへ入れてから無料枠を反映する(枠が 0 になった直後でも、いま取れたグラフは見せ続けられる)。

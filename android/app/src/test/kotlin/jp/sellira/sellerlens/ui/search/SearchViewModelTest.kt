@@ -310,6 +310,46 @@ class SearchViewModelTest {
     }
 
     @Test
+    fun consecutiveSearchesRecordScanInterval() {
+        enqueue(okBody)
+        vm.submitManual("4901234567894")
+        awaitIdle()
+        assertNull(cooldown.msSincePreviousScan)
+        nowMs += 8_000
+        enqueue(okBody)
+        vm.submitManual("4901234567895")
+        awaitIdle()
+        assertEquals(8_000L, cooldown.msSincePreviousScan)
+    }
+
+    @Test
+    fun searchRejectedByCooldownDoesNotCountAsScan() {
+        enqueue(okBody)
+        vm.submitManual("4901234567894")
+        awaitIdle()
+        nowMs += 2_300
+        vm.submitManual("4901234567895")
+        assertNull(cooldown.msSincePreviousScan)
+        nowMs += 4_700
+        enqueue(okBody)
+        vm.submitManual("4901234567895")
+        awaitIdle()
+        assertEquals(7_000L, cooldown.msSincePreviousScan)
+    }
+
+    @Test
+    fun retryAfterBusyCountsAsScan() {
+        enqueue("""{"error":"keepa_busy"}""", code = 429)
+        vm.submitManual("4901234567894")
+        awaitIdle()
+        nowMs += 3_000
+        enqueue(okBody)
+        vm.retryAfterBusy()
+        awaitIdle()
+        assertEquals(3_000L, cooldown.msSincePreviousScan)
+    }
+
+    @Test
     fun sameCodeEveryFrameSearchesOnce() {
         enqueue("""{"codeType":"jan","asin":"B000000001","quota":{"unitsRemaining":4}}""")
         val start = quota.state.value.unitsRemaining

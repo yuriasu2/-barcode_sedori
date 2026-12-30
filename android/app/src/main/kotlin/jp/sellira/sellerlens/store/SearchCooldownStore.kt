@@ -11,6 +11,18 @@ class SearchCooldownStore(
     private val nowMillis: () -> Long = { android.os.SystemClock.elapsedRealtime() },
 ) {
     private var lastSearchAt: Long? = null
+    private var lastScanStartedAt: Long? = null
+
+    /** 直近のスキャン開始と、その1つ前の開始との間隔。最初のスキャンまでは null。 */
+    var msSincePreviousScan: Long? = null
+        private set
+
+    /** 検索を実際に始めるときに呼ぶ。混雑後の再試行はクールダウンに数えないが、スキャンには数えるので別に持つ。 */
+    fun markScanStarted() {
+        val now = nowMillis()
+        msSincePreviousScan = lastScanStartedAt?.let { now - it }
+        lastScanStartedAt = now
+    }
 
     /** 残り秒数。0 なら検索してよい。残りがわずかでも最低 1 秒として返す。 */
     fun remainingSeconds(cooldownSeconds: Double): Int {

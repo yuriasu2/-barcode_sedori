@@ -296,6 +296,7 @@ class SearchViewModel(
 
     private fun startSearch(code: String, source: SearchSource) {
         lastSearchSource = source
+        cooldown.markScanStarted()
         val myGeneration = synchronized(lock) {
             _uiState.update {
                 it.copy(

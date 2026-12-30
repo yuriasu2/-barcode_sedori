@@ -159,8 +159,11 @@ class AppContainer(context: Context) {
 
     val graphs: GraphRepository = GraphRepository(
         apiClient, graphArchive, quota,
-        fetchDelayMs = {
-            SearchPolicy.graphFetchDelayMs(entitlements.isPro.value, settings.isSpApiLinkUsable, settings.isKeepaKeyUsable)
+        fetchDelayMs = { isRetry ->
+            SearchPolicy.graphFetchDelayMs(
+                entitlements.isPro.value, settings.isSpApiLinkUsable, settings.isKeepaKeyUsable,
+                cooldown.msSincePreviousScan, isRetry,
+            )
         },
     )
 

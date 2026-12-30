@@ -21,12 +21,30 @@ object SearchPolicy {
         else -> BusyGuidance.NONE
     }
 
-    /** 連携済みの検索はグラフを先入れしないので、グラフの取得ごとに枠を使う。商品を見比べるだけの連続取得を避けるため、通信の前にこれだけ待つ。 */
-    const val LINKED_GRAPH_FETCH_DELAY_MS = 5_000L
+    /** 前のスキャン開始からこの時間未満で次をスキャンしたら「連続スキャン」とみなす。 */
+    const val RAPID_SCAN_INTERVAL_MS = 7_000L
 
-    /** グラフ取得の前の待ち時間。連携済みで、消費先が共有の Keepa 枠になるとき(Pro で自前キーが効くときを除く)だけ待つ。 */
-    fun graphFetchDelayMs(isPro: Boolean, spApiLinkUsable: Boolean, keepaKeyUsable: Boolean): Long =
-        if (spApiLinkUsable && !(isPro && keepaKeyUsable)) LINKED_GRAPH_FETCH_DELAY_MS else 0L
+    /** 連続スキャンのときに、グラフの取得の前に置く待ち時間。 */
+    const val RAPID_SCAN_GRAPH_DELAY_MS = 7_000L
+
+    /**
+     * グラフ取得の前の待ち時間(iOS の GraphFetchPolicy と同じ規則)。
+     * 連携済みの検索は間隔が短く、グラフは新しい商品1件ごとに共有の Keepa トークンを使うので、
+     * 連続スキャンのときだけ、手を止めて見ている商品に絞る。待つのは、連携済み(Pro で自前キーが効くときを除く)で、
+     * 前のスキャンからの間隔 [msSincePreviousScan] が [RAPID_SCAN_INTERVAL_MS] 未満のときだけ。
+     * 最初のスキャン(null)と負の値は連続スキャンとみなさず、再読み込み([isRetry])は本人が求めた操作なので待たない。
+     */
+    fun graphFetchDelayMs(
+        isPro: Boolean,
+        spApiLinkUsable: Boolean,
+        keepaKeyUsable: Boolean,
+        msSincePreviousScan: Long?,
+        isRetry: Boolean,
+    ): Long {
+        val usesSharedKeepa = spApiLinkUsable && !(isPro && keepaKeyUsable)
+        val isRapidScan = msSincePreviousScan != null && msSincePreviousScan in 0 until RAPID_SCAN_INTERVAL_MS
+        return if (usesSharedKeepa && isRapidScan && !isRetry) RAPID_SCAN_GRAPH_DELAY_MS else 0L
+    }
 
     /**
      * グラフの場所にグラフを出してよいか(iOS の SearchTabView.showsGraph / canRequestGraph)。

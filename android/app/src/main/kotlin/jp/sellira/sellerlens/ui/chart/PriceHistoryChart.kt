@@ -58,7 +58,7 @@ fun PriceHistoryChart(
     val loadedCallback by rememberUpdatedState(onLoaded)
 
     LaunchedEffect(asin, retryToken, allowsRemoteFetch) {
-        state = when (val result = graphs.load(asin, allowsRemoteFetch)) {
+        state = when (val result = graphs.load(asin, allowsRemoteFetch, isRetry = retryToken > 0)) {
             is GraphRepository.Result.Loaded -> {
                 loadedCallback()
                 LoadState.Loaded(result.data, System.currentTimeMillis() / 1000.0)

@@ -38,14 +38,56 @@ class SearchPolicyTest {
         assertEquals(BusyGuidance.NONE, SearchPolicy.busyGuidance(false, true, true))
     }
 
+    private fun delayMs(
+        since: Long?,
+        isPro: Boolean = false,
+        linked: Boolean = true,
+        keepaKey: Boolean = false,
+        isRetry: Boolean = false,
+    ) = SearchPolicy.graphFetchDelayMs(isPro, linked, keepaKey, since, isRetry)
+
     @Test
-    fun グラフ取得前の待ち時間() {
-        assertEquals(5000L, SearchPolicy.graphFetchDelayMs(isPro = false, spApiLinkUsable = true, keepaKeyUsable = false))
-        assertEquals(5000L, SearchPolicy.graphFetchDelayMs(false, true, true))
-        assertEquals(5000L, SearchPolicy.graphFetchDelayMs(true, true, false))
-        assertEquals(0L, SearchPolicy.graphFetchDelayMs(true, true, true))
-        for (pro in listOf(false, true)) for (key in listOf(false, true)) {
-            assertEquals(0L, SearchPolicy.graphFetchDelayMs(pro, false, key))
+    fun 前のスキャンから7秒未満なら7秒待つ() {
+        assertEquals(7000L, delayMs(since = 6990))
+        assertEquals(7000L, delayMs(since = 0))
+    }
+
+    @Test
+    fun ちょうど7秒以上なら待たない() {
+        assertEquals(0L, delayMs(since = 7000))
+        assertEquals(0L, delayMs(since = 60_000))
+    }
+
+    @Test
+    fun 最初のスキャンは待たない() = assertEquals(0L, delayMs(since = null))
+
+    @Test
+    fun 間隔が負なら待たない() = assertEquals(0L, delayMs(since = -1))
+
+    @Test
+    fun 再読み込みは待たない() = assertEquals(0L, delayMs(since = 100, isRetry = true))
+
+    @Test
+    fun 自分のキーが有効なProは待たない() = assertEquals(0L, delayMs(since = 100, isPro = true, keepaKey = true))
+
+    @Test
+    fun 連携済みでキーの無いProと無料でキーだけある人は待つ() {
+        assertEquals(7000L, delayMs(since = 100, isPro = true))
+        assertEquals(7000L, delayMs(since = 100, keepaKey = true))
+    }
+
+    @Test
+    fun 待ち時間の全組み合わせ() {
+        val flags = listOf(false, true)
+        for (pro in flags) for (linked in flags) for (key in flags) for (retry in flags) {
+            for (since in listOf(null, -1L, 0L, 6999L, 7000L)) {
+                val waits = linked && !(pro && key) && !retry && (since == 0L || since == 6999L)
+                assertEquals(
+                    "pro=$pro linked=$linked key=$key retry=$retry since=$since",
+                    if (waits) 7000L else 0L,
+                    delayMs(since, pro, linked, key, retry),
+                )
+            }
         }
     }
 
