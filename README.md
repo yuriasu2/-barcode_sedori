@@ -15,7 +15,7 @@ Android 版は段階5 まで実装済みです(検索・バーコードと OCR �
 | アプリ名 | セラーレンズ(旧「アマレンズ」、さらに前は「バーコードせどり」。2026-08-14 に改名) |
 | 配信状態 | App Store で公開中。App ID `6801570852` |
 | Bundle ID | `jp.sellira.sellerlens`(`ios/BarcodeSedori/project.yml`) |
-| バージョン | `project.yml` 上は 1.0.6 (build 32、App Store は未提出)。1.0.5 (build 31) は 2026-12-30 に App Store の審査へ提出・審査待ち。App Store で公開中なのは 1.0.4 (build 28) |
+| バージョン | `project.yml` 上は 1.0.6 (build 33、App Store は未提出)。1.0.5 (build 31) は 2026-12-30 に App Store の審査へ提出・審査待ち。App Store で公開中なのは 1.0.4 (build 28) |
 | 対象OS | iOS 16.0 以上、iPhone 専用(`TARGETED_DEVICE_FAMILY: 1`)、縦向きのみ |
 | 運営 | sellira(LP: https://sellira.jp/sellerlens/ ) |
 | API | https://api.sellira.jp(Cloudflare Workers、Worker 名 `barcode-sedori-api`) |
@@ -540,7 +540,9 @@ LP(sellira.jp、プライバシーポリシー、お知らせページ、お問�
 
 新しいものを上に追記します(日付、1〜2行)。
 
-- 2026-12-31: 商品詳細と仕入れ内容にブランドと発売日を追加し「参考価格」を「定価」に改名、価格カードにカートの印 `㋕`、仕入れ内容の行の高さを44に(iOS。ブランドはサーバーの `brand` 追加が必要で未デプロイ。Android 未対応、App Store 未提出)。
+- 2026-12-31: iOS 1.0.6 (33) を TestFlight へアップロード(仕入れ内容を開いたときの価格の自動取得、ブランドと発売日、カートの印 `㋕`、仕入れ内容の行間。実機は未確認)。
+- 2026-12-31: `/api/search` に `brand` を追加したサーバーを本番デプロイ(Worker Version `d442f454`、戻す場合の直前の版は `df47fb9e`)。
+- 2026-12-31: 商品詳細と仕入れ内容にブランドと発売日を追加し「参考価格」を「定価」に改名、価格カードにカートの印 `㋕`、仕入れ内容の行の高さを44に(iOS。ブランドはサーバーの `brand` を使う。Android 未対応、App Store 未提出)。
 - 2026-12-31: iOS で仕入れ内容を開いたとき最新の価格を自動取得するようにした(設定でオフ可、既定オン、Amazon 連携中のみ)。Android は未対応、App Store は未提出。
 - 2026-12-31: iOS 1.0.6 (32) を TestFlight へアップロード(同じコンディション優先の自動入力、商品詳細と仕入れ内容の新レイアウト、履歴の JAN の表示を追加。実機は未確認)。
 - 2026-12-31: iOS の履歴の一覧で、画面表示の「拡大」などで横幅が足りないと JAN が途中で切れる不具合を修正(行全体を均等に縮める)。
