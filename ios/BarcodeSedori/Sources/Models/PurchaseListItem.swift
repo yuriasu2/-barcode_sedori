@@ -19,7 +19,8 @@ struct PurchaseListItem: Codable, Equatable, Identifiable {
     /// 発売日(ISO日付文字列、例 "2025-06-17")。画面には出していない(保存だけ続ける)。
     var releaseDate: String?
     /// 追加時点のオファー一覧スナップショット。出品フォームの初期価格(同コンディション最安landed)に使う。
-    /// 追加時点で未取得ならnil(再取得はしないため、その場合は仕入れフォームで価格を手動入力する)。
+    /// 追加時点で未取得ならnil。仕入れ内容を開いたときの価格の取り直し(設定・Amazon連携中のみ)が
+    /// 保存されればその値に置き換わる。取り直さない場合は、仕入れフォームで価格を手動入力する。
     var offersResult: OffersResult?
     /// 出品済みフラグ(Phase 2)。putListingsItemがACCEPTEDで受理されたらtrueにする。
     var isListed: Bool
@@ -36,7 +37,7 @@ struct PurchaseListItem: Codable, Equatable, Identifiable {
     /// 旧データ(導入前に追加された項目)はnilのまま残る。未設定時の既定は`.usedGood`(良い)。
     var condition: ListingConditionType?
     /// 仕入れフォーム(PurchaseFormView)で保存した価格(円)。未保存(旧データ含む)はnil。
-    /// 一括出品はこの値をそのまま使い、nilの商品は失敗リストへ回す(価格の再取得はしない)。
+    /// 一括出品はこの値をそのまま使い、nilの商品は失敗リストへ回す(一括出品時に価格の再取得はしない)。
     var price: Int?
     /// 仕入れフォームで保存した数量。未保存(旧データ含む)はnil(一括出品時は1として扱う)。
     var quantity: Int?
@@ -74,7 +75,7 @@ struct PurchaseListItem: Codable, Equatable, Identifiable {
     var landedPrices: LandedPrices?
     /// Keepa経路の最安値(SearchPrices.new/used。日本では送料込み)。landedPricesも無いときの最後のフォールバック。
     var plainPrices: LandedPrices?
-    /// 新品/中古の出品者数(追加時の値)。Keepa経路ではオファー一覧が無いため、仕入れ内容の価格カードに使う。
+    /// 新品/中古の出品者数(追加時の値。価格の取り直しを保存すれば更新される)。Keepa経路ではオファー一覧が無いため、仕入れ内容の価格カードに使う。
     /// 旧データはnil。
     var sellerCounts: ProfitInputs.ConditionCounts?
 
@@ -148,6 +149,16 @@ struct PurchaseListItem: Codable, Equatable, Identifiable {
         self.landedPrices = landedPrices
         self.plainPrices = plainPrices
         self.sellerCounts = sellerCounts
+    }
+
+    /// 仕入れ内容で使う価格一式(保存値)。
+    var priceSnapshot: PriceSnapshot {
+        PriceSnapshot(
+            offers: offersResult,
+            landedPrices: landedPrices,
+            plainPrices: plainPrices,
+            sellerCounts: sellerCounts
+        )
     }
 
     /// 検索タブの最新結果カードから追加する場合のコンビニエンスinit。

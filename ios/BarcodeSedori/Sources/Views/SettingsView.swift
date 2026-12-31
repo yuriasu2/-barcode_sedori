@@ -694,6 +694,10 @@ struct SettingsView: View {
                 }
                 // 仕入れフォームのデフォルト値。商品ごとにフォーム側で変更できる。
                 Toggle("FBAを利用", isOn: $settings.purchaseUseFbaDefault)
+                Toggle("仕入れ内容を開いたとき最新の価格を取得", isOn: $settings.purchaseRefreshesPricesOnOpen)
+                Text("Amazon連携中に使えます。価格カードを最新にし、自動入力した出品価格も入れ直します。手で入力した価格と、保存済みの商品の出品価格は変わりません。")
+                    .font(.footnote)
+                    .foregroundColor(.secondary)
                 Toggle("コンディションを問わず最安値を自動入力", isOn: $settings.purchaseIgnoresConditionGrade)
                 Text("オフのときは、同じコンディションの最安値を出品価格に自動入力します。オンにすると、新品か中古かだけで判断した最安値を自動入力します。")
                     .font(.footnote)

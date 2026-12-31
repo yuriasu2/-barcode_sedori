@@ -141,6 +141,8 @@ final class PurchaseListStore: ObservableObject {
     /// コンディション説明文・SKUに加え、FBA利用・仕入れ価格・発送費用・配送料・仕入れ日・仕入先・メモを
     /// まとめて上書きする(新規追加時はadd(_:)を使う)。
     /// 追加分の引数は既定nilのため、旧来どおり出品内容のみ渡す呼び出しでも動作する。
+    /// ただし`prices`だけは他の引数と違い、nilなら上書きせず保存値を残す
+    /// (価格を取り直していない保存で、保存済みの価格一式を消さないため)。
     func update(
         id: UUID,
         condition: ListingConditionType,
@@ -156,7 +158,8 @@ final class PurchaseListStore: ObservableObject {
         shippingIncome: Int? = nil,
         purchaseDate: Date? = nil,
         supplier: String? = nil,
-        memo: String? = nil
+        memo: String? = nil,
+        prices: PriceSnapshot? = nil
     ) {
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }
         items[index].condition = condition
@@ -173,6 +176,12 @@ final class PurchaseListStore: ObservableObject {
         items[index].purchaseDate = purchaseDate
         items[index].supplier = supplier
         items[index].memo = memo
+        if let prices {
+            items[index].offersResult = prices.offers
+            items[index].landedPrices = prices.landedPrices
+            items[index].plainPrices = prices.plainPrices
+            items[index].sellerCounts = prices.sellerCounts
+        }
         save()
     }
 

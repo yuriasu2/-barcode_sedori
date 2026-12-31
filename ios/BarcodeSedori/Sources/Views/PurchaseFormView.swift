@@ -30,16 +30,10 @@ final class PurchaseFormViewModel: ObservableObject {
             conditionNote = settings.listingTemplate(for: condition)
             // 価格の自動提案(同じコンディションの最安値を優先)は新規追加時のみ再計算する。
             // 編集時にコンディションを変えても、既に保存されている(またはユーザーが入力した)価格は保持する。
-            if case .add(let draft) = mode {
-                price = ListingModels.autoFillListingPrice(
-                    offers: draft.offersResult,
-                    condition: condition,
-                    shippingIncome: shippingToSubtract,
-                    subtractShipping: subtractShippingFromLowest,
-                    ignoresConditionGrade: settings.purchaseIgnoresConditionGrade,
-                    landedPrices: draft.landedPrices,
-                    plainPrices: draft.plainPrices
-                )
+            if case .add = mode {
+                let autoPrice = autoFilledPrice()
+                price = autoPrice
+                lastAutoFilledPrice = autoPrice
             }
             regenerateSkuIfNotEdited()
             // コンディションが変われば制限判定も変わり得るため再チェックする。
@@ -95,19 +89,12 @@ final class PurchaseFormViewModel: ObservableObject {
             // 直後のstartFeesFetchがキャンセルするので、新しい価格で1回だけ取得できる。
             // 自動入力の一部なので、設定がオフのときは何もしない
             // (オフのときの挙動をこの機能の追加前と完全に同じに保つ)。
-            if subtractShippingFromLowest, case .add(let draft) = mode {
+            if subtractShippingFromLowest, case .add = mode {
                 // 算出できたときだけ入れ直す。FBA切替ではoffers/conditionが変わらないので、
                 // nil(オファー無し)は新しい情報ではなく手入力価格の消失にしかならない。
-                if let recalculated = ListingModels.autoFillListingPrice(
-                    offers: draft.offersResult,
-                    condition: condition,
-                    shippingIncome: shippingToSubtract,
-                    subtractShipping: true,
-                    ignoresConditionGrade: settings.purchaseIgnoresConditionGrade,
-                    landedPrices: draft.landedPrices,
-                    plainPrices: draft.plainPrices
-                ) {
+                if let recalculated = autoFilledPrice() {
                     price = recalculated
+                    lastAutoFilledPrice = recalculated
                 }
             }
             startFeesFetch()
@@ -162,6 +149,34 @@ final class PurchaseFormViewModel: ObservableObject {
     private var feesCheckSequence = 0
     /// 出品価格変更時のデバウンス用タスク。連打のたびにキャンセルし直す。
     private var feesDebounceTask: Task<Void, Never>?
+
+    /// 開いたときの価格の取り直しの状態。見出しの行の右端に出す。
+    enum PriceRefreshState: Equatable {
+        case idle
+        case loading
+        /// 取得できなかった。どの区分が前の値のままかを持つ。
+        case failed(FailedPrices)
+    }
+    enum FailedPrices: Equatable {
+        case all
+        case new
+        case used
+    }
+    @Published private(set) var priceRefreshState: PriceRefreshState = .idle
+    /// 画面に出している価格一式。保存値から始め、取り直せたら差し替える。
+    @Published private(set) var priceSnapshot: PriceSnapshot
+    /// 直近に自動入力した出品価格。`price`がこれと一致する間だけ「手で直していない」とみなす
+    /// (lastAutoSkuと同じ考え方)。
+    private var lastAutoFilledPrice: Int?
+    /// 出品価格の入力欄にフォーカスがあるか(入力中の価格は差し替えない)。Viewが更新する。
+    var isPriceFieldFocused = false
+    /// 取り直しは1つのViewModelで1回だけ(`.task`はタブを切り替えて戻ると再実行されるため)。
+    private var hasStartedPriceRefresh = false
+    /// 取り直しに成功したか(片方だけの成功を含む)。編集の保存で価格一式を上書きするかの判定に使う。
+    @Published private var hasRefreshedPrices = false
+    /// 新規追加で、取得した時点の出品価格が最新の自動入力額になった(入れ直した/同額だった)か。
+    /// そのあと手で打ち替えている途中に「最新の最安値」の行が出たり消えたりしないようにする。
+    private var appliedLatestPriceOnFetch = false
 
     let mode: PurchaseFormMode
 
@@ -247,27 +262,18 @@ final class PurchaseFormViewModel: ObservableObject {
         }
     }
 
-    /// 価格カード用の保存値(検索した時点のもの。取り直さない)。
+    /// 価格カード用の値(検索した時点の保存値。開いたときに取り直せたら最新の値)。
     var offersResult: OffersResult? {
-        switch mode {
-        case .add(let draft): return draft.offersResult
-        case .edit(let item): return item.offersResult
-        }
+        priceSnapshot.offers
     }
 
     /// 価格カードの簡易価格(オファーが無いときに出す)。
     var simplePrices: LandedPrices? {
-        switch mode {
-        case .add(let draft): return draft.plainPrices ?? draft.landedPrices
-        case .edit(let item): return item.plainPrices ?? item.landedPrices
-        }
+        priceSnapshot.plainPrices ?? priceSnapshot.landedPrices
     }
 
     var sellerCounts: ProfitInputs.ConditionCounts? {
-        switch mode {
-        case .add(let draft): return draft.sellerCounts
-        case .edit(let item): return item.sellerCounts
-        }
+        priceSnapshot.sellerCounts
     }
 
     /// 価格を1つも持たない古い保存データではカードを出さない
@@ -313,15 +319,19 @@ final class PurchaseFormViewModel: ObservableObject {
             self.conditionNote = settings.listingTemplate(for: initialCondition)
             self.quantity = 1
             // shippingToSubtractはself.useFba初期化前のため使えない。同じ判定をここで書く。
-            self.price = ListingModels.autoFillListingPrice(
-                offers: draft.offersResult,
+            let snapshot = draft.priceSnapshot
+            self.priceSnapshot = snapshot
+            let initialPrice = ListingModels.autoFillListingPrice(
+                offers: snapshot.offers,
                 condition: initialCondition,
                 shippingIncome: settings.purchaseUseFbaDefault ? 0 : settings.purchaseShippingIncomeDefault,
                 subtractShipping: settings.purchaseSubtractShippingFromLowest,
                 ignoresConditionGrade: settings.purchaseIgnoresConditionGrade,
-                landedPrices: draft.landedPrices,
-                plainPrices: draft.plainPrices
+                landedPrices: snapshot.landedPrices,
+                plainPrices: snapshot.plainPrices
             )
+            self.price = initialPrice
+            self.lastAutoFilledPrice = initialPrice
             // SKUプレビュー: まだ仕入れリストへ登録していないため、連番は「消費せず覗き見る」だけにする
             // (実際の採番はadd()保存時にPurchaseListStore.add(_:)が行う)。
             let previewSequence = purchaseList.peekNextSequence(for: draft.addedAt)
@@ -356,6 +366,7 @@ final class PurchaseFormViewModel: ObservableObject {
             // 旧データ(SKU枝番の採番導入前に仕入れリストへ追加された項目)は、ここで遅延採番する
             // (採番済みならそのまま返る。冪等)。
             let numberedItem = purchaseList.assignSkuSequenceIfNeeded(id: item.id) ?? item
+            self.priceSnapshot = numberedItem.priceSnapshot
             // 当該アイテムの保存値。未設定(旧データ)は仕入れタブ行表示・一括出品と同じ既定「良い」。
             let initialCondition = numberedItem.condition ?? .usedGood
             self.condition = initialCondition
@@ -420,6 +431,115 @@ final class PurchaseFormViewModel: ObservableObject {
         lastAutoSku = newSku
     }
 
+    /// 出品価格の自動入力で差し引く配送料。保存済みの商品はその商品の配送料を使う。
+    private var autoFillShipping: Int {
+        switch mode {
+        case .add: return shippingToSubtract
+        case .edit: return shippingToDisplay
+        }
+    }
+
+    /// いまの価格一式・コンディション・FBAでの出品価格の自動入力額。
+    private func autoFilledPrice() -> Int? {
+        ListingModels.autoFillListingPrice(
+            offers: priceSnapshot.offers,
+            condition: condition,
+            shippingIncome: autoFillShipping,
+            subtractShipping: subtractShippingFromLowest,
+            ignoresConditionGrade: settings.purchaseIgnoresConditionGrade,
+            landedPrices: priceSnapshot.landedPrices,
+            plainPrices: priceSnapshot.plainPrices
+        )
+    }
+
+    /// 開いたときに最新の価格を取り直す。未連携は共有のKeepaトークンを使うため対象外。
+    /// 検索タブの処理は通さずAPIを直接呼ぶ(履歴の追加・利益アラート・レビュー依頼・計測を動かさないため)。
+    private func startPriceRefresh() {
+        guard !hasStartedPriceRefresh,
+              settings.purchaseRefreshesPricesOnOpen,
+              entitlements.isPro,
+              settings.isSpApiLinkUsable,
+              let code = janCode, !code.isEmpty
+        else { return }
+        hasStartedPriceRefresh = true
+        priceRefreshState = .loading
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let result = try await self.apiClient.search(code: code)
+                self.applyRefreshedPrices(result)
+            } catch {
+                // 保存済みの価格で作業を続けられるため、アラートやペイウォールは出さない。
+                self.priceRefreshState = .failed(.all)
+            }
+        }
+    }
+
+    private func applyRefreshedPrices(_ result: SearchResult) {
+        guard let merged = priceSnapshot.merging(result, expectedAsin: asin) else {
+            priceRefreshState = .failed(.all)
+            return
+        }
+        priceSnapshot = merged.snapshot
+        hasRefreshedPrices = true
+        if !merged.newSucceeded {
+            priceRefreshState = .failed(.new)
+        } else if !merged.usedSucceeded {
+            priceRefreshState = .failed(.used)
+        } else {
+            priceRefreshState = .idle
+        }
+
+        // いまの区分が失敗なら価格は前の値のままなので、入れ直したことにしない
+        // (コンディションを成功した側へ変えたあとの提案まで止まらないようにする)。
+        guard case .add = mode, isCurrentBucketRefreshed, let latest = autoFilledPrice() else { return }
+        if latest == price {
+            appliedLatestPriceOnFetch = true
+        } else if PriceSnapshot.shouldReplacePrice(
+            isNewItem: true,
+            current: price,
+            lastAutoFilled: lastAutoFilledPrice,
+            isEditing: isPriceFieldFocused
+        ) {
+            // 同じ値は代入しない(priceのdidSetが手数料の取り直しを予約するため)。
+            price = latest
+            lastAutoFilledPrice = latest
+            appliedLatestPriceOnFetch = true
+        }
+    }
+
+    /// いまのコンディションの区分(新品/中古)を最新にできているか。
+    private var isCurrentBucketRefreshed: Bool {
+        switch priceRefreshState {
+        case .failed(.all): return false
+        case .failed(.new): return !condition.isNew
+        case .failed(.used): return condition.isNew
+        case .idle, .loading: return hasRefreshedPrices
+        }
+    }
+
+    /// 出品価格を自動で変えなかったときに「最新の最安値」として提案する額。出さないときはnil。
+    var latestPriceSuggestion: Int? {
+        // 取得に失敗した区分の古い価格は「最新」と呼ばない。
+        guard isCurrentBucketRefreshed, !appliedLatestPriceOnFetch,
+              let latest = autoFilledPrice(), latest != price
+        else { return nil }
+        return latest
+    }
+
+    /// 提案の行の見出し。配送料を引いた額であれば、価格カードの最安値と違って見える理由を示す。
+    var latestPriceSuggestionLabel: String {
+        subtractShippingFromLowest && autoFillShipping > 0
+            ? "最新の最安値(配送料を引いた額)"
+            : "最新の最安値"
+    }
+
+    func applyLatestPriceSuggestion() {
+        guard let latest = latestPriceSuggestion else { return }
+        price = latest
+        lastAutoFilledPrice = latest
+    }
+
     var canSave: Bool {
         !sku.trimmingCharacters(in: .whitespaces).isEmpty && quantity > 0
     }
@@ -441,6 +561,7 @@ final class PurchaseFormViewModel: ObservableObject {
         startRestrictionCheck()
         startFeesFetch()
         startDangerousGoodsCheck()
+        startPriceRefresh()
     }
 
     /// 新規追加時だけ、カタログの電池・危険物情報で申告の既定を決める(Pro+SP-API連携済みのみ)。
@@ -657,10 +778,15 @@ final class PurchaseFormViewModel: ObservableObject {
             itemToAdd.purchaseDate = purchaseDate
             itemToAdd.supplier = supplier
             itemToAdd.memo = memoToSave
+            itemToAdd.offersResult = priceSnapshot.offers
+            itemToAdd.landedPrices = priceSnapshot.landedPrices
+            itemToAdd.plainPrices = priceSnapshot.plainPrices
+            itemToAdd.sellerCounts = priceSnapshot.sellerCounts
             purchaseList.add(itemToAdd)
         case .edit(let item):
             // update(...)は渡さなかった新フィールドをnilで上書きする仕様のため、
             // 変更していないフィールドも含めて必ず全て明示的に渡す。
+            // pricesだけは逆で、nilなら保存値を残すため、取り直せたときだけ渡す。
             purchaseList.update(
                 id: item.id,
                 condition: condition,
@@ -676,7 +802,8 @@ final class PurchaseFormViewModel: ObservableObject {
                 shippingIncome: shippingIncome,
                 purchaseDate: purchaseDate,
                 supplier: supplier,
-                memo: memoToSave
+                memo: memoToSave,
+                prices: hasRefreshedPrices ? priceSnapshot : nil
             )
         }
     }
@@ -761,7 +888,7 @@ struct PurchaseFormView: View {
                 .listRowSeparator(.hidden)
             }
 
-            sectionHeading("出品内容")
+            sectionHeading("出品内容", status: priceRefreshStatusText)
 
             Group {
                 HStack {
@@ -776,6 +903,23 @@ struct PurchaseFormView: View {
                             .focused($focusedField, equals: .price)
                         Text("円")
                     }
+                }
+
+                // 手で直した価格や保存済みの価格は自動で変えないため、最新の額を示してタップで入れられるようにする。
+                if let suggestion = viewModel.latestPriceSuggestion {
+                    HStack {
+                        Text("\(viewModel.latestPriceSuggestionLabel) \(Self.currencyText(suggestion))")
+                            .foregroundColor(.secondary)
+                        Spacer()
+                        Button("この価格にする") {
+                            // 先に閉じる。入力中の文字列の確定が、入れた価格を上書きしないようにするため。
+                            dismissKeyboard()
+                            viewModel.applyLatestPriceSuggestion()
+                        }
+                        // 既定のままだとListの行全体が押せるようになるため。
+                        .buttonStyle(.borderless)
+                    }
+                    .font(.footnote)
                 }
 
                 // 配送料を出品価格の直下に常時示す(自動入力のオン/オフ・新規/編集を問わない)。
@@ -902,6 +1046,19 @@ struct PurchaseFormView: View {
         .task {
             viewModel.onAppear()
         }
+        .onChange(of: focusedField) { field in
+            viewModel.isPriceFieldFocused = field == .price
+        }
+    }
+
+    private var priceRefreshStatusText: String? {
+        switch viewModel.priceRefreshState {
+        case .idle: return nil
+        case .loading: return "最新の価格を取得中…"
+        case .failed(.all): return "最新の価格を取得できませんでした"
+        case .failed(.new): return "新品の最新価格を取得できませんでした"
+        case .failed(.used): return "中古の最新価格を取得できませんでした"
+        }
     }
 
     /// ヘッダーに出す出品制限バッジ。検索タブと同じく、制限ありのときだけ警告を出す
@@ -945,14 +1102,23 @@ struct PurchaseFormView: View {
     }
 
     /// 見出しの行。Sectionの標準ヘッダーは上の余白が大きいため、小さい文字の行にする。
-    private func sectionHeading(_ title: String) -> some View {
-        Text(title)
-            .font(.caption)
-            .foregroundColor(.secondary)
-            .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 2, trailing: 12))
-            .listRowSeparator(.hidden)
-            // 行の白い背景が、すぐ上の価格カードの影を切ってしまうため透明にする。
-            .listRowBackground(Color.clear)
+    /// statusは右端に出す。行を足すと開いた直後に入力欄が上下に動くため、見出しの行の中に置く。
+    private func sectionHeading(_ title: String, status: String? = nil) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            if let status {
+                Text(status)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+        }
+        .font(.caption)
+        .foregroundColor(.secondary)
+        .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 2, trailing: 12))
+        .listRowSeparator(.hidden)
+        // 行の白い背景が、すぐ上の価格カードの影を切ってしまうため透明にする。
+        .listRowBackground(Color.clear)
     }
 
     /// 粗利益の折りたたみ。タップで明細が開き、明細の中の手数料はさらに入れ子で開く。

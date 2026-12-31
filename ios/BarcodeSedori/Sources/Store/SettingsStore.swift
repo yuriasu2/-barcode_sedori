@@ -92,6 +92,8 @@ final class SettingsStore: ObservableObject {
         static let purchaseSubtractShippingFromLowest = "purchase.subtractShippingFromLowest"
         /// 出品価格の自動入力で、コンディションの違いを見ず新品/中古の区分だけで最安値を選ぶか。既定OFF。
         static let purchaseIgnoresConditionGrade = "purchase.ignoresConditionGrade"
+        /// 仕入れ内容を開いたときに最新の価格を取得するか。既定ON。
+        static let purchaseRefreshesPricesOnOpen = "purchase.refreshesPricesOnOpen"
         /// 【旧】発送費用の単一値。プリセット化前のバージョンが書いた値で、初回起動時の移行にのみ読む
         /// (移行後は削除する)。キー名は導入時の「配送料」のまま流用していた。
         static let purchaseShippingCostDefault = "purchase.shippingDefault"
@@ -407,6 +409,13 @@ final class SettingsStore: ObservableObject {
         }
     }
 
+    /// 仕入れ内容を開いたとき、最新の価格を取得するか(Amazon連携中のみ動く)。既定ON。
+    @Published var purchaseRefreshesPricesOnOpen: Bool {
+        didSet {
+            defaults.set(purchaseRefreshesPricesOnOpen, forKey: Keys.purchaseRefreshesPricesOnOpen)
+        }
+    }
+
     /// 配送料(購入者が支払い自分に入金される額)の名前付きプリセット一覧(追加順)。
     @Published var purchaseShippingIncomePresets: [ShippingPreset] {
         didSet {
@@ -618,6 +627,7 @@ final class SettingsStore: ObservableObject {
         self.purchaseUseFbaDefault = defaults.bool(forKey: Keys.purchaseUseFbaDefault)
         self.purchaseSubtractShippingFromLowest = defaults.bool(forKey: Keys.purchaseSubtractShippingFromLowest)
         self.purchaseIgnoresConditionGrade = defaults.bool(forKey: Keys.purchaseIgnoresConditionGrade)
+        self.purchaseRefreshesPricesOnOpen = (defaults.object(forKey: Keys.purchaseRefreshesPricesOnOpen) as? Bool) ?? true
         // 送料プリセット。旧バージョンの単一値が残っていれば初回だけ1件へ移行する(loadShippingPresets参照)。
         let (costPresets, costSelectedId) = Self.loadShippingPresets(
             defaults: defaults,

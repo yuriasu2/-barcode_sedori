@@ -56,6 +56,7 @@ Android 版は段階5 まで実装済みです(検索・バーコードと OCR �
 
 - 仕入れタブに未出品/出品済みの2タブ、検索、複数選択(削除・コンディション一括変更・一括出品)、CSV 書き出し(UTF-8 BOM 付き、自分用データ。Amazon の在庫ファイル形式ではない)。
 - 仕入れフォーム: 仕入れ価格・仕入先・コンディション(新品/ほぼ新品/非常に良い/良い/可)・FBA か自己発送か・配送料・発送費用・数量を入力。iOS は入力欄の上に、検索した時点の新品・中古の価格カードも表示する。
+- 開いたときの価格の取り直し(iOS のみ。設定「仕入れ内容を開いたとき最新の価格を取得」、既定オン。Pro かつ Amazon 連携中だけ動く): 価格カードと出品者数を最新にする(サーバーのキャッシュがあるため最大5分前の値)。新規追加で自動入力のままの出品価格は入れ直し、手で直した価格・入力中の価格・保存済みの商品の価格は変えずに「最新の最安値」の行からタップで入れる。取り直した値が端末に残るのは保存したときだけ(`Models/PriceSnapshot.swift`)。
 - 出品価格の自動入力: 要連携ならオファー一覧の最安値(送料込み)。iOS は同じコンディションの最安値を優先し、無ければ新品/中古の区分全体の最安値を使う(設定「コンディションを問わず最安値を自動入力」をオンにすると区分だけで判断。Android は今までどおり区分だけで判断)。未連携でも Keepa の送料込み最安値(`landedPrices`、無ければ `prices`)にフォールバックして空欄にしない。設定で「最安値から配送料を引いた額」を自動入力することもできる(既定オフ。`Models/ListingModels.swift`)。
 - SKU の自動採番: 項目の並べ替えができるフォーマットビルダーと、同一 SKU の二重発行防止(`Models/SkuGenerator.swift`)。
 - コンディション別の説明文テンプレート、送料の名前付きプリセット、仕入先リスト。
@@ -385,7 +386,7 @@ swiftc -parse-as-library -module-cache-path /tmp/sellerlens-swift-cache \
 /tmp/sellerlens-billing-client-tests
 ```
 
-テストは `AdaptiveBannerLayout`、`BillingClient`、`EntitlementRestore`、`GraphArchive`、`HistoryChunkStorage`、`ListingAutoFillFallback`、`ReviewPromptPolicy`、`SpApiAuthorizationCallback` の8本です。各ファイルの先頭コメントに実行コマンドがあるものと、上記のようにソースを自分で組み合わせるものがあります(`@main` を持つものは `-parse-as-library` が必要)。
+テストは `AdaptiveBannerLayout`、`BillingClient`、`DangerousGoods`、`EntitlementRestore`、`GraphArchive`、`GraphFetchPolicy`、`HistoryChunkStorage`、`ListingAutoFillFallback`、`OcrCodeExtractor`、`OcrQuota`、`PriceSnapshot`、`ProductCodeNormalizer`、`ReviewPromptPolicy`、`SpApiAuthorizationCallback` の14本です。各ファイルの先頭コメントに実行コマンドがあるものと、上記のようにソースを自分で組み合わせるものがあります(`@main` を持つものは `-parse-as-library` が必要)。
 
 ## リリース手順
 
@@ -539,6 +540,7 @@ LP(sellira.jp、プライバシーポリシー、お知らせページ、お問�
 
 新しいものを上に追記します(日付、1〜2行)。
 
+- 2026-12-31: iOS で仕入れ内容を開いたとき最新の価格を自動取得するようにした(設定でオフ可、既定オン、Amazon 連携中のみ)。Android は未対応、App Store は未提出。
 - 2026-12-31: iOS 1.0.6 (32) を TestFlight へアップロード(同じコンディション優先の自動入力、商品詳細と仕入れ内容の新レイアウト、履歴の JAN の表示を追加。実機は未確認)。
 - 2026-12-31: iOS の履歴の一覧で、画面表示の「拡大」などで横幅が足りないと JAN が途中で切れる不具合を修正(行全体を均等に縮める)。
 - 2026-12-31: iOS の商品詳細と仕入れ内容を、検索タブと同じ余白・箱なしのレイアウトに変更。見出し部分は「JAN・ランク」と「参考価格・検索日(仕入れ日)」を縦線で区切った2列だけにし(画面表示の「拡大」でも2列に収まるよう余白と文字を詰める)、出品制限は検索タブと同じ警告マークで表示(商品詳細でも確認するようにした)。仕入れ内容にも新品・中古の価格カードを追加。Android は未対応、App Store は未提出。
