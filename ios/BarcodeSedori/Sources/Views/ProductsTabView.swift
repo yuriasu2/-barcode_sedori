@@ -310,7 +310,8 @@ struct ProductsTabView: View {
                 releaseDate: item.releaseDate,
                 offersResult: item.offersResult,
                 plainPrices: item.prices.map { LandedPrices(new: $0.new, used: $0.used) },
-                sellerCounts: item.sellerCounts
+                sellerCounts: item.sellerCounts,
+                brand: item.brand
             ))
             addedCount += 1
         }
@@ -333,6 +334,7 @@ struct ProductsTabView: View {
                 salesRank: selectedItem.salesRank,
                 listPrice: selectedItem.listPrice,
                 releaseDate: selectedItem.releaseDate,
+                brand: selectedItem.brand,
                 prices: selectedItem.prices,
                 scannedAt: selectedItem.scannedAt,
                 sellerCounts: selectedItem.sellerCounts,

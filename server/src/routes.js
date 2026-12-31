@@ -697,6 +697,7 @@ function extractCatalogFields(item) {
       listPrice: null,
       releaseDate: null,
       modelNumber: null,
+      brand: null,
     };
   }
   const asin = item.asin || null;
@@ -717,13 +718,15 @@ function extractCatalogFields(item) {
   // (カテゴリによってどちらかしか入っていないことがあるため)。書籍にはそもそも型番の概念が無く
   // 両方欠落するため、その場合はnullのまま返す(呼び出し側でタイトル検索へフォールバックする)。
   const modelNumber = summary.modelNumber || summary.partNumber || null;
-  return { asin, title, imageUrl, salesRank, listPrice, releaseDate, modelNumber };
+  const brand = normalizeBrand(summary.brand);
+  return { asin, title, imageUrl, salesRank, listPrice, releaseDate, modelNumber, brand };
 }
 
 // SP-APIのCatalog Items API(2022-04-01)がattributes.list_priceで返す定価は税抜。
 // 売値・Keepaの定価(税込)と比較できるよう、消費税10%で税込換算する
 // (書籍は軽減税率の対象外のため一律10%でよい)。
 const { toTaxIncludedJpy } = require('./taxUtil');
+const { normalizeBrand } = require('./brandUtil');
 
 /**
  * カタログitemのattributes.list_price(税抜)から、税込定価(円・整数丸め)を抽出する。
@@ -804,6 +807,7 @@ async function handleSearchViaSpApi(req, res, code, credentials, cacheKey) {
         salesRank: null,
         releaseDate: null,
         modelNumber: null,
+        brand: null,
         prices: null,
         profitInputs: null,
         reason: converted.reason || 'unresolved',
@@ -822,6 +826,7 @@ async function handleSearchViaSpApi(req, res, code, credentials, cacheKey) {
     let listPrice = null;
     let releaseDate = null;
     let modelNumber = null;
+    let brand = null;
 
     if (!asin) {
       if (!identifier) {
@@ -834,6 +839,7 @@ async function handleSearchViaSpApi(req, res, code, credentials, cacheKey) {
           salesRank: null,
           releaseDate: null,
           modelNumber: null,
+          brand: null,
           prices: null,
           profitInputs: null,
           reason: 'no_identifier',
@@ -852,6 +858,7 @@ async function handleSearchViaSpApi(req, res, code, credentials, cacheKey) {
           salesRank: null,
           releaseDate: null,
           modelNumber: null,
+          brand: null,
           prices: null,
           profitInputs: null,
           reason: 'catalog_not_found',
@@ -867,6 +874,7 @@ async function handleSearchViaSpApi(req, res, code, credentials, cacheKey) {
       releaseDate = fields.releaseDate;
       // 型番。書籍には型番が無くfields.modelNumberはnullのまま(想定どおり)。
       modelNumber = fields.modelNumber;
+      brand = fields.brand;
     }
 
     if (!asin) {
@@ -879,6 +887,7 @@ async function handleSearchViaSpApi(req, res, code, credentials, cacheKey) {
         salesRank,
         releaseDate,
         modelNumber,
+        brand,
         prices: null,
         profitInputs: null,
         reason: 'asin_not_resolved',
@@ -913,6 +922,7 @@ async function handleSearchViaSpApi(req, res, code, credentials, cacheKey) {
       releaseDate,
       // 型番。SP-API経路のみ取得できる(Keepa経路はnull固定)。書籍は型番自体が無いためnull。
       modelNumber,
+      brand,
       prices: {
         cart: cart != null ? cart : null,
         new: newPrice != null ? newPrice : null,
@@ -958,6 +968,7 @@ async function respondKeepaSearchResult(res, converted, isbn13, product, cacheKe
       salesRank: null,
       releaseDate: null,
       modelNumber: null,
+      brand: null,
       prices: null,
       profitInputs: null,
       reason: converted.reason || 'unresolved',
@@ -976,6 +987,7 @@ async function respondKeepaSearchResult(res, converted, isbn13, product, cacheKe
       salesRank: null,
       releaseDate: null,
       modelNumber: null,
+      brand: null,
       prices: null,
       profitInputs: null,
       reason: 'no_identifier',
@@ -994,6 +1006,7 @@ async function respondKeepaSearchResult(res, converted, isbn13, product, cacheKe
       salesRank: null,
       releaseDate: null,
       modelNumber: null,
+      brand: null,
       prices: null,
       profitInputs: null,
       reason: 'catalog_not_found',
@@ -1024,6 +1037,7 @@ async function respondKeepaSearchResult(res, converted, isbn13, product, cacheKe
     salesRank: mapped.salesRank,
     releaseDate: mapped.releaseDate,
     modelNumber: null,
+    brand: mapped.brand,
     prices: mapped.prices,
     // Keepa経路のみの追加フィールド(旧アプリは無視する)
     feeInfo: mapped.feeInfo,

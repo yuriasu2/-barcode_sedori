@@ -34,8 +34,8 @@ Android 版は段階5 まで実装済みです(検索・バーコードと OCR �
 | バーコードスキャン | EAN-13(ISBN-13 / JAN)を読み取り検索。iOS は、オートフォーカスできる超広角がある機種では超広角固定+2倍拡大が既定で、設定の「カメラの自動切り替え」をオンにすると近くは超広角・離れたら広角(メイン)へ自動で切り替わる。それ以外の機種は広角固定(`Scanner/ScannerView.swift`) | 無料(1日の無料枠あり) |
 | OCR検索 | 印字された ISBN / JAN の数字をカメラで読み取る。バーコードが汚れていても使える | 無料は1日1回(商品が見つかったときだけ消費)、Proは無制限 |
 | 手入力検索 | 検索欄から入力。10桁 ISBN は13桁へ自動変換 | 無料枠を消費 |
-| 価格表示 | 新品・中古・Amazon 本体の価格、ランキング、定価、発売日。日本の Keepa の最安値は送料込み | 無料 |
-| 出品者ごとの価格一覧(オファー) | 新品・中古の出品者別価格を送料込みの安い順に表示。未連携の場合は簡易価格とぼかした見本で連携へ誘導 | 要連携(無料プランでも可) |
+| 価格表示 | 新品・中古・Amazon 本体の価格、ランキング、定価、発売日。iOS の商品詳細と仕入れ内容は、JAN・ランク・ブランドと定価・発売日・検索日(仕入れ日)の3行2列で表示(ブランドは無ければ「-」)。日本の Keepa の最安値は送料込み | 無料 |
+| 出品者ごとの価格一覧(オファー) | 新品・中古の出品者別価格を送料込みの安い順に表示(iOS はカートを獲得している出品の金額の左に `㋕`)。未連携の場合は簡易価格とぼかした見本で連携へ誘導 | 要連携(無料プランでも可) |
 | Keepa グラフ | 価格(Amazon/新品/中古)とランキング、出品者数(新品/中古/コレクター)の推移。期間は 1週間/1ヶ月/3ヶ月/1年/全期間 | 無料は無料枠を消費、Proは無制限 |
 | リンクボタン | 仕入れリストへ追加・Amazon・メルカリ・価格.com・楽天市場・Yahoo!ショッピング・ヤフオク・ラクマ・Keepa の9種から選んで並べ替え。アプリ内ブラウザで開く | 無料(仕入れリスト追加はPro) |
 | 検索クールダウン | 共有 Keepa キーを使う検索は7秒、Amazon 連携済み(または Pro で自前 Keepa キー設定済み)は1秒 | - |
@@ -386,7 +386,7 @@ swiftc -parse-as-library -module-cache-path /tmp/sellerlens-swift-cache \
 /tmp/sellerlens-billing-client-tests
 ```
 
-テストは `AdaptiveBannerLayout`、`BillingClient`、`DangerousGoods`、`EntitlementRestore`、`GraphArchive`、`GraphFetchPolicy`、`HistoryChunkStorage`、`ListingAutoFillFallback`、`OcrCodeExtractor`、`OcrQuota`、`PriceSnapshot`、`ProductCodeNormalizer`、`ReviewPromptPolicy`、`SpApiAuthorizationCallback` の14本です。各ファイルの先頭コメントに実行コマンドがあるものと、上記のようにソースを自分で組み合わせるものがあります(`@main` を持つものは `-parse-as-library` が必要)。
+テストは `AdaptiveBannerLayout`、`BillingClient`、`BrandAndReleaseDate`、`DangerousGoods`、`EntitlementRestore`、`GraphArchive`、`GraphFetchPolicy`、`HistoryChunkStorage`、`ListingAutoFillFallback`、`OcrCodeExtractor`、`OcrQuota`、`PriceSnapshot`、`ProductCodeNormalizer`、`ReviewPromptPolicy`、`SpApiAuthorizationCallback` の15本です。各ファイルの先頭コメントに実行コマンドがあるものと、上記のようにソースを自分で組み合わせるものがあります(`@main` を持つものは `-parse-as-library` が必要)。
 
 ## リリース手順
 
@@ -540,6 +540,7 @@ LP(sellira.jp、プライバシーポリシー、お知らせページ、お問�
 
 新しいものを上に追記します(日付、1〜2行)。
 
+- 2026-12-31: 商品詳細と仕入れ内容にブランドと発売日を追加し「参考価格」を「定価」に改名、価格カードにカートの印 `㋕`、仕入れ内容の行の高さを44に(iOS。ブランドはサーバーの `brand` 追加が必要で未デプロイ。Android 未対応、App Store 未提出)。
 - 2026-12-31: iOS で仕入れ内容を開いたとき最新の価格を自動取得するようにした(設定でオフ可、既定オン、Amazon 連携中のみ)。Android は未対応、App Store は未提出。
 - 2026-12-31: iOS 1.0.6 (32) を TestFlight へアップロード(同じコンディション優先の自動入力、商品詳細と仕入れ内容の新レイアウト、履歴の JAN の表示を追加。実機は未確認)。
 - 2026-12-31: iOS の履歴の一覧で、画面表示の「拡大」などで横幅が足りないと JAN が途中で切れる不具合を修正(行全体を均等に縮める)。

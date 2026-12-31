@@ -254,11 +254,27 @@ final class PurchaseFormViewModel: ObservableObject {
         }
     }
 
-    /// ヘッダーの「参考価格」。編集時は保存値、新規追加時は下書きの値。
+    /// ヘッダーの「定価」。編集時は保存値、新規追加時は下書きの値。
     var listPrice: Int? {
         switch mode {
         case .add(let draft): return draft.listPrice
         case .edit(let item): return item.listPrice
+        }
+    }
+
+    /// ヘッダーの「発売日」(ISO日付文字列)。
+    var releaseDate: String? {
+        switch mode {
+        case .add(let draft): return draft.releaseDate
+        case .edit(let item): return item.releaseDate
+        }
+    }
+
+    /// ヘッダーの「ブランド」。価格の取り直しでは更新しない。
+    var brand: String? {
+        switch mode {
+        case .add(let draft): return draft.brand
+        case .edit(let item): return item.brand
         }
     }
 
@@ -865,6 +881,8 @@ struct PurchaseFormView: View {
                 asin: viewModel.asin,
                 salesRank: viewModel.salesRank,
                 listPrice: viewModel.listPrice,
+                releaseDate: viewModel.releaseDate,
+                brand: viewModel.brand,
                 dateLabel: "仕入れ日",
                 // ラベルに合わせて仕入れ日(仕入れ情報で変更できる値)を出す。
                 // 追加日のままだと、仕入れ日を変えたときに食い違った日付が並んでしまう。
@@ -1239,12 +1257,12 @@ struct PurchaseFormView: View {
     }
 }
 
-/// 仕入れ内容の入力欄の行の体裁。余白を詰めつつ、指で押せる高さ(40pt)は残す。
+/// 仕入れ内容の入力欄の行の体裁。余白を詰めつつ、指で押せる高さ(44pt)は残す。
 private struct FieldRowStyle: ViewModifier {
     func body(content: Content) -> some View {
         content
             .frame(minHeight: 32)
-            .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
+            .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
             // 既定では行の中身によって線の始まりがずれるため、文字の左端に揃える。
             .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
     }

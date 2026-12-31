@@ -14,10 +14,12 @@ struct PurchaseListItem: Codable, Equatable, Identifiable {
     let scannedCode: String?
     let isbn13: String?
     let salesRank: Int?
-    /// 定価(税込・円)。仕入れ内容画面の「参考価格」に出す。追加時に検索結果から引き継ぐ。
+    /// 定価(税込・円)。仕入れ内容画面の「定価」に出す。追加時に検索結果から引き継ぐ。
     var listPrice: Int?
-    /// 発売日(ISO日付文字列、例 "2025-06-17")。画面には出していない(保存だけ続ける)。
+    /// 発売日(ISO日付文字列、例 "2025-06-17")。仕入れ内容画面の「発売日」に出す。
     var releaseDate: String?
+    /// ブランド名。仕入れ内容画面の「ブランド」に出す。旧データはnil。
+    var brand: String?
     /// 追加時点のオファー一覧スナップショット。出品フォームの初期価格(同コンディション最安landed)に使う。
     /// 追加時点で未取得ならnil。仕入れ内容を開いたときの価格の取り直し(設定・Amazon連携中のみ)が
     /// 保存されればその値に置き換わる。取り直さない場合は、仕入れフォームで価格を手動入力する。
@@ -113,7 +115,8 @@ struct PurchaseListItem: Codable, Equatable, Identifiable {
         feeInfo: FeeInfo? = nil,
         landedPrices: LandedPrices? = nil,
         plainPrices: LandedPrices? = nil,
-        sellerCounts: ProfitInputs.ConditionCounts? = nil
+        sellerCounts: ProfitInputs.ConditionCounts? = nil,
+        brand: String? = nil
     ) {
         self.id = id
         self.addedAt = addedAt
@@ -149,6 +152,7 @@ struct PurchaseListItem: Codable, Equatable, Identifiable {
         self.landedPrices = landedPrices
         self.plainPrices = plainPrices
         self.sellerCounts = sellerCounts
+        self.brand = brand
     }
 
     /// 仕入れ内容で使う価格一式(保存値)。
@@ -175,14 +179,15 @@ struct PurchaseListItem: Codable, Equatable, Identifiable {
             scannedCode: scannedCode,
             isbn13: result.isbn13,
             salesRank: result.salesRank,
-            // 参考価格はSearchResult直下ではなくProfitInputsの中にある(発売日は直下)。
+            // 定価はSearchResult直下ではなくProfitInputsの中にある(発売日は直下)。
             listPrice: result.profitInputs?.listPrice,
             releaseDate: result.releaseDate,
             offersResult: offersResult,
             feeInfo: result.feeInfo,
             landedPrices: result.landedPrices,
             plainPrices: result.prices.map { LandedPrices(new: $0.new, used: $0.used) },
-            sellerCounts: result.profitInputs?.sellerCounts
+            sellerCounts: result.profitInputs?.sellerCounts,
+            brand: result.brand
         )
     }
 }

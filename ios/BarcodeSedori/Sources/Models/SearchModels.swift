@@ -80,10 +80,12 @@ struct SearchResult: Codable, Equatable {
     var feeInfo: FeeInfo? = nil
     /// Keepa経路のみ: 送料込みの新品/中古最安値。旧サーバー・SP-API経路ではnil。
     var landedPrices: LandedPrices? = nil
+    /// ブランド名。旧サーバー・旧キャッシュの応答には無いためOptional(既定nilはfeeInfoと同じ理由)。
+    var brand: String? = nil
 
     private enum CodingKeys: String, CodingKey {
         case codeType, asin, title, isbn13, imageUrl, salesRank, releaseDate, modelNumber
-        case prices, source, offers, profitInputs, quota, feeInfo, landedPrices
+        case prices, source, offers, profitInputs, quota, feeInfo, landedPrices, brand
         case keepaDebug = "_keepaDebug"
     }
 }

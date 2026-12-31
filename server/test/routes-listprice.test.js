@@ -183,6 +183,22 @@ test('extractCatalogFields: releaseDate欠落/itemがnullはnullを返す', () =
   assert.equal(routes.extractCatalogFields(null).releaseDate, null);
 });
 
+// --- extractCatalogFields: brand(summaries[0].brand)の抽出 ---
+
+test('extractCatalogFields: summaries[0].brandを前後の空白を除いて返す', () => {
+  const routes = freshRoutes();
+  const item = { asin: 'B000TEST13', summaries: [{ itemName: 'x', brand: ' ソニー ' }] };
+  assert.equal(routes.extractCatalogFields(item).brand, 'ソニー');
+});
+
+test('extractCatalogFields: brandが空文字/欠落/文字列以外/itemがnullはnullを返す', () => {
+  const routes = freshRoutes();
+  for (const summary of [{ brand: '' }, { brand: '  ' }, {}, { brand: 1 }, { manufacturer: 'x' }]) {
+    assert.equal(routes.extractCatalogFields({ asin: 'B000TEST14', summaries: [summary] }).brand, null);
+  }
+  assert.equal(routes.extractCatalogFields(null).brand, null);
+});
+
 // --- extractCatalogFields: modelNumber(型番)の抽出 ---
 
 test('extractCatalogFields: summaries[0].modelNumberをmodelNumberとして返す', () => {

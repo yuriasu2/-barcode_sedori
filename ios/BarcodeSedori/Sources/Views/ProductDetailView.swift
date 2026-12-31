@@ -56,10 +56,12 @@ struct ProductDetailView: View {
     let janCode: String?
     /// ランキング(salesRank)。ヘッダーの「ランク」欄に表示する。
     let salesRank: Int?
-    /// 定価(税込・円)。「参考価格」欄に表示する(値の意味は定価=メーカー希望小売価格)。
+    /// 定価(税込・円)。「定価」欄に表示する(メーカー希望小売価格)。
     let listPrice: Int?
-    /// 発売日(ISO日付文字列、例:"2019-05-30")。画面には出さず、仕入れ下書きとリンク生成に渡す。
+    /// 発売日(ISO日付文字列、例:"2019-05-30")。ヘッダーの「発売日」欄に出し、仕入れ下書きとリンク生成にも渡す。
     let releaseDate: String?
+    /// ブランド名。ヘッダーの「ブランド」欄に出し、仕入れ下書きにも渡す。
+    let brand: String?
     /// /api/searchの簡易価格(新品/中古の最安値)。オファー未取得時のパネル仮表示に使う。
     let prices: SearchPrices?
     /// 検索日(履歴の`scannedAt`)。ヘッダーの「検索日」欄に出す。
@@ -90,6 +92,7 @@ struct ProductDetailView: View {
         salesRank: Int?,
         listPrice: Int?,
         releaseDate: String?,
+        brand: String?,
         prices: SearchPrices?,
         scannedAt: Date?,
         sellerCounts: ProfitInputs.ConditionCounts?,
@@ -107,6 +110,7 @@ struct ProductDetailView: View {
         self.salesRank = salesRank
         self.listPrice = listPrice
         self.releaseDate = releaseDate
+        self.brand = brand
         self.prices = prices
         self.scannedAt = scannedAt
         self.sellerCounts = sellerCounts
@@ -123,6 +127,8 @@ struct ProductDetailView: View {
                     asin: asin,
                     salesRank: salesRank,
                     listPrice: listPrice,
+                    releaseDate: releaseDate,
+                    brand: brand,
                     dateLabel: "検索日",
                     date: scannedAt
                 ) {
@@ -207,7 +213,8 @@ struct ProductDetailView: View {
             releaseDate: releaseDate,
             offersResult: viewModel.offers,
             plainPrices: prices.map { LandedPrices(new: $0.new, used: $0.used) },
-            sellerCounts: sellerCounts
+            sellerCounts: sellerCounts,
+            brand: brand
         )
     }
 
@@ -230,7 +237,8 @@ struct ProductDetailView: View {
             offers: viewModel.offers,
             profitInputs: nil,
             quota: nil,
-            keepaDebug: nil
+            keepaDebug: nil,
+            brand: brand
         )
     }
 

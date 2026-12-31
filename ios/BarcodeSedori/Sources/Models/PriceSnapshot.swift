@@ -23,7 +23,7 @@ struct PriceSnapshot: Equatable {
         var merged = self
         merged.offers = OffersResult(
             source: fresh.source,
-            // 参考価格は新品側の値から作られるため、新品が失敗なら前の値を残す。
+            // 参考価格(referencePrice)は新品側の値から作られるため、新品が失敗なら前の値を残す。
             referencePrice: newSucceeded ? fresh.referencePrice : offers?.referencePrice,
             newCount: newSucceeded ? fresh.newCount : offers?.newCount,
             usedCount: usedSucceeded ? fresh.usedCount : offers?.usedCount,

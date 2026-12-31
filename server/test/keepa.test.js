@@ -87,6 +87,13 @@ test('keepa client: mapProductToSearchResult は stats.current の -1 を null �
   assert.equal(mapped.prices.cart, null); // 第1段階ではcartは常にnull
 });
 
+test('keepa client: mapProductToSearchResult はbrandを返し、空文字・欠落はnullにする', () => {
+  const keepa = require('../src/keepa/client');
+  assert.equal(keepa.mapProductToSearchResult({ asin: 'B000TEST08', brand: ' ソニー ' }).brand, 'ソニー');
+  assert.equal(keepa.mapProductToSearchResult({ asin: 'B000TEST08', brand: '' }).brand, null);
+  assert.equal(keepa.mapProductToSearchResult({ asin: 'B000TEST08' }).brand, null);
+});
+
 test('keepa client: mapProductToSearchResult はproductがnullならnullを返す', () => {
   const keepa = require('../src/keepa/client');
   assert.equal(keepa.mapProductToSearchResult(null), null);

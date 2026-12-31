@@ -40,6 +40,7 @@
  */
 
 const { toTaxIncludedJpy } = require('../taxUtil');
+const { normalizeBrand } = require('../brandUtil');
 
 const KEEPA_BASE_URL = 'https://api.keepa.com';
 const JP_DOMAIN_ID = 5; // amazon.co.jp
@@ -448,6 +449,7 @@ function mapProductToSearchResult(product) {
     salesRank,
     listPrice,
     releaseDate,
+    brand: normalizeBrand(product.brand),
     sellerCounts,
     // 以下2つは追加フィールド(旧アプリは無視する)。
     feeInfo: extractFeeInfo(product),

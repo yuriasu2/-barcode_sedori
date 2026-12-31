@@ -17,6 +17,8 @@ struct ScanHistoryItem: Codable, Equatable, Identifiable {
     var listPrice: Int?
     /// 発売日(ISO日付文字列)。旧形式で保存された履歴データにはこのキーが存在しないため、Optionalで後方互換を保つ。
     var releaseDate: String?
+    /// ブランド名。旧形式の履歴にはこのキーが無いためOptional。
+    var brand: String?
     /// 新品/中古の出品者数(profitInputs.sellerCounts)。Keepa経路ではオファー一覧(offersResult)が
     /// 無いため、商品詳細のオファーカードで出品者数を出すにはこの値が要る(検索画面は
     /// SearchTabViewModel.newSellerCountで同じフォールバックをしている)。listPriceと同じく
@@ -55,6 +57,7 @@ struct ScanHistoryItem: Codable, Equatable, Identifiable {
         self.prices = result.prices
         self.listPrice = result.profitInputs?.listPrice
         self.releaseDate = result.releaseDate
+        self.brand = result.brand
         self.sellerCounts = result.profitInputs?.sellerCounts
         self.offersResult = offersResult
         self.profitAlertTriggered = profitAlertTriggered

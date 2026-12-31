@@ -132,15 +132,27 @@ struct OffersPanelView: View {
                                         .foregroundColor(.white)
                                         .lineLimit(1)
                                         .fixedSize(horizontal: true, vertical: false)
-                                    // 価格は送料込み。送料があれば「¥1200(送257)」と内訳を添える。
-                                    Text(offer.panelPriceLabel(shippingKnown: isShippingKnown))
-                                        .font(.caption)
-                                        .fontWeight(.bold)
-                                        .foregroundColor(.white)
-                                        .monospacedDigit()
-                                        .lineLimit(1)
-                                        .minimumScaleFactor(0.7)
-                                        .frame(maxWidth: .infinity, alignment: .trailing)
+                                    HStack(spacing: 1) {
+                                        // カート(Buy Box)を獲得している出品の印。幅が足りなくても
+                                        // 縮むのは金額だけにする。
+                                        if offer.isBuyBox == true {
+                                            Text("㋕")
+                                                .font(.caption)
+                                                .fontWeight(.bold)
+                                                .foregroundColor(.white)
+                                                .fixedSize()
+                                                .accessibilityLabel("カート価格")
+                                        }
+                                        // 価格は送料込み。送料があれば「¥1200(送257)」と内訳を添える。
+                                        Text(offer.panelPriceLabel(shippingKnown: isShippingKnown))
+                                            .font(.caption)
+                                            .fontWeight(.bold)
+                                            .foregroundColor(.white)
+                                            .monospacedDigit()
+                                            .lineLimit(1)
+                                            .minimumScaleFactor(0.7)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .trailing)
                                 }
                             }
                         }
