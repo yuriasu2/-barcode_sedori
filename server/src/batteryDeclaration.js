@@ -102,16 +102,42 @@ function lithiumRequirements(composition) {
   };
 }
 
+const MISSING_NAMES = {
+  numBatteries: '電池の種類と数',
+  ionCells: 'リチウムイオン電池の数',
+  energy: '電力量',
+};
+// アプリで入力して補える項目(batteryInput)。
+const FILLABLE_NAMES = new Set(Object.values(MISSING_NAMES));
+
+/** 不足が入力で解決できるときの文言。 */
+function fillableMessage(names) {
+  const list = names.map((n) => `「${n}」`).join('');
+  return `Amazonに${list}が登録されていません。仕入れ内容を開いて入力してください。`;
+}
+
+/** カタログに無い項目だけを batteryInput で補う。元の details は書き換えない。 */
+function fillBatteryDetails(details, input) {
+  const filled = { ...details };
+  if (!details.numBatteries.length && input.batteryCount != null) {
+    const type = details.composition === 'lithium_polymer' ? 'lithium_polymer' : 'lithium_ion';
+    filled.numBatteries = [{ quantity: input.batteryCount, type }];
+  }
+  if (!(details.ionCells >= 1) && input.ionCells != null) filled.ionCells = input.ionCells;
+  if (!details.energyContent && input.energy != null) filled.energyContent = input.energy;
+  return filled;
+}
+
 /** リチウムの必須項目のうち足りないものを日本語名で返す(材質そのものは含めない)。 */
 function missingLithiumFields(details, composition) {
   const { ion, metal, minCells } = lithiumRequirements(composition);
   const enough = (count) => count !== null && count >= minCells;
   const missing = [];
   if (!details.weight) missing.push('電池の重量');
-  if (!details.numBatteries.length) missing.push('電池の種類と数');
+  if (!details.numBatteries.length) missing.push(MISSING_NAMES.numBatteries);
   if (!details.packaging) missing.push('電池の包装方法');
-  if (ion && !enough(details.ionCells)) missing.push('リチウムイオン電池の数');
-  if (ion && !details.energyContent) missing.push('電力量');
+  if (ion && !enough(details.ionCells)) missing.push(MISSING_NAMES.ionCells);
+  if (ion && !details.energyContent) missing.push(MISSING_NAMES.energy);
   if (metal && !enough(details.metalCells)) missing.push('リチウム金属電池の数');
   if (metal && !details.lithiumWeight) missing.push('リチウムの重量');
   return missing;
@@ -132,6 +158,8 @@ function publicBattery(details) {
     kind,
     weightGrams: valueIn(details.weight, 'grams'),
     energyWh: valueIn(details.energyContent, 'watt_hours'),
+    capacityMah:
+      valueIn(details.energyContent, 'milliampere_hour') ?? valueIn(details.energyContent, 'milliamp_hours'),
     packaging: details.packaging,
     missing: kind === 'lithium' ? missingLithiumFields(details, details.composition) : [],
     isBatteryProduct: isBatteryProduct(details),
@@ -143,7 +171,8 @@ const allowed = (declaration) => ({ ok: true, declaration });
 
 /**
  * batteriesIncluded を送ってきた FBA 出品の可否を決める。
- * @param {{hazmat:string, batteries:string, batteriesIncluded:boolean, cellComposition?:string}} declared
+ * @param {{hazmat:string, batteries:string, batteriesIncluded:boolean, cellComposition?:string,
+ *   batteryInput?:{batteryCount?:number, ionCells?:number, energy?:{value:number, unit:string}}}} declared
  * @param {{batteriesRequired:boolean|null, hazmat:string|null, details:object}|null} catalog
  *   カタログの取得に失敗したときは null。
  * @returns {{ok:true, declaration:object}|{ok:false, message:string}}
@@ -182,10 +211,18 @@ function decideDeclaration(declared, catalog) {
   if (details.composition && details.composition !== composition) {
     return blocked(MESSAGES.compositionMismatch);
   }
-  const missing = missingLithiumFields(details, composition);
+  // 入力で補うのは、イオン系で申告とカタログの材質が同じときだけ。
+  const fillable = LITHIUM_ION_COMPOSITIONS.has(composition) && details.composition === composition;
+  const input = declared.batteryInput;
+  const filled = fillable && input ? fillBatteryDetails(details, input) : details;
+  const missing = missingLithiumFields(filled, composition);
   if (!details.composition) missing.unshift('電池の材質');
-  if (missing.length) return blocked(missingMessage(missing));
-  return allowed({ type: 'lithium', details });
+  if (missing.length) {
+    // batteryInput を送らないアプリには入力欄が無いので、今の文言のまま。
+    const canInput = input && fillable && missing.every((n) => FILLABLE_NAMES.has(n));
+    return blocked(canInput ? fillableMessage(missing) : missingMessage(missing));
+  }
+  return allowed({ type: 'lithium', details: filled });
 }
 
 /** Amazon へ送る電池の attributes。各要素はスキーマで許される子だけに絞る。 */

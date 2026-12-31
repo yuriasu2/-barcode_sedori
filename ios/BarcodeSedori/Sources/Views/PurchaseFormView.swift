@@ -111,6 +111,11 @@ final class PurchaseFormViewModel: ObservableObject {
     @Published private(set) var dgInfo: DangerousGoodsInfo?
     /// カタログの取得を終えたか(失敗を含む)。
     @Published private(set) var dgCatalogChecked = false
+    /// カタログに無い電池の項目の入力欄の文字列。打ちかけ(「3.」など)を保つため文字列で持つ。
+    @Published var dgBatteryCountText = ""
+    @Published var dgIonCellsText = ""
+    @Published var dgEnergyText = ""
+    @Published var dgEnergyUnit = BatteryEnergyUnit.milliampereHour
     private var hasStartedDgCheck = false
     private var dgHazmatTouched = false
     private var dgBatteryTouched = false
@@ -119,8 +124,34 @@ final class PurchaseFormViewModel: ObservableObject {
 
     var dgSummary: String {
         BatteryDeclaration.summary(
-            hazmat: dgSelection.hazmat, choice: dgSelection.choice, composition: dgSelection.composition
+            hazmat: dgSelection.hazmat, choice: dgSelection.choice, composition: dgSelection.composition,
+            needsBatteryInput: dgNeedsBatteryInput
         )
+    }
+
+    var dgBatteryInput: BatteryInput {
+        BatteryInput(
+            batteryCount: BatteryDeclaration.parseCount(dgBatteryCountText),
+            ionCells: BatteryDeclaration.parseCount(dgIonCellsText),
+            energyValue: BatteryDeclaration.parseNumber(
+                dgEnergyText, decimalSeparator: Locale.current.decimalSeparator ?? "."
+            ),
+            energyUnit: dgEnergyUnit
+        )
+    }
+
+    /// 出す入力欄(カタログに無い項目)。
+    var dgInputFields: [BatteryInputField] {
+        BatteryDeclaration.inputFields(
+            hazmat: dgSelection.hazmat,
+            choice: dgSelection.choice,
+            composition: dgSelection.composition,
+            info: dgInfo
+        )
+    }
+
+    private var dgNeedsBatteryInput: Bool {
+        BatteryDeclaration.inputError(fields: dgInputFields, input: dgBatteryInput) != nil
     }
 
     /// アプリからFBA出品できない理由(保存は可能)。
@@ -130,7 +161,8 @@ final class PurchaseFormViewModel: ObservableObject {
             choice: dgSelection.choice,
             composition: dgSelection.composition,
             info: dgInfo,
-            catalogChecked: dgCatalogChecked
+            catalogChecked: dgCatalogChecked,
+            input: dgBatteryInput
         )
     }
 
@@ -146,7 +178,9 @@ final class PurchaseFormViewModel: ObservableObject {
     var dgDetailText: String? {
         guard dgIsIncludedLithium else { return nil }
         return BatteryDeclaration.detailText(
-            weightGrams: dgInfo?.battery?.weightGrams, energyWh: dgInfo?.battery?.energyWh
+            weightGrams: dgInfo?.battery?.weightGrams,
+            energyWh: dgInfo?.battery?.energyWh,
+            capacityMah: dgInfo?.battery?.capacityMah
         )
     }
 
@@ -200,6 +234,7 @@ final class PurchaseFormViewModel: ObservableObject {
     private func expandDgIfInputNeeded() {
         guard !dgCollapsedByUser,
               BatteryDeclaration.needsInput(choice: dgSelection.choice, composition: dgSelection.composition)
+                || dgNeedsBatteryInput
         else { return }
         dgExpanded = true
     }
@@ -491,6 +526,13 @@ final class PurchaseFormViewModel: ObservableObject {
             self.dgSelection = BatterySelection(
                 hazmat: savedDg.hazmat, choice: savedDg.batteryChoice, composition: savedDg.cellComposition
             )
+            if let input = numberedItem.dgBatteryInput {
+                let separator = Locale.current.decimalSeparator ?? "."
+                self.dgBatteryCountText = input.batteryCount.map(String.init) ?? ""
+                self.dgIonCellsText = input.ionCells.map(String.init) ?? ""
+                self.dgEnergyText = BatteryDeclaration.numberText(input.energyValue, decimalSeparator: separator)
+                self.dgEnergyUnit = input.energyUnit
+            }
             self.purchasePrice = numberedItem.purchasePrice
             // 未保存(旧データ)は設定のデフォルトで補うが、FBAなら配送料・発送費用とも0とする。
             self.shippingCost =
@@ -875,6 +917,10 @@ final class PurchaseFormViewModel: ObservableObject {
         let dg = BatteryDeclaration.declaration(
             hazmat: dgSelection.hazmat, choice: dgSelection.choice, composition: dgSelection.composition
         )
+        // 入力が1つも無ければ保存しない。材質を変えても入力は残す。
+        let batteryInput = dgBatteryInput
+        let batteryInputToSave = batteryInput.batteryCount == nil && batteryInput.ionCells == nil
+            && batteryInput.energyValue == nil ? nil : batteryInput
         settings.lastListingCondition = condition
         if let supplier {
             settings.purchaseLastSupplier = supplier
@@ -895,6 +941,7 @@ final class PurchaseFormViewModel: ObservableObject {
             itemToAdd.dgBatteries = dg.batteries
             itemToAdd.dgBatteriesIncluded = dg.batteriesIncluded
             itemToAdd.dgCellComposition = dg.cellComposition
+            itemToAdd.dgBatteryInput = batteryInputToSave
             itemToAdd.purchasePrice = purchasePrice
             itemToAdd.shippingCost = shippingCost
             itemToAdd.shippingIncome = shippingIncome
@@ -922,6 +969,7 @@ final class PurchaseFormViewModel: ObservableObject {
                 dgBatteries: dg.batteries,
                 dgBatteriesIncluded: dg.batteriesIncluded,
                 dgCellComposition: dg.cellComposition,
+                dgBatteryInput: batteryInputToSave,
                 purchasePrice: purchasePrice,
                 shippingCost: shippingCost,
                 shippingIncome: shippingIncome,
@@ -948,6 +996,9 @@ struct PurchaseFormView: View {
         case purchasePrice
         case memo
         case conditionNote
+        case batteryCount
+        case ionCells
+        case batteryEnergy
     }
     @FocusState private var focusedField: Field?
 
@@ -1229,6 +1280,7 @@ struct PurchaseFormView: View {
                     .font(.footnote)
                     .foregroundColor(.secondary)
             }
+            batteryInputRows
         }
 
         if let warning = viewModel.dgCatalogBatteryWarning {
@@ -1238,6 +1290,64 @@ struct PurchaseFormView: View {
             dangerousGoodsWarning(reason)
         } else if viewModel.dgShowsCaution {
             dangerousGoodsWarning(DangerousGoodsDeclaration.cautionMessage)
+        }
+    }
+
+    /// Amazonのカタログに無い項目の入力欄(足りないものだけ)。
+    @ViewBuilder
+    private var batteryInputRows: some View {
+        let fields = viewModel.dgInputFields
+        if !fields.isEmpty {
+            Text("Amazonに登録がない項目です。本体や説明書の表示を見て入力してください。")
+                .font(.footnote)
+                .foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if fields.contains(.batteryCount) {
+            batteryCountRow(.batteryCount, text: $viewModel.dgBatteryCountText, field: .batteryCount)
+        }
+        if fields.contains(.ionCells) {
+            VStack(alignment: .leading, spacing: 2) {
+                batteryCountRow(.ionCells, text: $viewModel.dgIonCellsText, field: .ionCells)
+                Text("電池の電圧が3.6〜3.85Vなら1、7.2〜7.7Vなら2")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        if fields.contains(.energy) {
+            HStack {
+                Text(BatteryInputField.energy.label)
+                    .fixedSize()
+                // 幅320でも欄の名前が折り返さないよう、入力欄は残りの幅にする。
+                TextField(BatteryInputField.energy.label, text: $viewModel.dgEnergyText, prompt: Text("未入力"))
+                    .keyboardType(.decimalPad)
+                    .multilineTextAlignment(.trailing)
+                    .frame(minHeight: 32)
+                    .focused($focusedField, equals: .batteryEnergy)
+                Picker("単位", selection: $viewModel.dgEnergyUnit) {
+                    ForEach(BatteryEnergyUnit.allCases, id: \.self) { unit in
+                        Text(unit.symbol).tag(unit)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 104)
+            }
+        }
+    }
+
+    private func batteryCountRow(_ input: BatteryInputField, text: Binding<String>, field: Field) -> some View {
+        HStack {
+            Text(input.label)
+            Spacer()
+            HStack(spacing: 0) {
+                TextField(input.label, text: text, prompt: Text("未入力"))
+                    .keyboardType(.numberPad)
+                    .multilineTextAlignment(.trailing)
+                    .frame(width: 120)
+                    .focused($focusedField, equals: field)
+                Text("個")
+            }
         }
     }
 

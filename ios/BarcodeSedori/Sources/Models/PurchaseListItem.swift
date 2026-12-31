@@ -59,6 +59,8 @@ struct PurchaseListItem: Codable, Equatable, Identifiable {
     var dgBatteriesIncluded: Bool?
     /// 付属する電池の材質。旧データはnil。
     var dgCellComposition: String?
+    /// カタログに無い電池の項目の入力値。旧データはnil。
+    var dgBatteryInput: BatteryInput?
     /// 仕入れ価格(円)。未保存(旧データ含む)はnil。利益セクションの入力値で、priceとは別枠
     /// (priceは出品価格)。
     var purchasePrice: Int?
@@ -112,6 +114,7 @@ struct PurchaseListItem: Codable, Equatable, Identifiable {
         dgBatteries: String? = nil,
         dgBatteriesIncluded: Bool? = nil,
         dgCellComposition: String? = nil,
+        dgBatteryInput: BatteryInput? = nil,
         purchasePrice: Int? = nil,
         shippingCost: Int? = nil,
         shippingIncome: Int? = nil,
@@ -150,6 +153,7 @@ struct PurchaseListItem: Codable, Equatable, Identifiable {
         self.dgBatteries = dgBatteries
         self.dgBatteriesIncluded = dgBatteriesIncluded
         self.dgCellComposition = dgCellComposition
+        self.dgBatteryInput = dgBatteryInput
         self.purchasePrice = purchasePrice
         self.shippingCost = shippingCost
         self.shippingIncome = shippingIncome

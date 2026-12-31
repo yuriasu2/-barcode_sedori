@@ -135,7 +135,9 @@ final class BulkListingViewModel: ObservableObject {
             let isFba = item.useFba ?? settings.purchaseUseFbaDefault
             let fulfillmentChannel = isFba ? "AMAZON_JP" : "DEFAULT"
             // FBAは危険物・電池の申告が必須。危険物と、電池の情報が足りないものはサーバーを呼ばず失敗にする。
-            let dangerousGoods: DangerousGoodsDeclaration? = isFba ? item.dangerousGoods : nil
+            let dangerousGoods: DangerousGoodsDeclaration? = isFba
+                ? BatteryDeclaration.withInput(item.dangerousGoods, item.dgBatteryInput)
+                : nil
             if let dangerousGoods, let reason = BatteryDeclaration.bulkBlockReason(dangerousGoods) {
                 failures.append(FailureEntry(title: title, reason: reason))
                 continue

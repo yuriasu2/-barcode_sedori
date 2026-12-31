@@ -161,6 +161,99 @@ struct BatteryDeclarationTests {
         saved.dgBatteries = nil
         check(saved.dangerousGoods == .none, "電池なしは付属の値を持たない")
 
+        // 足りない項目の入力
+        let count = "電池の種類と数", cells = "リチウムイオン電池の数", energy = "電力量"
+        func catalog(_ composition: String, _ missing: [String], product: Bool = false) -> DangerousGoodsInfo {
+            info(battery(included: true, composition: composition, kind: "lithium", missing: missing, isBatteryProduct: product))
+        }
+        func fields(_ composition: String, _ missing: [String], hazmat: String = "none", choice: BatteryChoice? = .included, selected: String? = nil, product: Bool = false) -> [BatteryInputField] {
+            B.inputFields(hazmat: hazmat, choice: choice, composition: selected ?? composition, info: catalog(composition, missing, product: product))
+        }
+        for c in ["lithium_ion", "lithium_polymer", "lithium_cobalt", "lithium_nickel_cobalt_aluminum", "lithium_nickel_manganese_cobalt", "lithium_phosphate", "lithium_titanate"] {
+            check(fields(c, [energy, count, cells]) == [.batteryCount, .ionCells, .energy], "欄を出す: \(c)")
+        }
+        check(fields("lithium_ion", [cells]) == [.ionCells], "足りない欄だけ出す")
+        check(BatteryInputField.allCases.map(\.label) == ["電池の数", "セルの数", "容量・電力量"], "欄の名前")
+        for other in ["電池の重量", "電池の包装方法", "リチウム金属電池の数", "リチウムの重量"] {
+            check(fields("lithium_ion", [count, other]).isEmpty, "混在では出さない: \(other)")
+        }
+        for c in ["lithium", "lithium_metal", "lithium_manganese_dioxide", "lithium_thionyl_chloride", "lithium_air", "alkaline"] {
+            check(fields(c, [count]).isEmpty, "イオン系以外は出さない: \(c)")
+        }
+        check(fields("lithium_ion", []).isEmpty, "不足なしは出さない")
+        check(fields("lithium_ion", [count], selected: "lithium_polymer").isEmpty, "材質がカタログと違えば出さない")
+        check(fields("lithium_ion", [count], hazmat: "applicable").isEmpty, "危険物は出さない")
+        check(fields("lithium_ion", [count], choice: .separate).isEmpty, "別売りは出さない")
+        check(fields("lithium_ion", [count], product: true).isEmpty, "電池そのものは出さない")
+        check(B.inputFields(hazmat: "none", choice: .included, composition: "lithium_ion", info: nil).isEmpty, "カタログなしは出さない")
+
+        // 未入力と範囲外
+        let all = catalog("lithium_ion", [count, cells, energy])
+        func inputReason(_ input: BatteryInput, _ c: DangerousGoodsInfo = all) -> String? {
+            B.blockReason(hazmat: "none", choice: .included, composition: "lithium_ion", info: c, catalogChecked: true, input: input)
+        }
+        check(inputReason(BatteryInput(), catalog("lithium_ion", [count])) == "「電池の数」を入力してください。", "未入力")
+        check(inputReason(BatteryInput()) == "「電池の数」「セルの数」「容量・電力量」を入力してください。", "未入力は欄を並べる")
+        check(inputReason(BatteryInput(batteryCount: 1, ionCells: 20, energyValue: 30000)) == nil, "そろえば出品可(上限)")
+        check(inputReason(BatteryInput(batteryCount: 20, ionCells: 1, energyValue: 1)) == nil, "下限")
+        check(inputReason(BatteryInput(batteryCount: 0, ionCells: 1, energyValue: 500)) == "「電池の数」は1〜20で入力してください。", "数の範囲外")
+        check(inputReason(BatteryInput(batteryCount: 1, ionCells: 21, energyValue: 500)) == "「セルの数」は1〜20で入力してください。", "セルの範囲外")
+        check(inputReason(BatteryInput(batteryCount: 1, ionCells: 1, energyValue: 30001)) == "「容量・電力量」は1〜30000mAhで入力してください。", "mAhの範囲外")
+        check(inputReason(BatteryInput(batteryCount: 1, ionCells: 1, energyValue: 0.5)) == "「容量・電力量」は1〜30000mAhで入力してください。", "mAhの下限")
+        check(inputReason(BatteryInput(batteryCount: 1, ionCells: 1, energyValue: 0.01, energyUnit: .wattHours)) == nil, "Whの下限")
+        check(inputReason(BatteryInput(batteryCount: 1, ionCells: 1, energyValue: 100.1, energyUnit: .wattHours)) == "「容量・電力量」は0.01〜100Whで入力してください。", "Whの範囲外")
+        check(inputReason(BatteryInput(batteryCount: 21)) == "「セルの数」「容量・電力量」を入力してください。「電池の数」は1〜20で入力してください。", "未入力と範囲外")
+        check(inputReason(BatteryInput(ionCells: 99), catalog("lithium_ion", [count])) == "「電池の数」を入力してください。", "出ていない欄は見ない")
+        check(B.summary(hazmat: "none", choice: .included, composition: "lithium_ion", needsBatteryInput: true) == "確認してください", "入力が足りない間の要約")
+
+        // 文字列の読み取り
+        check(B.parseCount(" 2 ") == 2 && B.parseCount("") == nil && B.parseCount("1.5") == nil, "整数の読み取り")
+        check(B.parseNumber("3.7", decimalSeparator: ".") == 3.7 && B.parseNumber("3.", decimalSeparator: ".") == 3 && B.parseNumber("0.0", decimalSeparator: ".") == 0, "小数の読み取り")
+        check(B.parseNumber("3,7", decimalSeparator: ",") == 3.7 && B.parseNumber("", decimalSeparator: ".") == nil && B.parseNumber("nan", decimalSeparator: ".") == nil && B.parseNumber("abc", decimalSeparator: ".") == nil, "小数の読み取り2")
+        check(B.numberText(500, decimalSeparator: ".") == "500" && B.numberText(30000, decimalSeparator: ".") == "30000" && B.numberText(3.7, decimalSeparator: ",") == "3,7" && B.numberText(nil, decimalSeparator: ".") == "", "数値の表示")
+
+        // 送る形
+        func sent(_ composition: String, _ input: BatteryInput?, choice: BatteryChoice = .included) -> [String: Any]? {
+            json(B.declaration(hazmat: "none", choice: choice, composition: composition, input: input))["batteryInput"] as? [String: Any]
+        }
+        check(sent("lithium_ion", nil)?.isEmpty == true && sent("lithium_polymer", BatteryInput())?.isEmpty == true, "空でも{}を付ける")
+        let full = sent("lithium_ion", BatteryInput(batteryCount: 2, ionCells: 1, energyValue: 3.7, energyUnit: .wattHours))
+        let sentEnergy = full?["energy"] as? [String: Any]
+        check(full?["batteryCount"] as? Int == 2 && full?["ionCells"] as? Int == 1 && sentEnergy?["value"] as? Double == 3.7 && sentEnergy?["unit"] as? String == "watt_hours", "全部の項目")
+        check((sent("lithium_ion", BatteryInput(energyValue: 500))?["energy"] as? [String: Any])?["unit"] as? String == "milliampere_hour", "mAhの単位名")
+        let partial = sent("lithium_ion", BatteryInput(batteryCount: 3))
+        check(partial?.count == 1 && partial?["batteryCount"] as? Int == 3, "無い項目は省く")
+        check(sent("lithium_ion", BatteryInput(batteryCount: 0, ionCells: 21, energyValue: 101, energyUnit: .wattHours))?.isEmpty == true, "範囲外は含めない")
+        for c in ["alkaline", "lithium_metal", "lithium"] {
+            check(sent(c, BatteryInput(batteryCount: 1)) == nil, "イオン系以外は付けない: \(c)")
+        }
+        check(sent("lithium_ion", BatteryInput(batteryCount: 1), choice: .separate) == nil, "別売りは付けない")
+        let item = PurchaseListItem(asin: "A1", title: nil, imageUrl: nil, scannedCode: nil, isbn13: nil, salesRank: nil, dgBatteries: "required", dgBatteriesIncluded: true, dgCellComposition: "lithium_ion", dgBatteryInput: BatteryInput(batteryCount: 30, ionCells: 2))
+        let itemSent = json(B.withInput(item.dangerousGoods, item.dgBatteryInput))["batteryInput"] as? [String: Any]
+        check(itemSent?.count == 1 && itemSent?["ionCells"] as? Int == 2, "一括出品の送信")
+        let itemRound = try? JSONDecoder().decode(PurchaseListItem.self, from: JSONEncoder().encode(item))
+        check(itemRound?.dgBatteryInput == BatteryInput(batteryCount: 30, ionCells: 2), "入力は範囲外も残る")
+
+        // capacityMah
+        let mah = decode(DangerousGoodsInfo.self, #"{"batteriesRequired":true,"hazmat":null,"productType":null,"caution":false,"battery":{"included":true,"composition":"lithium_ion","kind":"lithium","weightGrams":35,"energyWh":null,"capacityMah":350,"packaging":null,"missing":[],"isBatteryProduct":false}}"#)
+        check(mah?.battery?.capacityMah == 350, "capacityMahのある応答")
+        check(new != nil && new?.battery?.capacityMah == nil, "capacityMahの無い応答")
+        check(oldItem != nil && oldItem?.dgBatteryInput == nil, "旧データに入力は無い")
+        check(B.detailText(weightGrams: 35, energyWh: nil, capacityMah: 350) == "35g・350mAh", "詳細mAh")
+        check(B.detailText(weightGrams: 35, energyWh: 1.3, capacityMah: 350) == "35g・1.3Wh", "Wh優先")
+
+        // 日本語名
+        let names = [
+            "lithium_phosphate": "リン酸鉄リチウム", "lithium_cobalt": "コバルト酸リチウム",
+            "lithium_nickel_cobalt_aluminum": "リチウムイオン(NCA)", "lithium_nickel_manganese_cobalt": "リチウムイオン(NMC)",
+            "lithium_titanate": "チタン酸リチウム", "lithium_manganese_dioxide": "二酸化マンガンリチウム",
+            "lithium_thionyl_chloride": "塩化チオニルリチウム", "lithium_air": "リチウム空気", "zinc": "亜鉛",
+            "zinc_chloride": "塩化亜鉛", "nickel_oxyhydroxide": "オキシ水酸化ニッケル", "nickel_zinc": "ニッケル亜鉛",
+        ]
+        for (value, name) in names {
+            check(B.displayName(of: value) == name, "日本語名: \(value)")
+        }
+
         // カタログの反映
         func apply(
             _ catalog: DangerousGoodsInfo?, _ s: BatterySelection, new: Bool = true,

@@ -1225,6 +1225,70 @@ test('battery: batteriesIncluded / cellComposition の型違いは400', async ()
   });
 });
 
+const BARE_ION = () => ionCatalog({
+  num_batteries: undefined,
+  number_of_lithium_ion_cells: undefined,
+  lithium_battery: [{ packaging: [{ value: 'batteries_contained_in_equipment' }] }],
+});
+const withInput = (batteryInput) => ({ ...dgIncluded('lithium_ion'), batteryInput });
+
+test('batteryInput: 補った値を Amazon に送り、ログに出さない', async () => {
+  await withEnv(ENV, async () => {
+    const r = await postBattery(
+      withInput({ batteryCount: 17, ionCells: 19, energy: { value: 29999, unit: 'milliampere_hour' }, extra: 'x' }),
+      BARE_ION()
+    );
+    assert.equal(r.res.statusCode, 200, JSON.stringify(r.res.body));
+    const a = r.putBody.attributes;
+    assert.deepEqual(a.num_batteries, [{ quantity: 17, type: 'lithium_ion', marketplace_id: 'A1VC38T7YXB528' }]);
+    assert.deepEqual(a.number_of_lithium_ion_cells, flag(19));
+    assert.deepEqual(a.lithium_battery, [{
+      packaging: [{ value: 'batteries_contained_in_equipment' }],
+      energy_content: [{ value: 29999, unit: 'milliampere_hour' }],
+      marketplace_id: 'A1VC38T7YXB528',
+    }]);
+    assert.doesNotMatch(r.logs.join(' '), /29999|batteryInput/);
+  });
+});
+
+test('batteryInput: 範囲の端と null は受け付ける', async () => {
+  await withEnv(ENV, async () => {
+    for (const input of [
+      { batteryCount: 1, ionCells: 20, energy: { value: 0.01, unit: 'watt_hours' } },
+      { batteryCount: 20, ionCells: 1, energy: { value: 100, unit: 'watt_hours' } },
+      { energy: { value: 1, unit: 'milliampere_hour' } },
+      { energy: { value: 30000, unit: 'milliampere_hour' } },
+      null,
+      { batteryCount: null, ionCells: null, energy: null },
+    ]) {
+      await assertListed(withInput(input), ionCatalog());
+    }
+    const r = await postBattery(withInput({}), BARE_ION());
+    assert.match(r.res.body.message, /仕入れ内容を開いて入力してください。$/);
+    assert.equal(r.putBody, null);
+  });
+});
+
+test('batteryInput: 型違い・範囲外は400', async () => {
+  await withEnv(ENV, async () => {
+    const energy = (value, unit = 'watt_hours') => ({ energy: { value, unit } });
+    for (const input of [
+      [], 'x', 1, true,
+      { batteryCount: 0 }, { batteryCount: 21 }, { batteryCount: 1.5 }, { batteryCount: '1' },
+      { ionCells: 0 }, { ionCells: 21 }, { ionCells: 1.5 }, { ionCells: '1' },
+      { energy: 1 }, { energy: [] }, { energy: 'x' }, { energy: {} },
+      energy(0.009), energy(100.1), energy('1'), energy(null), energy(Infinity), energy(1, 'kilowatt_hours'),
+      energy(0.5, 'milliampere_hour'), energy(30001, 'milliampere_hour'), energy(1, 'constructor'),
+    ]) {
+      const r = await postBattery(withInput(input), BARE_ION());
+      assert.equal(r.res.statusCode, 400, JSON.stringify(input));
+      assert.equal(r.res.body.error, 'invalid_request');
+      assert.match(r.res.body.message, /^dangerousGoods\.batteryInput/);
+      assert.equal(r.putBody, null);
+    }
+  });
+});
+
 test('dangerous-goods: battery を返し、生の属性は含めない(キャッシュ後も同じ)', async () => {
   await withEnv(ENV, async () => {
     const { res } = await getDangerousGoods(ionCatalog());
@@ -1239,6 +1303,7 @@ test('dangerous-goods: battery を返し、生の属性は含めない(キャッ
         kind: 'lithium',
         weightGrams: 4.5,
         energyWh: 1.5,
+        capacityMah: null,
         packaging: 'batteries_contained_in_equipment',
         missing: [],
         isBatteryProduct: false,

@@ -155,6 +155,7 @@ final class PurchaseListStore: ObservableObject {
         dgBatteries: String? = nil,
         dgBatteriesIncluded: Bool? = nil,
         dgCellComposition: String? = nil,
+        dgBatteryInput: BatteryInput? = nil,
         purchasePrice: Int? = nil,
         shippingCost: Int? = nil,
         shippingIncome: Int? = nil,
@@ -174,6 +175,7 @@ final class PurchaseListStore: ObservableObject {
         items[index].dgBatteries = dgBatteries
         items[index].dgBatteriesIncluded = dgBatteriesIncluded
         items[index].dgCellComposition = dgCellComposition
+        items[index].dgBatteryInput = dgBatteryInput
         items[index].purchasePrice = purchasePrice
         items[index].shippingCost = shippingCost
         items[index].shippingIncome = shippingIncome

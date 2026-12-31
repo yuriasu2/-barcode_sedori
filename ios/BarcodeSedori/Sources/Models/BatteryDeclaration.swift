@@ -25,6 +25,22 @@ struct BatterySelection: Equatable {
     var filledFromCatalog = false
 }
 
+/// カタログに無いときにアプリで入力できる項目。rawValueはサーバーの battery.missing の項目名。
+enum BatteryInputField: String, CaseIterable {
+    case batteryCount = "電池の種類と数"
+    case ionCells = "リチウムイオン電池の数"
+    case energy = "電力量"
+
+    /// 入力欄の名前。
+    var label: String {
+        switch self {
+        case .batteryCount: return "電池の数"
+        case .ionCells: return "セルの数"
+        case .energy: return "容量・電力量"
+        }
+    }
+}
+
 /// 電池の申告の自動選択・出品可否の判定・表示文(画面に依存しない純粋な処理)。
 enum BatteryDeclaration {
     static let hazmatMessage = "危険物に該当する商品はアプリからFBA出品できません。セラーセントラルから出品してください。"
@@ -54,17 +70,37 @@ enum BatteryDeclaration {
         "lithium_polymer": "リチウムポリマー",
         "lithium_metal": "リチウム金属",
         "lithium": "リチウム",
+        "lithium_phosphate": "リン酸鉄リチウム",
+        "lithium_cobalt": "コバルト酸リチウム",
+        "lithium_nickel_cobalt_aluminum": "リチウムイオン(NCA)",
+        "lithium_nickel_manganese_cobalt": "リチウムイオン(NMC)",
+        "lithium_titanate": "チタン酸リチウム",
+        "lithium_manganese_dioxide": "二酸化マンガンリチウム",
+        "lithium_thionyl_chloride": "塩化チオニルリチウム",
+        "lithium_air": "リチウム空気",
+        "zinc": "亜鉛",
+        "zinc_chloride": "塩化亜鉛",
+        "nickel_oxyhydroxide": "オキシ水酸化ニッケル",
+        "nickel_zinc": "ニッケル亜鉛",
     ]
     // 分類はサーバー(server/src/batteryDeclaration.js)と揃える。表示名が無い材質は受け取った値のまま出す。
     private static let dryCompositions: Set<String> = [
         "alkaline", "manganese", "zinc", "zinc_carbon", "zinc_chloride", "NiMh", "NiCAD",
         "nickel_oxyhydroxide", "nickel_zinc", "silver_oxide", "zinc_air",
     ]
-    private static let lithiumCompositions: Set<String> = [
-        "lithium", "lithium_ion", "lithium_polymer", "lithium_cobalt", "lithium_nickel_cobalt_aluminum",
+    private static let ionCompositions: Set<String> = [
+        "lithium_ion", "lithium_polymer", "lithium_cobalt", "lithium_nickel_cobalt_aluminum",
         "lithium_nickel_manganese_cobalt", "lithium_phosphate", "lithium_titanate",
-        "lithium_metal", "lithium_manganese_dioxide", "lithium_thionyl_chloride", "lithium_air",
     ]
+    private static let lithiumCompositions: Set<String> = ionCompositions.union([
+        "lithium", "lithium_metal", "lithium_manganese_dioxide", "lithium_thionyl_chloride", "lithium_air",
+    ])
+    private static let countRange = 1...20
+
+    private static func energyRange(_ unit: BatteryEnergyUnit) -> ClosedRange<Double> {
+        unit == .wattHours ? 0.01...100 : 1...30000
+    }
+
     private static let selectableCompositions = [
         "alkaline", "manganese", "NiMh", "lithium_ion", "lithium_polymer", "lithium_metal",
     ]
@@ -134,6 +170,53 @@ enum BatteryDeclaration {
         choice == nil || (choice == .included && composition == nil)
     }
 
+    /// 出す入力欄。付属・内蔵のイオン系で材質がカタログと同じ、かつ不足がすべて入力できる項目のときだけ。
+    static func inputFields(
+        hazmat: String,
+        choice: BatteryChoice?,
+        composition: String?,
+        info: DangerousGoodsInfo?
+    ) -> [BatteryInputField] {
+        guard hazmat != "applicable", choice == .included,
+              let composition, ionCompositions.contains(composition),
+              let battery = info?.battery, battery.composition == composition,
+              !battery.isBatteryProduct, battery.kind != "unsupported",
+              battery.missing.allSatisfy({ BatteryInputField(rawValue: $0) != nil })
+        else { return [] }
+        return BatteryInputField.allCases.filter { battery.missing.contains($0.rawValue) }
+    }
+
+    /// 出ている欄の未入力・範囲外の文言。そろっていればnil。
+    static func inputError(fields: [BatteryInputField], input: BatteryInput) -> String? {
+        var empty: [String] = []
+        var outOfRange: [String] = []
+        for field in fields {
+            let name = "「\(field.label)」"
+            switch field {
+            case .batteryCount, .ionCells:
+                guard let value = field == .batteryCount ? input.batteryCount : input.ionCells else {
+                    empty.append(name)
+                    continue
+                }
+                if !countRange.contains(value) {
+                    outOfRange.append("\(name)は\(countRange.lowerBound)〜\(countRange.upperBound)で入力してください。")
+                }
+            case .energy:
+                guard let value = input.energyValue else {
+                    empty.append(name)
+                    continue
+                }
+                if !energyRange(input.energyUnit).contains(value) {
+                    let range = input.energyUnit == .wattHours ? "0.01〜100" : "1〜30000"
+                    outOfRange.append("\(name)は\(range)\(input.energyUnit.symbol)で入力してください。")
+                }
+            }
+        }
+        let emptyText = empty.isEmpty ? "" : empty.joined() + "を入力してください。"
+        let text = emptyText + outOfRange.joined()
+        return text.isEmpty ? nil : text
+    }
+
     /// アプリからFBA出品できない理由。出品できればnil。
     /// catalogChecked=false(取得前・取得しない)の間は、カタログと突き合わせる理由を出さない。
     static func blockReason(
@@ -141,7 +224,8 @@ enum BatteryDeclaration {
         choice: BatteryChoice?,
         composition: String?,
         info: DangerousGoodsInfo?,
-        catalogChecked: Bool
+        catalogChecked: Bool,
+        input: BatteryInput = BatteryInput()
     ) -> String? {
         if hazmat == "applicable" { return hazmatMessage }
         let battery = info?.battery
@@ -169,6 +253,8 @@ enum BatteryDeclaration {
         guard catalog != nil else { return notRegisteredMessage }
         if composition != catalog { return mismatchMessage }
         if let missing = battery?.missing, !missing.isEmpty {
+            let fields = inputFields(hazmat: hazmat, choice: choice, composition: composition, info: info)
+            if !fields.isEmpty { return inputError(fields: fields, input: input) }
             let names = missing.map { "「\($0)」" }.joined()
             return "Amazonに\(names)が登録されていないため、アプリからFBA出品できません。セラーセントラルから出品してください。"
         }
@@ -176,8 +262,14 @@ enum BatteryDeclaration {
     }
 
     /// 仕入れ内容の1行の要約。
-    static func summary(hazmat: String, choice: BatteryChoice?, composition: String?) -> String {
+    static func summary(
+        hazmat: String,
+        choice: BatteryChoice?,
+        composition: String?,
+        needsBatteryInput: Bool = false
+    ) -> String {
         if hazmat == "applicable" { return "危険物に該当" }
+        if needsBatteryInput { return "確認してください" }
         switch choice {
         case .noBattery: return "電池なし"
         case .separate: return "電池は別売り"
@@ -188,33 +280,86 @@ enum BatteryDeclaration {
         }
     }
 
-    /// 「電池の詳細」の表示(例: 12.67g・2.98Wh)。値が無ければnil。
-    static func detailText(weightGrams: Double?, energyWh: Double?) -> String? {
+    /// 「電池の詳細」の表示(例: 12.67g・2.98Wh)。WhがあればmAhより優先する。値が無ければnil。
+    static func detailText(weightGrams: Double?, energyWh: Double?, capacityMah: Double? = nil) -> String? {
         let formatter = NumberFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.minimumIntegerDigits = 1
         formatter.maximumFractionDigits = 3
-        let parts = [(weightGrams, "g"), (energyWh, "Wh")].compactMap { value, unit -> String? in
+        let energy: (Double?, String) = energyWh != nil ? (energyWh, "Wh") : (capacityMah, "mAh")
+        let parts = [(weightGrams, "g"), energy].compactMap { value, unit -> String? in
             guard let value, let text = formatter.string(from: NSNumber(value: value)) else { return nil }
             return text + unit
         }
         return parts.isEmpty ? nil : parts.joined(separator: "・")
     }
 
+    /// 入力欄の文字列を整数にする。空や整数でないものはnil。
+    static func parseCount(_ text: String) -> Int? {
+        Int(text.trimmingCharacters(in: .whitespaces))
+    }
+
+    /// 入力欄の文字列を数にする。空や数でないものはnil。
+    static func parseNumber(_ text: String, decimalSeparator: String) -> Double? {
+        let normalized = text.trimmingCharacters(in: .whitespaces)
+            .replacingOccurrences(of: decimalSeparator, with: ".")
+        guard let value = Double(normalized), value.isFinite else { return nil }
+        return value
+    }
+
+    /// 保存値を入力欄の文字列にする(桁区切りなし)。
+    static func numberText(_ value: Double?, decimalSeparator: String) -> String {
+        guard let value else { return "" }
+        let text = String(value)
+        return (text.hasSuffix(".0") ? String(text.dropLast(2)) : text)
+            .replacingOccurrences(of: ".", with: decimalSeparator)
+    }
+
+    /// 送る入力値。付属・内蔵のイオン系でなければnil。範囲外の値は含めない。
+    private static func payload(
+        choice: BatteryChoice?,
+        composition: String?,
+        input: BatteryInput?
+    ) -> BatteryInputPayload? {
+        guard choice == .included, let composition, ionCompositions.contains(composition) else { return nil }
+        var result = BatteryInputPayload()
+        guard let input else { return result }
+        result.batteryCount = input.batteryCount.flatMap { countRange.contains($0) ? $0 : nil }
+        result.ionCells = input.ionCells.flatMap { countRange.contains($0) ? $0 : nil }
+        if let value = input.energyValue, energyRange(input.energyUnit).contains(value) {
+            result.energy = .init(value: value, unit: input.energyUnit)
+        }
+        return result
+    }
+
+    /// 保存済みの申告に入力値を付ける(一括出品の送信用)。
+    static func withInput(_ declaration: DangerousGoodsDeclaration, _ input: BatteryInput?) -> DangerousGoodsDeclaration {
+        var result = declaration
+        result.batteryInput = payload(
+            choice: declaration.batteryChoice, composition: declaration.cellComposition, input: input
+        )
+        return result
+    }
+
     /// 保存・送信する申告値。
-    static func declaration(hazmat: String, choice: BatteryChoice?, composition: String?) -> DangerousGoodsDeclaration {
+    static func declaration(
+        hazmat: String,
+        choice: BatteryChoice?,
+        composition: String?,
+        input: BatteryInput? = nil
+    ) -> DangerousGoodsDeclaration {
         let included: Bool?
         switch choice {
         case .noBattery, .separate: included = false
         case .included: included = true
         case nil: included = nil
         }
-        return DangerousGoodsDeclaration(
+        return withInput(DangerousGoodsDeclaration(
             hazmat: hazmat,
             batteries: choice == .noBattery ? "none" : "required",
             batteriesIncluded: included,
             cellComposition: composition
-        )
+        ), input)
     }
 
     /// 一括出品でサーバーを呼ばずに失敗にする理由。送るならnil。

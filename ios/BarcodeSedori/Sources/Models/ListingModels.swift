@@ -180,6 +180,8 @@ struct DangerousGoodsDeclaration: Codable, Equatable {
     let batteriesIncluded: Bool?
     /// 付属する電池の材質(付属のときだけ)。nilはキーごと省略。
     let cellComposition: String?
+    /// カタログに無い項目の入力値(付属・内蔵のイオン系のときだけ。空でも付ける)。nilはキーごと省略。
+    var batteryInput: BatteryInputPayload?
 
     /// 既定(危険物に該当しない・電池なし)。旧データ(未保存=nil)もこの扱い。
     static let none = DangerousGoodsDeclaration(hazmat: "none", batteries: "none")
@@ -214,6 +216,34 @@ struct DangerousGoodsDeclaration: Codable, Equatable {
     }
 }
 
+/// 電力量・容量の単位。rawValueはサーバーへ送る名前。
+enum BatteryEnergyUnit: String, Codable, CaseIterable {
+    case milliampereHour = "milliampere_hour"
+    case wattHours = "watt_hours"
+
+    var symbol: String { self == .wattHours ? "Wh" : "mAh" }
+}
+
+/// カタログに無く、利用者が入力した電池の項目(端末に保存する値。範囲外も残す)。
+struct BatteryInput: Codable, Equatable {
+    var batteryCount: Int?
+    var ionCells: Int?
+    var energyValue: Double?
+    var energyUnit: BatteryEnergyUnit = .milliampereHour
+}
+
+/// dangerousGoods.batteryInput の送る形。無い項目はキーごと省略する。
+struct BatteryInputPayload: Codable, Equatable {
+    struct Energy: Codable, Equatable {
+        let value: Double
+        let unit: BatteryEnergyUnit
+    }
+
+    var batteryCount: Int?
+    var ionCells: Int?
+    var energy: Energy?
+}
+
 /// GET /api/listings/dangerous-goods レスポンス(カタログ上の電池・危険物情報)。
 struct DangerousGoodsInfo: Codable, Equatable {
     /// true=電池あり、false=なし、nil=カタログに情報なし。
@@ -235,6 +265,8 @@ struct BatteryInfo: Codable, Equatable {
     let kind: String?
     let weightGrams: Double?
     let energyWh: Double?
+    /// 容量(mAh)。古いサーバーの応答には無いためnil。
+    var capacityMah: Double? = nil
     let packaging: String?
     /// カタログに足りない項目名(日本語)。
     let missing: [String]

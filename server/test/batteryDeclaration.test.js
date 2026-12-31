@@ -31,6 +31,7 @@ test('publicBattery: そろったリチウムイオンは値を返し missing �
     kind: 'lithium',
     weightGrams: 4.5,
     energyWh: 1.5,
+    capacityMah: null,
     packaging: 'batteries_contained_in_equipment',
     missing: [],
     isBatteryProduct: false,
@@ -44,6 +45,7 @@ test('publicBattery: 属性が無ければすべて null・missing は空', () =
     kind: null,
     weightGrams: null,
     energyWh: null,
+    capacityMah: null,
     packaging: null,
     missing: [],
     isBatteryProduct: false,
@@ -178,4 +180,113 @@ test('buildBatteryAttributes: リチウム金属は金属の数とリチウム�
     weight: [{ value: 0.1, unit: 'grams' }],
     marketplace_id: MP,
   }]);
+});
+
+test('publicBattery: 容量(mAh)は capacityMah に入れる', () => {
+  for (const unit of ['milliampere_hour', 'milliamp_hours']) {
+    const r = bd.publicBattery(bd.parseCatalogBattery(ionCatalog({
+      lithium_battery: [{ packaging: [{ value: 'batteries_contained_in_equipment' }], energy_content: [{ value: 350, unit }] }],
+    })));
+    assert.equal(r.capacityMah, 350, unit);
+    assert.equal(r.energyWh, null, unit);
+    assert.deepEqual(r.missing, [], unit);
+  }
+});
+
+// --- batteryInput(アプリで入力した値で、カタログに無い項目を補う) ---
+
+const FILLABLE = (names) => `Amazonに${names}が登録されていません。仕入れ内容を開いて入力してください。`;
+const NOT_FILLABLE = (names) =>
+  `Amazonに${names}が登録されていないため、アプリからFBA出品できません。セラーセントラルから出品してください。`;
+const FULL_INPUT = { batteryCount: 3, ionCells: 2, energy: { value: 500, unit: 'milliampere_hour' } };
+const NOTHING = { num_batteries: undefined, number_of_lithium_ion_cells: undefined,
+  lithium_battery: [{ packaging: [{ value: 'batteries_contained_in_equipment' }] }] };
+
+function decide(composition, override, batteryInput) {
+  const details = bd.parseCatalogBattery(ionCatalog(override));
+  const declared = { hazmat: 'none', batteries: 'required', batteriesIncluded: true, cellComposition: composition };
+  if (batteryInput !== undefined) declared.batteryInput = batteryInput;
+  return { details, result: bd.decideDeclaration(declared, { batteriesRequired: true, hazmat: null, details }) };
+}
+
+test('batteryInput: 項目ごとに、カタログに無いものだけ補う', () => {
+  const cases = [
+    [{ num_batteries: undefined }, { batteryCount: 3 }, 'numBatteries', [{ quantity: 3, type: 'lithium_ion' }]],
+    [{ number_of_lithium_ion_cells: undefined }, { ionCells: 2 }, 'ionCells', 2],
+    [{ number_of_lithium_ion_cells: [{ value: 0 }] }, { ionCells: 2 }, 'ionCells', 2],
+    [{ lithium_battery: NOTHING.lithium_battery }, { energy: { value: 500, unit: 'milliampere_hour' } },
+      'energyContent', { value: 500, unit: 'milliampere_hour' }],
+  ];
+  for (const [override, input, key, expected] of cases) {
+    const { result } = decide('lithium_ion', override, input);
+    assert.equal(result.ok, true, result.message);
+    assert.deepEqual(result.declaration.details[key], expected, key);
+  }
+});
+
+test('batteryInput: 電池の種類は材質から決める', () => {
+  for (const [composition, type] of [['lithium_polymer', 'lithium_polymer'], ['lithium_phosphate', 'lithium_ion']]) {
+    const { result } = decide(composition, {
+      battery: [{ cell_composition: [{ value: composition }], weight: [{ value: 3, unit: 'grams' }] }],
+      num_batteries: undefined,
+    }, { batteryCount: 1 });
+    assert.deepEqual(result.declaration.details.numBatteries, [{ quantity: 1, type }], composition);
+  }
+});
+
+test('batteryInput: カタログにある項目は入力を無視し、元の details は書き換えない', () => {
+  const full = decide('lithium_ion', {}, FULL_INPUT);
+  assert.deepEqual(full.result.declaration.details, full.details);
+  const empty = decide('lithium_ion', NOTHING, FULL_INPUT);
+  assert.equal(empty.result.ok, true);
+  assert.deepEqual(empty.details, bd.parseCatalogBattery(ionCatalog(NOTHING)));
+});
+
+test('batteryInput: 入力で解決できる不足は入力を促す文言', () => {
+  assert.equal(
+    decide('lithium_ion', NOTHING, {}).result.message,
+    FILLABLE('「電池の種類と数」「リチウムイオン電池の数」「電力量」')
+  );
+  assert.equal(decide('lithium_ion', NOTHING, { batteryCount: 1, ionCells: 1 }).result.message, FILLABLE('「電力量」'));
+});
+
+test('batteryInput: 無い(null)ときは補わず今の文言', () => {
+  for (const input of [undefined, null]) {
+    assert.equal(
+      decide('lithium_ion', NOTHING, input).result.message,
+      NOT_FILLABLE('「電池の種類と数」「リチウムイオン電池の数」「電力量」')
+    );
+  }
+});
+
+test('batteryInput: 重量・包装方法・材質の不足は補わず今の文言', () => {
+  const noWeight = decide('lithium_ion', {
+    battery: [{ cell_composition: [{ value: 'lithium_ion' }] }], num_batteries: undefined,
+  }, FULL_INPUT);
+  assert.equal(noWeight.result.message, NOT_FILLABLE('「電池の重量」'));
+  const noPackaging = decide('lithium_ion', { lithium_battery: [{}] }, {});
+  assert.equal(noPackaging.result.message, NOT_FILLABLE('「電池の包装方法」「電力量」'));
+  const noComposition = decide('lithium_ion', {
+    ...NOTHING, battery: [{ weight: [{ value: 1, unit: 'grams' }] }],
+  }, FULL_INPUT);
+  assert.equal(
+    noComposition.result.message,
+    NOT_FILLABLE('「電池の材質」「電池の種類と数」「リチウムイオン電池の数」「電力量」')
+  );
+});
+
+test('batteryInput: 金属系と系統不明の lithium は補わず今の文言', () => {
+  for (const composition of ['lithium_metal', 'lithium']) {
+    const { result } = decide(composition, {
+      battery: [{ cell_composition: [{ value: composition }], weight: [{ value: 3, unit: 'grams' }] }],
+      num_batteries: undefined,
+      number_of_lithium_metal_cells: [{ value: 1 }],
+      lithium_battery: [{
+        packaging: [{ value: 'batteries_contained_in_equipment' }],
+        energy_content: [{ value: 1, unit: 'watt_hours' }],
+        weight: [{ value: 0.3, unit: 'grams' }],
+      }],
+    }, FULL_INPUT);
+    assert.equal(result.message, NOT_FILLABLE('「電池の種類と数」'), composition);
+  }
 });

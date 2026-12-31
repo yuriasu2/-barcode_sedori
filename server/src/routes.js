@@ -259,6 +259,47 @@ const SKU_PATTERN = /^[A-Za-z0-9._-]{1,40}$/;
  */
 const FULFILLMENT_CHANNELS = ['DEFAULT', 'AMAZON_JP'];
 
+// batteryInput.energy の単位ごとの範囲。
+const BATTERY_ENERGY_RANGES = {
+  watt_hours: [0.01, 100],
+  milliampere_hour: [1, 30000],
+};
+
+const isPlainObject = (x) => typeof x === 'object' && x !== null && !Array.isArray(x);
+
+/**
+ * dangerousGoods.batteryInput(アプリで入力した電池の値)を検証し、知っているキーだけ返す。
+ * 入力値はログに出さない。
+ * @returns {{ok:true, value:object}|{ok:false, message:string}}
+ */
+function validateBatteryInput(raw) {
+  if (!isPlainObject(raw)) return { ok: false, message: 'dangerousGoods.batteryInputはオブジェクトで指定してください' };
+  const value = {};
+  for (const key of ['batteryCount', 'ionCells']) {
+    const n = raw[key];
+    if (n === undefined || n === null) continue;
+    if (!Number.isInteger(n) || n < 1 || n > 20) {
+      return { ok: false, message: `dangerousGoods.batteryInput.${key}は1〜20の整数で指定してください` };
+    }
+    value[key] = n;
+  }
+  const { energy } = raw;
+  if (energy !== undefined && energy !== null) {
+    if (!isPlainObject(energy) || !Object.keys(BATTERY_ENERGY_RANGES).includes(energy.unit)) {
+      return {
+        ok: false,
+        message: 'dangerousGoods.batteryInput.energy.unitは watt_hours / milliampere_hour のいずれかを指定してください',
+      };
+    }
+    const [min, max] = BATTERY_ENERGY_RANGES[energy.unit];
+    if (!Number.isFinite(energy.value) || energy.value < min || energy.value > max) {
+      return { ok: false, message: `dangerousGoods.batteryInput.energy.valueは${min}〜${max}の数値で指定してください` };
+    }
+    value.energy = { value: energy.value, unit: energy.unit };
+  }
+  return { ok: true, value };
+}
+
 /**
  * POST /api/listings の入力を検証する。
  * @param {object} body リクエストボディ
@@ -311,9 +352,16 @@ function validateListingInput(body) {
     if (cellComposition !== undefined && cellComposition !== null && typeof cellComposition !== 'string') {
       return { ok: false, message: 'dangerousGoods.cellCompositionは文字列で指定してください' };
     }
+    let batteryInput;
+    if (dgRaw.batteryInput !== undefined && dgRaw.batteryInput !== null) {
+      const checked = validateBatteryInput(dgRaw.batteryInput);
+      if (!checked.ok) return checked;
+      batteryInput = checked.value;
+    }
     if (typeof batteriesIncluded === 'boolean') {
       dangerousGoods.batteriesIncluded = batteriesIncluded;
       dangerousGoods.cellComposition = cellComposition;
+      if (batteryInput) dangerousGoods.batteryInput = batteryInput;
     }
   }
 
