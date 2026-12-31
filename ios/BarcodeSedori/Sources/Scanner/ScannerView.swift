@@ -35,8 +35,8 @@ struct ScannerView: UIViewRepresentable {
     var isOCRMode: Bool
     /// true: 検索タブ表示中でカメラを動かす / false: 非表示なのでセッションを止めて電力節約
     var isActive: Bool
-    /// true: 対応機種でメインカメラと超広角を自動で切り替える / false: 対応機種は超広角固定+2倍
-    /// (非対応機種はどちらでも広角固定)
+    /// true: 対応機種でメインカメラと超広角を自動で切り替える / false: 対応機種は1倍のとき超広角+2倍相当
+    /// (非対応機種はどちらでも広角が基準)。拡大中はどちらもiOSの自動選択。
     var isAutoLensSwitchingEnabled: Bool
     /// 読み取り確定から次の読み取りまでのクールダウン秒数(未連携7秒 / 連携済み1秒)。
     var emitCooldown: TimeInterval
@@ -77,6 +77,7 @@ struct ScannerView: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ uiView: ScannerContainerView, coordinator: ()) {
+        uiView.resumeEnclosingScroll()
         uiView.stopSession()
     }
 }
@@ -108,7 +109,7 @@ final class ScannerContainerView: UIView {
     private let isOCRModeBox = BoolBox(false)
 
     /// カメラの自動切り替え設定。SwiftUI側(メインスレッド)から書き込まれ、sessionQueueから読み取る。
-    /// 値が変わったときは、構成済みのセッションのカメラを差し替える。
+    /// 値が変わったときは、構成済みのセッションの倍率だけを設定し直す(カメラは差し替えない)。
     var isAutoLensSwitchingEnabled: Bool {
         get { isAutoLensSwitchingEnabledBox.value }
         set {
@@ -116,7 +117,7 @@ final class ScannerContainerView: UIView {
             isAutoLensSwitchingEnabledBox.value = newValue
             guard oldValue != newValue else { return }
             sessionQueue.async { [weak self] in
-                self?.replaceCaptureInputIfNeeded()
+                self?.applyZoom()
             }
         }
     }
@@ -126,8 +127,6 @@ final class ScannerContainerView: UIView {
     private var previewLayer: AVCaptureVideoPreviewLayer?
     private let metadataOutput = AVCaptureMetadataOutput()
     private let videoDataOutput = AVCaptureVideoDataOutput()
-    /// 超広角を単独で使うときの拡大率(2.0は広角の等倍とほぼ同じ画角)。
-    private static let ultraWideZoomFactor: CGFloat = 2.0
 
     private let sessionQueue = DispatchQueue(label: "com.example.barcodesedori.scanner.session")
     private let videoDataQueue = DispatchQueue(label: "com.example.barcodesedori.scanner.videodata")
@@ -159,6 +158,26 @@ final class ScannerContainerView: UIView {
     /// この矩形はUIレイヤーでの枠描画にも、AVCaptureのrectOfInterest計算にも使う。
     private let scanRectRatio = CGRect(x: 0.1, y: 0.12, width: 0.8, height: 0.32)
 
+    // MARK: - ピンチズーム
+
+    /// 使用中のカメラ。sessionQueue上でのみアクセスする。
+    private var captureDevice: AVCaptureDevice?
+    /// ピントの範囲を拡大中(.none)にしているか。sessionQueue上でのみアクセスする。
+    private var isFocusRangeZoomed = false
+    /// sessionQueueへ渡す最新の表示倍率。
+    private let requestedZoomBox = LatestZoomBox()
+    /// 倍率の上限などの情報。セッション構成後に届く。メインスレッドからのみアクセス。
+    private var zoomLimits: ScannerZoom?
+    /// 現在の表示倍率。メインスレッドからのみアクセス。
+    private var displayZoom: CGFloat = 1
+    /// ピンチ開始時の表示倍率(ピンチ中でなければnil)。
+    private var pinchStartZoom: CGFloat?
+    /// ピンチ中にパンを止めている親のスクロールビュー。
+    private weak var pausedScrollView: UIScrollView?
+    /// 拡大中だけ出す倍率のラベル。
+    private let zoomOverlay = UIView()
+    private let zoomLabel = UILabel()
+
     // MARK: - OCR (Vision)
 
     /// OCR処理のスロットル(0.3秒間隔)
@@ -177,6 +196,7 @@ final class ScannerContainerView: UIView {
         backgroundColor = .black
         setupHighlightLayer()
         setupCooldownOverlay()
+        setupZoom()
     }
 
     required init?(coder: NSCoder) {
@@ -184,6 +204,7 @@ final class ScannerContainerView: UIView {
         backgroundColor = .black
         setupHighlightLayer()
         setupCooldownOverlay()
+        setupZoom()
     }
 
     /// 「あと◯秒」オーバーレイ(中央のピル)を用意する。既定は非表示。
@@ -213,6 +234,89 @@ final class ScannerContainerView: UIView {
             cooldownLabel.leadingAnchor.constraint(equalTo: cooldownOverlay.leadingAnchor, constant: 12),
             cooldownLabel.trailingAnchor.constraint(equalTo: cooldownOverlay.trailingAnchor, constant: -12),
         ])
+    }
+
+    /// ピンチの認識と倍率ラベル(下端の切り替え行を避けた位置のピル)を用意する。
+    private func setupZoom() {
+        let pinch = UIPinchGestureRecognizer(target: self, action: #selector(handlePinch(_:)))
+        pinch.delegate = self
+        addGestureRecognizer(pinch)
+
+        zoomOverlay.backgroundColor = UIColor.black.withAlphaComponent(0.6)
+        zoomOverlay.layer.cornerRadius = 14
+        zoomOverlay.layer.masksToBounds = true
+        zoomOverlay.isHidden = true
+        zoomOverlay.isUserInteractionEnabled = false
+        zoomOverlay.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(zoomOverlay)
+
+        zoomLabel.textColor = .white
+        zoomLabel.textAlignment = .center
+        zoomLabel.font = .monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
+        zoomLabel.translatesAutoresizingMaskIntoConstraints = false
+        zoomOverlay.addSubview(zoomLabel)
+
+        NSLayoutConstraint.activate([
+            zoomOverlay.centerXAnchor.constraint(equalTo: centerXAnchor),
+            zoomOverlay.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -48),
+            zoomLabel.topAnchor.constraint(equalTo: zoomOverlay.topAnchor, constant: 6),
+            zoomLabel.bottomAnchor.constraint(equalTo: zoomOverlay.bottomAnchor, constant: -6),
+            zoomLabel.leadingAnchor.constraint(equalTo: zoomOverlay.leadingAnchor, constant: 12),
+            zoomLabel.trailingAnchor.constraint(equalTo: zoomOverlay.trailingAnchor, constant: -12),
+        ])
+    }
+
+    @objc private func handlePinch(_ pinch: UIPinchGestureRecognizer) {
+        switch pinch.state {
+        case .began:
+            guard isActiveState, zoomLimits != nil else { return }
+            pinchStartZoom = displayZoom
+            pauseEnclosingScroll()
+        case .changed:
+            guard isActiveState, let zoomLimits, let pinchStartZoom else { return }
+            setDisplayZoom(zoomLimits.clampedDisplayZoom(pinchStartZoom * pinch.scale))
+        case .ended, .cancelled, .failed:
+            pinchStartZoom = nil
+            resumeEnclosingScroll()
+        default:
+            break
+        }
+    }
+
+    /// 表示倍率を更新し、ラベルに反映してカメラへ適用する(メインスレッドで呼ぶ)。
+    private func setDisplayZoom(_ zoom: CGFloat) {
+        guard zoom != displayZoom else { return }
+        displayZoom = zoom
+        zoomOverlay.isHidden = zoom <= 1
+        zoomLabel.text = ScannerZoom.label(forDisplayZoom: zoom)
+        zoomLabel.accessibilityLabel = ScannerZoom.accessibilityLabel(forDisplayZoom: zoom)
+
+        // 適用待ちがあれば値の更新だけにして、処理を溜めない。
+        if requestedZoomBox.store(zoom) {
+            sessionQueue.async { [weak self] in
+                self?.applyZoom()
+            }
+        }
+    }
+
+    /// 画面全体がScrollViewのため、ピンチ中は親のパンを止める。
+    private func pauseEnclosingScroll() {
+        var ancestor = superview
+        while let view = ancestor {
+            if let scrollView = view as? UIScrollView {
+                guard scrollView.panGestureRecognizer.isEnabled else { return }
+                scrollView.panGestureRecognizer.isEnabled = false
+                pausedScrollView = scrollView
+                return
+            }
+            ancestor = view.superview
+        }
+    }
+
+    /// pauseEnclosingScrollで止めたパンを戻す(止めていなければ何もしない)。
+    fileprivate func resumeEnclosingScroll() {
+        pausedScrollView?.panGestureRecognizer.isEnabled = true
+        pausedScrollView = nil
     }
 
     /// クールダウン残り秒数のオーバーレイを表示し、残り時間後に自動で消す(メインスレッドで呼ぶ)。
@@ -296,6 +400,7 @@ final class ScannerContainerView: UIView {
                 if !self.captureSession.isRunning {
                     self.captureSession.startRunning()
                 }
+                self.applyZoom()
             }
         }
     }
@@ -317,6 +422,10 @@ final class ScannerContainerView: UIView {
         if active {
             startSession()
         } else {
+            // カメラを止めるときは1倍へ戻す(読み取りやOCR切り替えでは戻さない)。
+            pinchStartZoom = nil
+            resumeEnclosingScroll()
+            setDisplayZoom(1)
             stopSession()
         }
     }
@@ -358,7 +467,15 @@ final class ScannerContainerView: UIView {
         captureSession.commitConfiguration()
 
         // プリセットの適用で倍率が戻らないよう、構成の確定後に設定する。
-        configureZoom(for: device)
+        captureDevice = device
+        configureAutoSwitching(for: device)
+        applyZoom()
+
+        // ピンチで使う上限の情報をメインへ渡す。
+        let zoom = makeZoom(for: device)
+        DispatchQueue.main.async { [weak self] in
+            self?.zoomLimits = zoom
+        }
 
         DispatchQueue.main.async { [weak self] in
             self?.attachPreviewLayerIfNeeded()
@@ -366,96 +483,56 @@ final class ScannerContainerView: UIView {
         }
     }
 
-    /// 読み取るシンボロジーを設定する。初回構成と入力の差し替えで共通。
+    /// 読み取るシンボロジーを設定する。
     private func configureMetadataObjectTypes() {
         metadataOutput.metadataObjectTypes = [.ean13, .ean8].filter {
             metadataOutput.availableMetadataObjectTypes.contains($0)
         }
     }
 
-    /// 設定の変更に合わせて、構成済みセッションのカメラ入力だけを差し替える(sessionQueue上で呼ぶ)。
-    /// 未構成なら何もしない(次の startSession で反映される)。
-    private func replaceCaptureInputIfNeeded() {
-        guard
-            let oldInput = captureSession.inputs.compactMap({ $0 as? AVCaptureDeviceInput }).first,
-            let newDevice = makeCaptureDevice(),
-            newDevice.uniqueID != oldInput.device.uniqueID,
-            let newInput = try? AVCaptureDeviceInput(device: newDevice)
-        else { return }
-
-        captureSession.beginConfiguration()
-        captureSession.removeInput(oldInput)
-        let device: AVCaptureDevice
-        if captureSession.canAddInput(newInput) {
-            captureSession.addInput(newInput)
-            device = newDevice
-        } else {
-            // 新しい入力を足せなければ元へ戻す。
-            captureSession.addInput(oldInput)
-            device = oldInput.device
-        }
-        configureFocus(for: device)
-        captureSession.commitConfiguration()
-
-        // 入力の差し替えで消える場合に備えて設定し直す。
-        configureMetadataObjectTypes()
-        configureZoom(for: device)
-
-        DispatchQueue.main.async { [weak self] in
-            self?.updateRectOfInterest()
-        }
-    }
-
-    /// スキャンに使う背面カメラを選ぶ。
+    /// スキャンに使う背面カメラを選ぶ(上から順に、取得できたもの)。
     ///
-    /// 対応機種(ScannerCameraSupport)では、設定「カメラの自動切り替え」で次のように変わる。
-    /// - オフ(既定): 超広角(.builtInUltraWideCamera)固定+2倍。近いバーコードに合焦する。
-    ///   30cmほど離すと読みにくい(2026-12-28、iPhone 17 Pro Max実機で確認)ため、
-    ///   離れて読むにはオンにする。
-    /// - オン: 超広角と広角をまとめた仮想デバイス(.builtInDualWideCamera)を使い、
-    ///   近くは超広角、離れたら広角へiOSに自動で切り替えさせる。
-    /// 非対応機種は広角固定・等倍。対象のカメラを取得できないときも広角にする。
+    /// ピンチで拡大している間に入力を差し替えずに済むよう、複数のレンズをまとめた仮想デバイスを使う。
+    /// - 超広角がオートフォーカスできる機種(ScannerCameraSupport): 3眼 → 超広角+広角 → 広角。
+    /// - それ以外(固定焦点の超広角を避ける): 広角+望遠 → 広角。
+    /// 設定「カメラの自動切り替え」ではカメラを変えず、1倍の基準の倍率だけを変える(ScannerZoom)。
+    /// - オフ(既定): 切り替え倍率のすぐ下にして、1倍は超広角にする。近いバーコードに合焦する。
+    ///   30cmほど離すと読みにくい(2026-12-28、iPhone 17 Pro Max実機で超広角固定+2倍のときに確認)。
+    /// - オン: 切り替え倍率に合わせ、近くは超広角、離れたら広角へiOSに自動で切り替えさせる。
     private func makeCaptureDevice() -> AVCaptureDevice? {
-        if ScannerCameraSupport.supportsAutoLensSwitching {
-            let type: AVCaptureDevice.DeviceType = isAutoLensSwitchingEnabled
-                ? .builtInDualWideCamera
-                : .builtInUltraWideCamera
+        let types: [AVCaptureDevice.DeviceType] = ScannerCameraSupport.supportsAutoLensSwitching
+            ? [.builtInTripleCamera, .builtInDualWideCamera, .builtInWideAngleCamera]
+            : [.builtInDualCamera, .builtInWideAngleCamera]
+        for type in types {
             if let device = AVCaptureDevice.default(type, for: .video, position: .back) {
                 return device
             }
         }
-        return AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
+        return nil
     }
 
-    /// 使うカメラに応じて倍率を設定する(単眼の広角には触れない)。
-    /// - 超広角単独: ultraWideZoomFactor に拡大する。
-    /// - 仮想デバイス: 画角を合わせ、自動切り替えを有効にする。
-    private func configureZoom(for device: AVCaptureDevice) {
-        if device.deviceType == .builtInUltraWideCamera {
-            applyUltraWideZoom(to: device)
-        } else {
-            configureAutoSwitching(for: device)
+    /// 使用中のカメラと設定から、倍率の計算に使う値を作る(sessionQueue上で呼ぶ)。
+    private func makeZoom(for device: AVCaptureDevice) -> ScannerZoom {
+        let kind: ScannerCameraKind
+        switch device.deviceType {
+        case .builtInTripleCamera: kind = .triple
+        case .builtInDualWideCamera: kind = .dualWide
+        case .builtInDualCamera: kind = .dual
+        default: kind = .wide
         }
-    }
-
-    private func applyUltraWideZoom(to device: AVCaptureDevice) {
-        do {
-            try device.lockForConfiguration()
-        } catch {
-            return
-        }
-        defer { device.unlockForConfiguration() }
-
-        device.videoZoomFactor = min(
-            max(Self.ultraWideZoomFactor, device.minAvailableVideoZoomFactor),
-            device.maxAvailableVideoZoomFactor
+        return ScannerZoom(
+            kind: kind,
+            switchOverFactors: device.virtualDeviceSwitchOverVideoZoomFactors.map { CGFloat(truncating: $0) },
+            minDeviceFactor: device.minAvailableVideoZoomFactor,
+            maxDeviceFactor: device.maxAvailableVideoZoomFactor,
+            isAutoLensSwitchingEnabled: isAutoLensSwitchingEnabled
         )
     }
 
-    /// 仮想デバイスを使うときだけ、画角と自動切り替えを設定する。
+    /// 仮想デバイスでは、どのレンズを使うかの判断をiOSに任せる(sessionQueue上で呼ぶ)。
     private func configureAutoSwitching(for device: AVCaptureDevice) {
         guard device.isVirtualDevice,
-              let switchOver = device.virtualDeviceSwitchOverVideoZoomFactors.first else { return }
+              device.primaryConstituentDeviceSwitchingBehavior != .unsupported else { return }
         do {
             try device.lockForConfiguration()
         } catch {
@@ -463,20 +540,42 @@ final class ScannerContainerView: UIView {
         }
         defer { device.unlockForConfiguration() }
 
-        // 仮想デバイスの倍率1.0は超広角の画角になるため、最初の切り替え倍率(=広角の等倍)に合わせる。
-        let factor = CGFloat(truncating: switchOver)
-        device.videoZoomFactor = min(
-            max(factor, device.minAvailableVideoZoomFactor),
-            device.maxAvailableVideoZoomFactor
-        )
-        // 被写体が近いときに超広角へ切り替える判断はiOSに任せる。
         device.setPrimaryConstituentDeviceSwitchingBehavior(.auto, restrictedSwitchingBehaviorConditions: [])
+    }
+
+    /// 最新の表示倍率と設定を、カメラの倍率とピントの範囲に反映する(sessionQueue上で呼ぶ)。
+    /// 未構成なら何もしない(構成後とセッション開始時に改めて呼ばれる)。
+    private func applyZoom() {
+        // 次の適用を積めるように、カメラの有無にかかわらず先に取り出す。
+        let requested = requestedZoomBox.take()
+        guard let device = captureDevice else { return }
+        let zoom = makeZoom(for: device)
+        let display = zoom.clampedDisplayZoom(requested)
+        do {
+            try device.lockForConfiguration()
+        } catch {
+            return
+        }
+        defer { device.unlockForConfiguration() }
+
+        device.videoZoomFactor = zoom.deviceFactor(forDisplayZoom: display)
+
+        // 拡大中は遠くにも合わせられるようにする。境目をまたいだときだけ変更する。
+        let isZoomed = display > 1
+        guard isZoomed != isFocusRangeZoomed else { return }
+        isFocusRangeZoomed = isZoomed
+        guard device.isAutoFocusRangeRestrictionSupported else { return }
+        device.autoFocusRangeRestriction = isZoomed ? AVCaptureDevice.AutoFocusRangeRestriction.none : .near
+        // 範囲の変更はfocusModeを設定し直すと反映される(Appleの仕様)。
+        if device.isFocusModeSupported(.continuousAutoFocus) {
+            device.focusMode = .continuousAutoFocus
+        }
     }
 
     /// バーコードスキャン向けにオートフォーカスを設定する。
     /// 遠景を探しに行かせず(.near)、動画向けの緩慢な合焦(smooth AF)もやめることで、
     /// 近距離の被写体へ素早く確実に合焦させる。
-    /// 超広角・仮想デバイス・広角のいずれにも同じ設定を使う。
+    /// どのカメラにも同じ設定を使う。拡大中のピントの範囲はapplyZoomで変える。
     private func configureFocus(for device: AVCaptureDevice) {
         do {
             try device.lockForConfiguration()
@@ -628,6 +727,18 @@ final class ScannerContainerView: UIView {
         }
 
         onScan?(ScannedBarcode(code: code, symbology: symbology))
+    }
+}
+
+// MARK: - UIGestureRecognizerDelegate (ピンチ)
+
+extension ScannerContainerView: UIGestureRecognizerDelegate {
+    /// 親のScrollViewのパンが先に始まっていてもピンチを認識できるようにする。
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        true
     }
 }
 
@@ -785,5 +896,30 @@ final class BoolBox {
             _value = newValue
             lock.unlock()
         }
+    }
+}
+
+/// メインスレッドから最新の表示倍率だけをsessionQueueへ渡すためのロック付きの箱。
+final class LatestZoomBox {
+    private let lock = NSLock()
+    private var value: CGFloat = 1
+    private var isPending = false
+
+    /// 値を更新する。適用の処理を新しく積む必要があるときだけtrue。
+    func store(_ newValue: CGFloat) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        value = newValue
+        guard !isPending else { return false }
+        isPending = true
+        return true
+    }
+
+    /// 最新の値を読み、次の適用を積めるようにする。
+    func take() -> CGFloat {
+        lock.lock()
+        defer { lock.unlock() }
+        isPending = false
+        return value
     }
 }

@@ -307,7 +307,7 @@ final class SettingsStore: ObservableObject {
     }
 
     /// スキャン時にメインカメラ(広角)と超広角を自動で切り替えるか。既定はfalse
-    /// (対応機種は超広角固定+2倍)。対応機種かどうかは ScannerCameraSupport で判定する(非対応機種は広角固定)。
+    /// (対応機種の1倍は超広角+2倍相当。ピンチで拡大中は設定によらずiOSが選ぶ)。対応機種かどうかは ScannerCameraSupport で判定する(非対応機種の1倍は広角)。
     @Published var autoLensSwitchingEnabled: Bool {
         didSet {
             defaults.set(autoLensSwitchingEnabled, forKey: Keys.autoLensSwitchingEnabled)
