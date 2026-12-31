@@ -186,19 +186,7 @@ final class PurchaseFormViewModel: ObservableObject {
 
     /// 入力欄の下の注記。
     var dgNote: String? {
-        var notes: [String] = []
-        if dgSelection.filledFromCatalog, let info = dgInfo,
-           let choice = dgSelection.choice, choice != .noBattery,
-           choice == BatteryDeclaration.catalogChoice(from: info),
-           // 材質が登録に無く空のままのときは「入れました」と言わない。
-           choice != .included
-            || (dgSelection.composition != nil && dgSelection.composition == info.battery?.composition) {
-            notes.append(BatteryDeclaration.filledFromCatalogNote)
-        }
-        if dgIsIncludedLithium {
-            notes.append(BatteryDeclaration.lithiumNote)
-        }
-        return notes.isEmpty ? nil : notes.joined()
+        BatteryDeclaration.note(selection: dgSelection, info: dgInfo)
     }
 
     /// 「なし」を選んでいるのにカタログでは電池を使う商品のときの注意。
@@ -1298,7 +1286,7 @@ struct PurchaseFormView: View {
     private var batteryInputRows: some View {
         let fields = viewModel.dgInputFields
         if !fields.isEmpty {
-            Text("Amazonに登録がない項目です。本体や説明書の表示を見て入力してください。")
+            Text(BatteryDeclaration.missingInputNote)
                 .font(.footnote)
                 .foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

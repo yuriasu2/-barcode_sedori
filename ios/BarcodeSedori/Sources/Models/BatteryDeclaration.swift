@@ -51,7 +51,10 @@ enum BatteryDeclaration {
     static let notRegisteredMessage = "Amazonに電池の情報が登録されていないため、アプリからFBA出品できません。セラーセントラルから出品してください。"
     static let unsupportedKindMessage = "この種類の電池はアプリからFBA出品できません。セラーセントラルから出品してください。"
     static let bulkConfirmMessage = "仕入れ内容を開いて電池の情報を確認してください。"
-    static let filledFromCatalogNote = "Amazonの登録情報から入れました。実物と違うときは直してください。"
+    static let filledFromCatalogNote = "上記はAmazonの商品情報から入力しました。実物と違うときは直してください。"
+    /// リチウムは登録値を送り、アプリでは直せないため、別の文にする。
+    static let lithiumSourceNote = "上記はAmazonの商品情報です。実物と違うときは、セラーセントラルから出品してください。"
+    static let missingInputNote = "情報がない項目は、本体や説明書を見て下に入力してください。"
     static let lithiumNote = "リチウム電池の商品は、Amazonで危険物に分類されることがあり、納品先が限られる場合があります。"
     static let catalogUsesBatteryNote = "Amazonの登録では電池を使う商品です。「なし」のままではアプリからFBA出品できません。"
     static let fetchFailedMessage = "Amazonから電池の情報を取得できませんでした。時間をおいてもう一度お試しください。"
@@ -163,6 +166,23 @@ enum BatteryDeclaration {
             result.filledFromCatalog = true
         }
         return result
+    }
+
+    /// 入力欄の下の注記。出すものが無ければnil。
+    static func note(selection: BatterySelection, info: DangerousGoodsInfo?) -> String? {
+        var notes: [String] = []
+        let composition = selection.composition
+        // 材質が登録に無い・登録と違うときは、Amazonの情報とは言わない。
+        let matchesComposition = composition != nil && composition == info?.battery?.composition
+        if selection.choice == .included, isLithium(composition) {
+            if matchesComposition { notes.append(lithiumSourceNote) }
+            notes.append(lithiumNote)
+        } else if selection.filledFromCatalog, let info,
+                  let choice = selection.choice, choice != .noBattery, choice == catalogChoice(from: info),
+                  choice != .included || matchesComposition {
+            notes.append(filledFromCatalogNote)
+        }
+        return notes.isEmpty ? nil : notes.joined()
     }
 
     /// 利用者の入力が要るか(付属・別売りが未確認、または付属で材質なし)。

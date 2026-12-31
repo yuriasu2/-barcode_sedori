@@ -279,6 +279,26 @@ struct BatteryDeclarationTests {
         check(apply(info(), legacy, new: false).choice == nil, "カタログに情報が無ければ未確認のまま")
         check(apply(ion, legacy, new: false, batteryTouched: true).choice == nil, "触った未確認は上書きしない")
 
+        // 注記
+        let dryInfo = info(required: true, battery(included: true, composition: "alkaline", kind: "dry"))
+        let dryNote = "上記はAmazonの商品情報から入力しました。実物と違うときは直してください。"
+        let lithiumSource = "上記はAmazonの商品情報です。実物と違うときは、セラーセントラルから出品してください。"
+        func note(_ choice: BatteryChoice?, _ composition: String?, _ filled: Bool, _ i: DangerousGoodsInfo?) -> String? {
+            var s = BatterySelection(hazmat: "none", choice: choice, composition: composition)
+            s.filledFromCatalog = filled
+            return B.note(selection: s, info: i)
+        }
+        check(note(.included, "alkaline", true, dryInfo) == dryNote, "乾電池の注記")
+        check(note(.included, "alkaline", false, dryInfo) == nil, "乾電池の編集では出さない")
+        check(note(.included, "manganese", true, dryInfo) == nil, "材質を変えたら出さない")
+        check(note(.separate, nil, true, info(required: true, battery(included: false))) == dryNote, "別売りの注記")
+        check(note(.included, nil, true, info(required: true, battery(included: true))) == nil, "材質が空なら出さない")
+        check(note(.included, "lithium_ion", true, ion) == lithiumSource + B.lithiumNote, "リチウムは直すよう言わない")
+        check(note(.included, "lithium_ion", false, ion) == lithiumSource + B.lithiumNote, "リチウムは編集でも出す")
+        check(note(.included, "lithium_ion", false, nil) == B.lithiumNote, "取得前は危険物の注意だけ")
+        check(note(.included, "lithium_polymer", true, ion) == B.lithiumNote, "登録と違う材質は危険物の注意だけ")
+        check(note(.noBattery, nil, true, info()) == nil, "電池なしは出さない")
+
         if failures > 0 { exit(1) }
     }
 }
