@@ -171,22 +171,29 @@ struct ListingSubmissionRequest: Codable {
     let dangerousGoods: DangerousGoodsDeclaration?
 }
 
-/// 危険物・電池の申告値。サーバーへは 'none'/'applicable'、'none'/'required' で送る。
-/// 「あり」側はアプリからFBA出品できない(サーバーも422で拒否する)。
+/// 危険物・電池の申告値。サーバーへは 'none'/'applicable'、'none'/'required' と、電池の付属の有無・材質で送る。
+/// アプリから出品できるかはBatteryDeclarationが判定する。
 struct DangerousGoodsDeclaration: Codable, Equatable {
     let hazmat: String
     let batteries: String
+    /// 電池が付属・内蔵されるか。nil=「電池あり」で付属か別売りか未確認(送信時はキーごと省略)。
+    let batteriesIncluded: Bool?
+    /// 付属する電池の材質(付属のときだけ)。nilはキーごと省略。
+    let cellComposition: String?
 
     /// 既定(危険物に該当しない・電池なし)。旧データ(未保存=nil)もこの扱い。
     static let none = DangerousGoodsDeclaration(hazmat: "none", batteries: "none")
 
     /// 保存済みの選択値(nil=旧データ)から申告値を作る。
-    init(hazmat: String?, batteries: String?) {
+    init(hazmat: String?, batteries: String?, batteriesIncluded: Bool? = nil, cellComposition: String? = nil) {
         self.hazmat = hazmat == "applicable" ? "applicable" : "none"
         self.batteries = batteries == "required" ? "required" : "none"
+        let included = self.batteries == "required" ? batteriesIncluded : false
+        self.batteriesIncluded = included
+        self.cellComposition = included == true ? cellComposition : nil
     }
 
-    /// 電池・危険物のどちらかがありか(ありならアプリからFBA出品できない)。
+    /// 電池・危険物のどちらかがありか。
     var hasDangerousGoods: Bool { hazmat == "applicable" || batteries == "required" }
 
     static let unsupportedMessage = "電池・危険物を含む商品はアプリからFBA出品できません。セラーセントラルから出品してください。"
@@ -216,6 +223,23 @@ struct DangerousGoodsInfo: Codable, Equatable {
     let productType: String?
     /// 電池を使いがちなカテゴリで情報が無いときtrue(「確認してください」を出す)。
     let caution: Bool
+    /// 電池の詳しい情報。古いサーバーの応答には無いためnil。
+    var battery: BatteryInfo?
+}
+
+/// GET /api/listings/dangerous-goods の battery。
+struct BatteryInfo: Codable, Equatable {
+    let included: Bool?
+    let composition: String?
+    /// "dry" | "lithium" | "unsupported" | nil。
+    let kind: String?
+    let weightGrams: Double?
+    let energyWh: Double?
+    let packaging: String?
+    /// カタログに足りない項目名(日本語)。
+    let missing: [String]
+    /// 電池そのものが商品か。
+    let isBatteryProduct: Bool
 }
 
 /// POST /api/listings レスポンス(SP-API putListingsItem応答の透過)。

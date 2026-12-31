@@ -67,7 +67,7 @@ Android 版は段階5 まで実装済みです(検索・バーコードと OCR �
 ### Amazon への出品(Pro かつ要連携)
 
 - 出品制限の事前チェック(`GET /api/listings/restrictions`)。iOS は検索結果・商品詳細・仕入れフォームで、許可申請が必要な商品にだけ警告マークを出す(仕入れフォームでは押すと解除申請ページを開き、確認に失敗したときは「再確認」を出す)。
-- 単品出品と一括出品(進捗表示付き)。Listings Items API の `putListingsItem` を `LISTING_OFFER_ONLY` で呼ぶ(`POST /api/listings`)。FBA は `AMAZON_JP`、自己発送は `DEFAULT`。納品プランの作成はセラーセントラルで行う。FBA出品には危険物規制・電池の申告(仕入れフォームの「危険物・電池(FBA)」。既定は該当しない・なし)を送り、「あり」の商品はアプリから出品できずセラーセントラルへ案内する。
+- 単品出品と一括出品(進捗表示付き)。Listings Items API の `putListingsItem` を `LISTING_OFFER_ONLY` で呼ぶ(`POST /api/listings`)。FBA は `AMAZON_JP`、自己発送は `DEFAULT`。納品プランの作成はセラーセントラルで行う。FBA出品には危険物規制・電池の申告を送る。iOS は Amazon のカタログ情報から電池の有無(なし・別売り・付属/内蔵)と材質を自動で入れ、電池入り商品もアプリから FBA 出品できる。危険物に該当する商品、電池そのものの商品、必要な情報がカタログに足りないリチウム電池の商品などは、理由を表示してセラーセントラルを案内する。Android は「あり」の商品をアプリから出品できない(未対応)。
 - 一括出品が全件成功したときがレビュー依頼の主トリガー。
 
 ### 無料枠・広告・課金まわり
@@ -386,7 +386,7 @@ swiftc -parse-as-library -module-cache-path /tmp/sellerlens-swift-cache \
 /tmp/sellerlens-billing-client-tests
 ```
 
-テストは `AdaptiveBannerLayout`、`BillingClient`、`BrandAndReleaseDate`、`DangerousGoods`、`EntitlementRestore`、`GraphArchive`、`GraphFetchPolicy`、`HistoryChunkStorage`、`ListingAutoFillFallback`、`OcrCodeExtractor`、`OcrQuota`、`PriceSnapshot`、`ProductCodeNormalizer`、`ReviewPromptPolicy`、`SpApiAuthorizationCallback` の15本です。各ファイルの先頭コメントに実行コマンドがあるものと、上記のようにソースを自分で組み合わせるものがあります(`@main` を持つものは `-parse-as-library` が必要)。
+テストは `AdaptiveBannerLayout`、`BatteryDeclaration`、`BillingClient`、`BrandAndReleaseDate`、`DangerousGoods`、`EntitlementRestore`、`GraphArchive`、`GraphFetchPolicy`、`HistoryChunkStorage`、`ListingAutoFillFallback`、`OcrCodeExtractor`、`OcrQuota`、`PriceSnapshot`、`ProductCodeNormalizer`、`ReviewPromptPolicy`、`SpApiAuthorizationCallback` の16本です。各ファイルの先頭コメントに実行コマンドがあるものと、上記のようにソースを自分で組み合わせるものがあります(`@main` を持つものは `-parse-as-library` が必要)。
 
 ## リリース手順
 
@@ -540,6 +540,7 @@ LP(sellira.jp、プライバシーポリシー、お知らせページ、お問�
 
 新しいものを上に追記します(日付、1〜2行)。
 
+- 2026-12-31: 電池入り商品の FBA 出品に対応(iOS・サーバー)。カタログから電池の有無と材質を自動で入れ、リチウムは重量・電力量などもカタログの値を送る。仕入れ内容の「危険物・電池」は1行の要約にし、タップで開く。Amazon の検査モードでは有効、実際の出品は未確認。**サーバーは本番未反映・iOS は未配信**、Android 未対応。設計は `docs/superpowers/specs/2026-12-31-fba-battery-listing-design.md`。
 - 2026-12-31: iOS 1.0.6 (33) を TestFlight へアップロード(仕入れ内容を開いたときの価格の自動取得、ブランドと発売日、カートの印 `㋕`、仕入れ内容の行間。実機は未確認)。
 - 2026-12-31: `/api/search` に `brand` を追加したサーバーを本番デプロイ(Worker Version `d442f454`、戻す場合の直前の版は `df47fb9e`)。
 - 2026-12-31: 商品詳細と仕入れ内容にブランドと発売日を追加し「参考価格」を「定価」に改名、価格カードにカートの印 `㋕`、仕入れ内容の行の高さを44に(iOS。ブランドはサーバーの `brand` を使う。Android 未対応、App Store 未提出)。

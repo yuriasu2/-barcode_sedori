@@ -17,6 +17,7 @@ const keepaCoalesce = require('./keepaCoalesce');
 const ipRateLimit = require('./ipRateLimit');
 const admobSsv = require('./admobSsv');
 const listings = require('./spapi/listings');
+const batteryDeclaration = require('./batteryDeclaration');
 const billing = require('./billing/service');
 const spapiClient = require('./spapi/client');
 
@@ -301,6 +302,19 @@ function validateListingInput(body) {
       return { ok: false, message: 'dangerousGoods.batteriesは none / required のいずれかを指定してください' };
     }
     dangerousGoods = { hazmat, batteries };
+
+    // 電池の申告(任意)。batteriesIncludedを送らないアプリには従来どおりの動きをする。
+    const { batteriesIncluded, cellComposition } = dgRaw;
+    if (batteriesIncluded !== undefined && batteriesIncluded !== null && typeof batteriesIncluded !== 'boolean') {
+      return { ok: false, message: 'dangerousGoods.batteriesIncludedは true / false で指定してください' };
+    }
+    if (cellComposition !== undefined && cellComposition !== null && typeof cellComposition !== 'string') {
+      return { ok: false, message: 'dangerousGoods.cellCompositionは文字列で指定してください' };
+    }
+    if (typeof batteriesIncluded === 'boolean') {
+      dangerousGoods.batteriesIncluded = batteriesIncluded;
+      dangerousGoods.cellComposition = cellComposition;
+    }
   }
 
   return { ok: true, value: { asin, sku, conditionType, price, quantity, conditionNote, fulfillmentChannel, dangerousGoods } };
@@ -311,12 +325,21 @@ function validateListingInput(body) {
 const DANGEROUS_GOODS_CACHE_TTL_MS = 60 * 60 * 1000;
 const dangerousGoodsCache = new Map();
 
+// 返す値は内部用(details を含む)。応答には toPublicDangerousGoods を通す。
 async function lookupDangerousGoods(asin, credentials) {
   const hit = dangerousGoodsCache.get(asin);
   if (hit && hit.expiresAt > Date.now()) return hit.value;
-  const value = summarizeDangerousGoods(await pricing.getCatalogItemDangerousGoods(asin, credentials));
+  const response = await pricing.getCatalogItemDangerousGoods(asin, credentials);
+  const value = {
+    ...summarizeDangerousGoods(response),
+    details: batteryDeclaration.parseCatalogBattery(response),
+  };
   dangerousGoodsCache.set(asin, { value, expiresAt: Date.now() + DANGEROUS_GOODS_CACHE_TTL_MS });
   return value;
+}
+
+function toPublicDangerousGoods({ details, ...summary }) {
+  return { ...summary, battery: batteryDeclaration.publicBattery(details) };
 }
 
 const DANGEROUS_GOODS_CATALOG_MESSAGE =
@@ -388,8 +411,9 @@ function summarizeDangerousGoods(response) {
  * (FBA在庫は納品数で決まるため。DEFAULT(自己発送)は従来通りquantity付き)。
  * @param {{asin:string, conditionType:string, price:number, quantity:number, conditionNote:string, fulfillmentChannel:string}} input
  * @param {string} marketplaceId
+ * @param {object} [declaration] 電池の申告(batteriesIncludedを送るアプリのみ)
  */
-function buildListingItemBody(input, marketplaceId) {
+function buildListingItemBody(input, marketplaceId, declaration) {
   const fulfillmentAvailability =
     input.fulfillmentChannel === 'AMAZON_JP'
       ? [{ fulfillment_channel_code: 'AMAZON_JP' }]
@@ -417,7 +441,10 @@ function buildListingItemBody(input, marketplaceId) {
     attributes.supplier_declared_dg_hz_regulation = [
       { value: 'not_applicable', marketplace_id: marketplaceId },
     ];
-    attributes.batteries_required = [{ value: false, marketplace_id: marketplaceId }];
+    Object.assign(
+      attributes,
+      batteryDeclaration.buildBatteryAttributes(declaration || { type: 'none' }, marketplaceId)
+    );
   }
   return {
     productType: 'PRODUCT',
@@ -1816,7 +1843,7 @@ router.get('/api/listings/dangerous-goods', async (req, res) => {
   if (!credentials) return;
 
   try {
-    res.json(await lookupDangerousGoods(asin, credentials));
+    res.json(toPublicDangerousGoods(await lookupDangerousGoods(asin, credentials)));
   } catch (err) {
     console.error(`[listings:dangerous-goods] asin=${asin} failed:`, err.message);
     res.status(502).json({ error: 'dangerous_goods_failed', message: err.message });
@@ -1835,10 +1862,13 @@ router.post('/api/listings', async (req, res) => {
   }
   const input = validated.value;
 
-  // 電池・危険物ありのFBA出品は、申告に必要な追加情報をアプリから送れないためAmazonへ送らず止める。
+  const isFbaDeclared = input.fulfillmentChannel === 'AMAZON_JP' && Boolean(input.dangerousGoods);
+  const hasBatteryDeclaration = isFbaDeclared && typeof input.dangerousGoods.batteriesIncluded === 'boolean';
+
+  // 電池の申告が無いアプリからの電池・危険物ありのFBA出品は、追加情報が無いためAmazonへ送らず止める。
   if (
-    input.fulfillmentChannel === 'AMAZON_JP' &&
-    input.dangerousGoods &&
+    isFbaDeclared &&
+    !hasBatteryDeclaration &&
     (input.dangerousGoods.hazmat === 'applicable' || input.dangerousGoods.batteries === 'required')
   ) {
     return res.status(422).json({
@@ -1849,7 +1879,7 @@ router.post('/api/listings', async (req, res) => {
 
   // アプリが「なし」で保存していても(カタログ確認の完了前に保存した等)、Amazonのカタログが
   // 電池・危険物ありと言う商品はここで止める。カタログ取得に失敗したときは従来どおり進める。
-  if (input.fulfillmentChannel === 'AMAZON_JP' && input.dangerousGoods) {
+  if (isFbaDeclared && !hasBatteryDeclaration) {
     try {
       const dg = await lookupDangerousGoods(input.asin, credentials);
       if (dg.batteriesRequired === true || dg.hazmat === 'applicable') {
@@ -1863,8 +1893,27 @@ router.post('/api/listings', async (req, res) => {
     }
   }
 
+  // 電池の申告があるFBA出品は、カタログと突き合わせて可否と送る内容を決める。
+  let declaration;
+  if (hasBatteryDeclaration) {
+    let catalog = null;
+    // 申告が危険物該当なら、カタログを取得するまでもなく止まる。
+    if (input.dangerousGoods.hazmat !== 'applicable') {
+      try {
+        catalog = await lookupDangerousGoods(input.asin, credentials);
+      } catch (err) {
+        console.error(`[listings:dg-precheck] asin=${input.asin} failed:`, err.message);
+      }
+    }
+    const decision = batteryDeclaration.decideDeclaration(input.dangerousGoods, catalog);
+    if (!decision.ok) {
+      return res.status(422).json({ error: 'dangerous_goods_unsupported', message: decision.message });
+    }
+    declaration = decision.declaration;
+  }
+
   try {
-    const body = buildListingItemBody(input, spapiClient.getMarketplaceId());
+    const body = buildListingItemBody(input, spapiClient.getMarketplaceId(), declaration);
     const response = await listings.putListingsItem({
       sellerId: credentials.sellerId,
       sku: input.sku,

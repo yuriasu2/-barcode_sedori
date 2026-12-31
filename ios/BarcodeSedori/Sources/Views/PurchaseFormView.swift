@@ -100,16 +100,108 @@ final class PurchaseFormViewModel: ObservableObject {
             startFeesFetch()
         }
     }
-    /// FBA出品時の危険物規制の申告('none' | 'applicable')。FBAトグルONのときだけ画面に出す。
-    /// 新規追加時はカタログ情報(onAppearで取得)から既定を決め、取得前・失敗時は'none'。
-    @Published var dgHazmat: String
-    /// FBA出品時の電池の申告('none' | 'required')。
-    @Published var dgBatteries: String
-    /// 「電池・危険物に該当しないか確認してください」の注意を出すか(新規追加時のカタログ確認結果)。
+    /// FBA出品時の危険物・電池の選択。FBAトグルONのときだけ画面に出す。
+    /// 新規追加時はカタログ情報(onAppearで取得)から既定を決め、取得前・失敗時は「危険物に該当しない・電池なし」。
+    @Published private(set) var dgSelection: BatterySelection
+    /// 「電池・危険物に該当しないか確認してください」の注意を出すか(カタログ確認結果)。
     @Published private(set) var dgShowsCaution = false
-    /// どちらかが「あり」か。ありならアプリからFBA出品できない(保存は可能)。
-    var dgBlocksFbaListing: Bool {
-        useFba && DangerousGoodsDeclaration(hazmat: dgHazmat, batteries: dgBatteries).hasDangerousGoods
+    /// 入力欄を開いているか。
+    @Published private(set) var dgExpanded = false
+    /// 取得したカタログ情報。取得前・失敗時はnil。
+    @Published private(set) var dgInfo: DangerousGoodsInfo?
+    /// カタログの取得を終えたか(失敗を含む)。
+    @Published private(set) var dgCatalogChecked = false
+    private var hasStartedDgCheck = false
+    private var dgHazmatTouched = false
+    private var dgBatteryTouched = false
+    /// 利用者が自分で閉じたら、以後は勝手に開かない。
+    private var dgCollapsedByUser = false
+
+    var dgSummary: String {
+        BatteryDeclaration.summary(
+            hazmat: dgSelection.hazmat, choice: dgSelection.choice, composition: dgSelection.composition
+        )
+    }
+
+    /// アプリからFBA出品できない理由(保存は可能)。
+    var dgBlockReason: String? {
+        BatteryDeclaration.blockReason(
+            hazmat: dgSelection.hazmat,
+            choice: dgSelection.choice,
+            composition: dgSelection.composition,
+            info: dgInfo,
+            catalogChecked: dgCatalogChecked
+        )
+    }
+
+    var dgCompositionOptions: [String] {
+        BatteryDeclaration.compositionOptions(catalog: dgInfo?.battery?.composition, saved: dgSelection.composition)
+    }
+
+    private var dgIsIncludedLithium: Bool {
+        dgSelection.choice == .included && BatteryDeclaration.isLithium(dgSelection.composition)
+    }
+
+    /// 「電池の詳細」に出すカタログの値(付属のリチウムで値があるときだけ)。
+    var dgDetailText: String? {
+        guard dgIsIncludedLithium else { return nil }
+        return BatteryDeclaration.detailText(
+            weightGrams: dgInfo?.battery?.weightGrams, energyWh: dgInfo?.battery?.energyWh
+        )
+    }
+
+    /// 入力欄の下の注記。
+    var dgNote: String? {
+        var notes: [String] = []
+        if dgSelection.filledFromCatalog, let info = dgInfo,
+           let choice = dgSelection.choice, choice != .noBattery,
+           choice == BatteryDeclaration.catalogChoice(from: info),
+           // 材質が登録に無く空のままのときは「入れました」と言わない。
+           choice != .included
+            || (dgSelection.composition != nil && dgSelection.composition == info.battery?.composition) {
+            notes.append(BatteryDeclaration.filledFromCatalogNote)
+        }
+        if dgIsIncludedLithium {
+            notes.append(BatteryDeclaration.lithiumNote)
+        }
+        return notes.isEmpty ? nil : notes.joined()
+    }
+
+    /// 「なし」を選んでいるのにカタログでは電池を使う商品のときの注意。
+    var dgCatalogBatteryWarning: String? {
+        dgSelection.choice == .noBattery && BatteryDeclaration.catalogUsesBattery(dgInfo)
+            ? BatteryDeclaration.catalogUsesBatteryNote
+            : nil
+    }
+
+    func selectHazmat(_ value: String) {
+        dgHazmatTouched = true
+        dgSelection.hazmat = value
+    }
+
+    func selectBatteryChoice(_ choice: BatteryChoice?) {
+        dgBatteryTouched = true
+        dgSelection.choice = choice
+        if choice == .included, dgSelection.composition == nil {
+            dgSelection.composition = dgInfo?.battery?.composition
+        }
+    }
+
+    func selectComposition(_ composition: String?) {
+        dgBatteryTouched = true
+        dgSelection.composition = composition
+    }
+
+    func toggleDgExpanded() {
+        dgExpanded.toggle()
+        dgCollapsedByUser = !dgExpanded
+    }
+
+    private func expandDgIfInputNeeded() {
+        guard !dgCollapsedByUser,
+              BatteryDeclaration.needsInput(choice: dgSelection.choice, composition: dgSelection.composition)
+        else { return }
+        dgExpanded = true
     }
     /// 仕入れ価格(円)。利益セクションの入力値。
     @Published var purchasePrice: Int?
@@ -363,8 +455,7 @@ final class PurchaseFormViewModel: ObservableObject {
             self.sku = generatedSku
             self.lastAutoSku = generatedSku
             self.useFba = settings.purchaseUseFbaDefault
-            self.dgHazmat = "none"
-            self.dgBatteries = "none"
+            self.dgSelection = BatterySelection(hazmat: "none", choice: .noBattery, composition: nil)
             // 前回入力した仕入れ価格から始める(同じ値段の物を続けて登録することが多いため)。
             self.purchasePrice = settings.purchaseLastPurchasePrice
             // FBA時は配送料収入も発送費用も発生しないため0で始める。
@@ -397,8 +488,9 @@ final class PurchaseFormViewModel: ObservableObject {
             self.useFba = initialUseFba
             // 旧データ(未保存)はnone扱い。
             let savedDg = numberedItem.dangerousGoods
-            self.dgHazmat = savedDg.hazmat
-            self.dgBatteries = savedDg.batteries
+            self.dgSelection = BatterySelection(
+                hazmat: savedDg.hazmat, choice: savedDg.batteryChoice, composition: savedDg.cellComposition
+            )
             self.purchasePrice = numberedItem.purchasePrice
             // 未保存(旧データ)は設定のデフォルトで補うが、FBAなら配送料・発送費用とも0とする。
             self.shippingCost =
@@ -580,20 +672,30 @@ final class PurchaseFormViewModel: ObservableObject {
         startPriceRefresh()
     }
 
-    /// 新規追加時だけ、カタログの電池・危険物情報で申告の既定を決める(Pro+SP-API連携済みのみ)。
-    /// 編集時は保存済みの選択を尊重するため呼ばない。ユーザーが先に触っていても、
-    /// 「あり」と分かった場合だけ安全側に倒す(なしへは戻さない)。
-    /// 取得失敗は不明扱いで既定「なし」のまま注意の1行だけ出す。
+    /// カタログの電池・危険物情報を取得する(Pro+SP-API連携済みのみ)。新規追加では申告の既定を決め、
+    /// 編集では保存済みの選択を変えない(「未確認」の旧データだけ画面上でカタログの値を入れる)。
+    /// 取得失敗は不明扱いで、注意の1行を出す。
     private func startDangerousGoodsCheck() {
-        guard case .add = mode, entitlements.isPro && settings.isListingReady else { return }
+        expandDgIfInputNeeded()
+        guard !hasStartedDgCheck, entitlements.isPro && settings.isListingReady else { return }
+        hasStartedDgCheck = true
         let checkAsin = asin
+        let isNewItem: Bool
+        if case .add = mode { isNewItem = true } else { isNewItem = false }
         Task { [weak self] in
             guard let self else { return }
             let info = try? await self.apiClient.dangerousGoodsInfo(asin: checkAsin)
-            let defaults = DangerousGoodsDeclaration.defaults(from: info)
-            if defaults.hazmat == "applicable" { self.dgHazmat = defaults.hazmat }
-            if defaults.batteries == "required" { self.dgBatteries = defaults.batteries }
+            self.dgSelection = BatteryDeclaration.applyingCatalog(
+                info,
+                to: self.dgSelection,
+                isNewItem: isNewItem,
+                hazmatTouched: self.dgHazmatTouched,
+                batteryTouched: self.dgBatteryTouched
+            )
+            self.dgInfo = info
+            self.dgCatalogChecked = true
             self.dgShowsCaution = DangerousGoodsDeclaration.shouldShowCaution(from: info)
+            self.expandDgIfInputNeeded()
         }
     }
 
@@ -770,6 +872,9 @@ final class PurchaseFormViewModel: ObservableObject {
         let trimmedSku = sku.trimmingCharacters(in: .whitespaces)
         let trimmedMemo = memo.trimmingCharacters(in: .whitespacesAndNewlines)
         let memoToSave = trimmedMemo.isEmpty ? nil : trimmedMemo
+        let dg = BatteryDeclaration.declaration(
+            hazmat: dgSelection.hazmat, choice: dgSelection.choice, composition: dgSelection.composition
+        )
         settings.lastListingCondition = condition
         if let supplier {
             settings.purchaseLastSupplier = supplier
@@ -786,8 +891,10 @@ final class PurchaseFormViewModel: ObservableObject {
             itemToAdd.conditionNote = conditionNote
             itemToAdd.sku = trimmedSku
             itemToAdd.useFba = useFba
-            itemToAdd.dgHazmat = dgHazmat
-            itemToAdd.dgBatteries = dgBatteries
+            itemToAdd.dgHazmat = dg.hazmat
+            itemToAdd.dgBatteries = dg.batteries
+            itemToAdd.dgBatteriesIncluded = dg.batteriesIncluded
+            itemToAdd.dgCellComposition = dg.cellComposition
             itemToAdd.purchasePrice = purchasePrice
             itemToAdd.shippingCost = shippingCost
             itemToAdd.shippingIncome = shippingIncome
@@ -811,8 +918,10 @@ final class PurchaseFormViewModel: ObservableObject {
                 conditionNote: conditionNote,
                 sku: trimmedSku,
                 useFba: useFba,
-                dgHazmat: dgHazmat,
-                dgBatteries: dgBatteries,
+                dgHazmat: dg.hazmat,
+                dgBatteries: dg.batteries,
+                dgBatteriesIncluded: dg.batteriesIncluded,
+                dgCellComposition: dg.cellComposition,
                 purchasePrice: purchasePrice,
                 shippingCost: shippingCost,
                 shippingIncome: shippingIncome,
@@ -995,36 +1104,7 @@ struct PurchaseFormView: View {
 
                 // FBA出品ではAmazonが危険物規制・電池の申告を必須とするため、FBAのときだけ選ばせる。
                 if viewModel.useFba {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("危険物・電池(FBA)")
-                            .font(.footnote)
-                            .foregroundColor(.secondary)
-                        HStack {
-                            Text("危険物")
-                            Picker("危険物", selection: $viewModel.dgHazmat) {
-                                Text("該当しない").tag("none")
-                                Text("該当する").tag("applicable")
-                            }
-                            .pickerStyle(.segmented)
-                        }
-                        HStack {
-                            Text("電池")
-                            Picker("電池", selection: $viewModel.dgBatteries) {
-                                Text("なし").tag("none")
-                                Text("あり(電池が必要・付属を含む)").tag("required")
-                            }
-                            .pickerStyle(.segmented)
-                        }
-                        if viewModel.dgBlocksFbaListing {
-                            Text(DangerousGoodsDeclaration.unsupportedMessage)
-                                .font(.footnote)
-                                .foregroundColor(.orange)
-                        } else if viewModel.dgShowsCaution {
-                            Text(DangerousGoodsDeclaration.cautionMessage)
-                                .font(.footnote)
-                                .foregroundColor(.orange)
-                        }
-                    }
+                    dangerousGoodsRows
                 }
             }
             .modifier(FieldRowStyle())
@@ -1067,6 +1147,104 @@ struct PurchaseFormView: View {
         .onChange(of: focusedField) { field in
             viewModel.isPriceFieldFocused = field == .price
         }
+    }
+
+    /// 危険物・電池の行。普段は要約の1行だけで、タップで入力欄を開く。
+    /// 出品できない理由と注意は、閉じていても見えるようにする。
+    @ViewBuilder
+    private var dangerousGoodsRows: some View {
+        Button {
+            dismissKeyboard()
+            viewModel.toggleDgExpanded()
+        } label: {
+            HStack {
+                Text("危険物・電池")
+                Spacer()
+                Text(viewModel.dgSummary)
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Image(systemName: viewModel.dgExpanded ? "chevron.up" : "chevron.down")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("危険物・電池")
+        .accessibilityValue("\(viewModel.dgSummary)、\(viewModel.dgExpanded ? "開いています" : "閉じています")")
+        // 行全体を押せるように、上下の余白の分もボタンの高さに含める(高さは他の行と同じ44以上)。
+        .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
+
+        if viewModel.dgExpanded {
+            HStack {
+                Text("危険物")
+                Picker("危険物", selection: Binding(
+                    get: { viewModel.dgSelection.hazmat },
+                    set: { viewModel.selectHazmat($0) }
+                )) {
+                    Text("該当しない").tag("none")
+                    Text("該当する").tag("applicable")
+                }
+                .pickerStyle(.segmented)
+            }
+            HStack {
+                Text("電池")
+                // 未確認(nil)はどれも選ばれていない状態で出す。
+                Picker("電池", selection: Binding(
+                    get: { viewModel.dgSelection.choice },
+                    set: { viewModel.selectBatteryChoice($0) }
+                )) {
+                    ForEach(BatteryChoice.allCases, id: \.self) { choice in
+                        Text(choice.displayName).tag(Optional(choice))
+                    }
+                }
+                .pickerStyle(.segmented)
+            }
+            if viewModel.dgSelection.choice == .included {
+                Picker("電池の材質", selection: Binding(
+                    get: { viewModel.dgSelection.composition },
+                    set: { viewModel.selectComposition($0) }
+                )) {
+                    if viewModel.dgSelection.composition == nil {
+                        Text("選んでください").tag(String?.none)
+                    }
+                    ForEach(viewModel.dgCompositionOptions, id: \.self) { composition in
+                        Text(BatteryDeclaration.displayName(of: composition)).tag(Optional(composition))
+                    }
+                }
+                .pickerStyle(.menu)
+            }
+            if let detail = viewModel.dgDetailText {
+                HStack {
+                    Text("電池の詳細")
+                    Spacer()
+                    Text(detail)
+                        .foregroundColor(.secondary)
+                }
+            }
+            if let note = viewModel.dgNote {
+                Text(note)
+                    .font(.footnote)
+                    .foregroundColor(.secondary)
+            }
+        }
+
+        if let warning = viewModel.dgCatalogBatteryWarning {
+            dangerousGoodsWarning(warning)
+        }
+        if let reason = viewModel.dgBlockReason {
+            dangerousGoodsWarning(reason)
+        } else if viewModel.dgShowsCaution {
+            dangerousGoodsWarning(DangerousGoodsDeclaration.cautionMessage)
+        }
+    }
+
+    private func dangerousGoodsWarning(_ message: String) -> some View {
+        Text(message)
+            .font(.footnote)
+            .foregroundColor(.orange)
     }
 
     private var priceRefreshStatusText: String? {

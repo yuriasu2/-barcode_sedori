@@ -1,5 +1,6 @@
 'use strict';
 const { proHeaders } = require('./billing-fixture');
+const { ionCatalog, metalCatalog } = require('./fixtures/battery-catalog');
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -917,6 +918,9 @@ test('listings POST: カタログ取得失敗なら止めずに出品へ進む(�
   });
 });
 
+// 既存の4項目だけを取り出す(batteryは別のテストで確認する)。
+const summaryOf = ({ battery, ...rest }) => rest;
+
 async function getDangerousGoods(catalogItem, headers = PRO_HEADERS) {
   const routes = freshRoutes();
   const originalFetch = global.fetch;
@@ -949,7 +953,7 @@ test('dangerous-goods: 電池あり・危険物該当を解釈する', async () 
       productTypes: [{ productType: 'HEADPHONES' }],
     });
     assert.equal(res.statusCode, 200);
-    assert.deepEqual(res.body, { batteriesRequired: true, hazmat: 'applicable', productType: 'HEADPHONES', caution: false });
+    assert.deepEqual(summaryOf(res.body), { batteriesRequired: true, hazmat: 'applicable', productType: 'HEADPHONES', caution: false });
     assert.ok(url.includes('includedData=attributes%2CproductTypes%2Csummaries') || url.includes('includedData=attributes,productTypes,summaries'));
   });
 });
@@ -963,14 +967,14 @@ test('dangerous-goods: 電池なし・全てnot_applicable', async () => {
       },
       productTypes: [{ productType: 'BOOK' }],
     });
-    assert.deepEqual(res.body, { batteriesRequired: false, hazmat: 'not_applicable', productType: 'BOOK', caution: false });
+    assert.deepEqual(summaryOf(res.body), { batteriesRequired: false, hazmat: 'not_applicable', productType: 'BOOK', caution: false });
   });
 });
 
 test('dangerous-goods: 属性なしはnull、電池系productTypeならcaution、そうでなければcautionなし', async () => {
   await withEnv(ENV, async () => {
     const a = await getDangerousGoods({ attributes: {}, productTypes: [{ productType: 'HEADPHONES' }] });
-    assert.deepEqual(a.res.body, { batteriesRequired: null, hazmat: null, productType: 'HEADPHONES', caution: true });
+    assert.deepEqual(summaryOf(a.res.body), { batteriesRequired: null, hazmat: null, productType: 'HEADPHONES', caution: true });
     const b = await getDangerousGoods({ attributes: {}, productTypes: [{ productType: 'BOOK' }] });
     assert.equal(b.res.body.caution, false);
     const c = await getDangerousGoods({ attributes: { batteries_included: [{ value: true }] } });
@@ -992,6 +996,256 @@ test('dangerous-goods: 非Proは403、asin無しは400', async () => {
 });
 
 // --- GET /api/fees-estimate ---
+
+// --- 電池入り商品の FBA 出品(batteriesIncluded を送る新しいアプリ) ---
+
+const MSG = {
+  hazmat: '危険物に該当する商品はアプリからFBA出品できません。セラーセントラルから出品してください。',
+  batteryProduct: '電池そのものの商品はアプリからFBA出品できません。セラーセントラルから出品してください。',
+  uses: 'Amazonの登録では電池を使う商品です。仕入れ内容で電池を選び直してください。',
+  lithiumIncluded: 'Amazonの登録ではリチウム電池が付属する商品です。仕入れ内容で電池を選び直してください。',
+  noComposition: '電池の材質が選ばれていません。仕入れ内容で電池の材質を選んでください。',
+  mismatch: '電池の材質がAmazonの登録と違います。仕入れ内容で確認してください。',
+  unsupported: 'この種類の電池はアプリからFBA出品できません。セラーセントラルから出品してください。',
+  fetchFailed: 'Amazonから電池の情報を取得できませんでした。時間をおいてもう一度お試しください。',
+  missing: (...names) =>
+    `Amazonに${names.map((n) => `「${n}」`).join('')}が登録されていないため、アプリからFBA出品できません。セラーセントラルから出品してください。`,
+};
+
+const CATALOG_DOWN = () => ({
+  ok: false,
+  status: 400,
+  json: async () => ({}),
+  text: async () => 'bad request',
+  headers: { get: () => null },
+});
+
+// catalog: カタログ応答のオブジェクト、または CATALOG_DOWN。
+async function postBattery(dg, catalog, extra = {}) {
+  const routes = freshRoutes();
+  const originalFetch = global.fetch;
+  const originalError = console.error;
+  const logs = [];
+  console.error = (...args) => logs.push(args.join(' '));
+  let putBody = null;
+  let catalogCalls = 0;
+  global.fetch = mockFetch({
+    catalogItem: (u, ok) => {
+      catalogCalls += 1;
+      return catalog === CATALOG_DOWN ? CATALOG_DOWN() : ok(catalog);
+    },
+    putItem: (u, init, ok) => {
+      putBody = JSON.parse(init.body);
+      return ok({ status: 'ACCEPTED', submissionId: 's', issues: [] });
+    },
+  });
+  try {
+    const res = createMockRes();
+    const body = { ...FBA_INPUT, fulfillmentChannel: 'AMAZON_JP', dangerousGoods: dg, ...extra };
+    await routes.match('POST', '/api/listings').handler({ body, headers: PRO_HEADERS }, res);
+    return { res, putBody, catalogCalls, logs };
+  } finally {
+    global.fetch = originalFetch;
+    console.error = originalError;
+  }
+}
+
+const DG_NONE = { hazmat: 'none', batteries: 'none', batteriesIncluded: false };
+const DG_SEPARATE = { hazmat: 'none', batteries: 'required', batteriesIncluded: false };
+const dgIncluded = (cellComposition) => ({
+  hazmat: 'none', batteries: 'required', batteriesIncluded: true, cellComposition,
+});
+const DRY_CATALOG = {
+  attributes: {
+    batteries_required: [{ value: true }],
+    batteries_included: [{ value: true }],
+    battery: [{ cell_composition: [{ value: 'alkaline' }] }],
+  },
+};
+
+async function assertBlocked(dg, catalog, message) {
+  const r = await postBattery(dg, catalog);
+  assert.equal(r.res.statusCode, 422, message);
+  assert.deepEqual(r.res.body, { error: 'dangerous_goods_unsupported', message });
+  assert.equal(r.putBody, null);
+}
+
+async function assertListed(dg, catalog) {
+  const r = await postBattery(dg, catalog);
+  assert.equal(r.res.statusCode, 200, JSON.stringify(r.res.body));
+  assert.equal(r.putBody.productType, 'PRODUCT');
+  assert.equal(r.putBody.requirements, 'LISTING_OFFER_ONLY');
+  return r.putBody.attributes;
+}
+
+const flag = (value) => [{ value, marketplace_id: 'A1VC38T7YXB528' }];
+
+test('battery: なし・別売り・乾電池付属は出品でき、申告どおりの属性を送る', async () => {
+  await withEnv(ENV, async () => {
+    const none = await assertListed(DG_NONE, {});
+    assert.deepEqual(none.supplier_declared_dg_hz_regulation, flag('not_applicable'));
+    assert.deepEqual(none.batteries_required, flag(false));
+    assert.equal(none.batteries_included, undefined);
+
+    const separate = await assertListed(DG_SEPARATE, { attributes: { batteries_required: [{ value: true }] } });
+    assert.deepEqual(separate.supplier_declared_dg_hz_regulation, flag('not_applicable'));
+    assert.deepEqual(separate.batteries_required, flag(true));
+    assert.deepEqual(separate.batteries_included, flag(false));
+    assert.equal(separate.battery, undefined);
+
+    const dry = await assertListed(dgIncluded('NiMh'), DRY_CATALOG);
+    assert.deepEqual(dry.batteries_required, flag(true));
+    assert.deepEqual(dry.batteries_included, flag(true));
+    assert.deepEqual(dry.battery, [{ cell_composition: [{ value: 'NiMh' }], marketplace_id: 'A1VC38T7YXB528' }]);
+    assert.equal(dry.num_batteries, undefined);
+  });
+});
+
+test('battery: そろったリチウムはカタログの値で出品し、余分な属性を送らない', async () => {
+  await withEnv(ENV, async () => {
+    const ion = await assertListed(dgIncluded('lithium_ion'), ionCatalog());
+    assert.deepEqual(Object.keys(ion.battery[0]).sort(), ['cell_composition', 'marketplace_id', 'weight']);
+    assert.deepEqual(Object.keys(ion.lithium_battery[0]).sort(), ['energy_content', 'marketplace_id', 'packaging']);
+    assert.equal(ion.num_batteries.length, 2);
+    assert.deepEqual(ion.number_of_lithium_ion_cells, flag(1));
+    assert.doesNotMatch(JSON.stringify(ion), /average_life|charge_time|voltage|extra/);
+
+    const metal = await assertListed(dgIncluded('lithium_metal'), metalCatalog());
+    assert.deepEqual(metal.number_of_lithium_metal_cells, flag(2));
+    assert.deepEqual(metal.lithium_battery[0].weight, [{ value: 0.1, unit: 'grams' }]);
+  });
+});
+
+test('battery: 危険物(申告・カタログ)と電池そのものの商品は422', async () => {
+  await withEnv(ENV, async () => {
+    const r = await postBattery({ ...DG_NONE, hazmat: 'applicable' }, {});
+    assert.equal(r.res.body.message, MSG.hazmat);
+    assert.equal(r.catalogCalls, 0);
+    const ghs = { attributes: { supplier_declared_dg_hz_regulation: [{ value: 'ghs' }] } };
+    for (const dg of [DG_NONE, DG_SEPARATE, dgIncluded('alkaline')]) {
+      await assertBlocked(dg, ghs, MSG.hazmat);
+      await assertBlocked(dg, { productTypes: [{ productType: 'BATTERY' }] }, MSG.batteryProduct);
+    }
+    await assertBlocked(
+      dgIncluded('lithium_ion'),
+      ionCatalog({ lithium_battery: [{ packaging: [{ value: 'batteries_only' }] }] }),
+      MSG.batteryProduct
+    );
+  });
+});
+
+test('battery: なしなのにカタログが電池あり・付属ありは422', async () => {
+  await withEnv(ENV, async () => {
+    await assertBlocked(DG_NONE, { attributes: { batteries_required: [{ value: true }] } }, MSG.uses);
+    await assertBlocked(
+      DG_NONE,
+      { attributes: { batteries_required: [{ value: false }], batteries_included: [{ value: true }] } },
+      MSG.uses
+    );
+  });
+});
+
+test('battery: 別売りなのにリチウム付属は422、乾電池付属は出品', async () => {
+  await withEnv(ENV, async () => {
+    await assertBlocked(DG_SEPARATE, ionCatalog(), MSG.lithiumIncluded);
+    await assertListed(DG_SEPARATE, DRY_CATALOG);
+  });
+});
+
+test('battery: 材質なし・対応外は422', async () => {
+  await withEnv(ENV, async () => {
+    for (const c of [undefined, null, '']) await assertBlocked(dgIncluded(c), DRY_CATALOG, MSG.noComposition);
+    await assertBlocked(dgIncluded('lead_acid'), DRY_CATALOG, MSG.unsupported);
+  });
+});
+
+test('battery: 材質の食い違いは422', async () => {
+  await withEnv(ENV, async () => {
+    await assertBlocked(dgIncluded('alkaline'), ionCatalog(), MSG.mismatch);
+    await assertBlocked(dgIncluded('lithium_polymer'), ionCatalog(), MSG.mismatch);
+    await assertBlocked(dgIncluded('lithium_ion'), DRY_CATALOG, MSG.mismatch);
+  });
+});
+
+test('battery: リチウムの不足は項目名を示して422', async () => {
+  await withEnv(ENV, async () => {
+    await assertBlocked(
+      dgIncluded('lithium_ion'),
+      ionCatalog({ num_batteries: undefined, number_of_lithium_ion_cells: undefined }),
+      MSG.missing('電池の種類と数', 'リチウムイオン電池の数')
+    );
+    const noComposition = ionCatalog({ battery: [{ weight: [{ value: 1, unit: 'grams' }] }] });
+    await assertBlocked(dgIncluded('lithium_ion'), noComposition, MSG.missing('電池の材質'));
+  });
+});
+
+test('battery: カタログ取得失敗はリチウムだけ止め、それ以外はログを残して進める', async () => {
+  await withEnv(ENV, async () => {
+    for (const c of ['lithium_ion', 'lithium']) await assertBlocked(dgIncluded(c), CATALOG_DOWN, MSG.fetchFailed);
+    for (const dg of [DG_NONE, DG_SEPARATE, dgIncluded('alkaline')]) {
+      const r = await postBattery(dg, CATALOG_DOWN);
+      assert.equal(r.res.statusCode, 200);
+      assert.ok(r.putBody);
+      assert.ok(r.logs.some((l) => l.includes('[listings:dg-precheck]')));
+    }
+    await assertBlocked(dgIncluded(undefined), CATALOG_DOWN, MSG.noComposition);
+  });
+});
+
+test('battery: batteriesIncluded が null なら古いアプリと同じ文言・送信内容', async () => {
+  await withEnv(ENV, async () => {
+    const legacy = { hazmat: 'none', batteries: 'none' };
+    const a = await postBattery(legacy, {});
+    const b = await postBattery({ ...legacy, batteriesIncluded: null, cellComposition: null }, {});
+    assert.deepEqual(b.putBody, a.putBody);
+    const c = await postBattery({ hazmat: 'none', batteries: 'required', batteriesIncluded: null }, {});
+    assert.equal(c.res.body.message, '電池・危険物を含む商品はアプリからFBA出品できません。セラーセントラルから出品してください。');
+    const d = await postBattery(legacy, ionCatalog());
+    assert.equal(d.res.body.message, 'Amazonのカタログ上、電池・危険物を含む商品です。セラーセントラルから出品してください。');
+  });
+});
+
+test('battery: 自己発送では検証もカタログ取得も電池の属性送信もしない', async () => {
+  await withEnv(ENV, async () => {
+    const r = await postBattery(dgIncluded('lead_acid'), ionCatalog(), { fulfillmentChannel: 'DEFAULT' });
+    assert.equal(r.res.statusCode, 200);
+    assert.equal(r.catalogCalls, 0);
+    assert.equal(r.putBody.attributes.batteries_required, undefined);
+    assert.equal(r.putBody.attributes.battery, undefined);
+  });
+});
+
+test('battery: batteriesIncluded / cellComposition の型違いは400', async () => {
+  await withEnv(ENV, async () => {
+    for (const extra of [{ batteriesIncluded: 'true' }, { batteriesIncluded: 1 }, { cellComposition: 1 }, { cellComposition: {} }]) {
+      const r = await postBattery({ ...DG_NONE, ...extra }, {});
+      assert.equal(r.res.statusCode, 400, JSON.stringify(extra));
+      assert.equal(r.putBody, null);
+    }
+  });
+});
+
+test('dangerous-goods: battery を返し、生の属性は含めない(キャッシュ後も同じ)', async () => {
+  await withEnv(ENV, async () => {
+    const { res } = await getDangerousGoods(ionCatalog());
+    assert.deepEqual(res.body, {
+      batteriesRequired: true,
+      hazmat: null,
+      productType: 'HEADPHONES',
+      caution: true,
+      battery: {
+        included: true,
+        composition: 'lithium_ion',
+        kind: 'lithium',
+        weightGrams: 4.5,
+        energyWh: 1.5,
+        packaging: 'batteries_contained_in_equipment',
+        missing: [],
+        isBatteryProduct: false,
+      },
+    });
+  });
+});
 
 test('fees-estimate: 無料は403 plan_required、Proでもトークン無しは403 spapi_link_required、seller-id無しは403 seller_id_required', async () => {
   await withEnv(ENV, async () => {

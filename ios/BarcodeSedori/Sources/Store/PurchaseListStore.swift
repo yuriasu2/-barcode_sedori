@@ -153,6 +153,8 @@ final class PurchaseListStore: ObservableObject {
         useFba: Bool? = nil,
         dgHazmat: String? = nil,
         dgBatteries: String? = nil,
+        dgBatteriesIncluded: Bool? = nil,
+        dgCellComposition: String? = nil,
         purchasePrice: Int? = nil,
         shippingCost: Int? = nil,
         shippingIncome: Int? = nil,
@@ -170,6 +172,8 @@ final class PurchaseListStore: ObservableObject {
         items[index].useFba = useFba
         items[index].dgHazmat = dgHazmat
         items[index].dgBatteries = dgBatteries
+        items[index].dgBatteriesIncluded = dgBatteriesIncluded
+        items[index].dgCellComposition = dgCellComposition
         items[index].purchasePrice = purchasePrice
         items[index].shippingCost = shippingCost
         items[index].shippingIncome = shippingIncome

@@ -18,13 +18,19 @@ final class BulkListingViewModel: ObservableObject {
         let id = UUID()
         let successCount: Int
         let failures: [FailureEntry]
+        /// リチウムの材質で出品が受理された商品があるか。
+        let listedLithium: Bool
 
-        /// アラート本文: 「成功X件・失敗Y件」+失敗理由の一覧(商品タイトル: 理由)。
+        /// アラート本文: 「成功X件・失敗Y件」+失敗理由の一覧(商品タイトル: 理由)+リチウムの案内。
         var summaryText: String {
             var lines = ["成功\(successCount)件・失敗\(failures.count)件"]
             if !failures.isEmpty {
                 lines.append("")
                 lines.append(contentsOf: failures.map { "\($0.title): \($0.reason)" })
+            }
+            if listedLithium {
+                lines.append("")
+                lines.append(BatteryDeclaration.lithiumListedNotice)
             }
             return lines.joined(separator: "\n")
         }
@@ -58,6 +64,7 @@ final class BulkListingViewModel: ObservableObject {
         defer { isRunning = false }
 
         var successCount = 0
+        var listedLithium = false
         var failures: [FailureEntry] = []
         // この実行内で実際に出品を試みたSKUの集合(同時出品どうしの重複検知用)。
         var usedSkus: Set<String> = []
@@ -127,10 +134,10 @@ final class BulkListingViewModel: ObservableObject {
             // FBA利用はアイテムの保存値優先、未保存(旧データ含む)は設定タブのデフォルトに従う。
             let isFba = item.useFba ?? settings.purchaseUseFbaDefault
             let fulfillmentChannel = isFba ? "AMAZON_JP" : "DEFAULT"
-            // FBAは危険物・電池の申告が必須。「あり」はアプリから出品できないためサーバーを呼ばず失敗にする。
+            // FBAは危険物・電池の申告が必須。危険物と、電池の情報が足りないものはサーバーを呼ばず失敗にする。
             let dangerousGoods: DangerousGoodsDeclaration? = isFba ? item.dangerousGoods : nil
-            if let dangerousGoods, dangerousGoods.hasDangerousGoods {
-                failures.append(FailureEntry(title: title, reason: DangerousGoodsDeclaration.unsupportedMessage))
+            if let dangerousGoods, let reason = BatteryDeclaration.bulkBlockReason(dangerousGoods) {
+                failures.append(FailureEntry(title: title, reason: reason))
                 continue
             }
 
@@ -151,6 +158,7 @@ final class BulkListingViewModel: ObservableObject {
                 if result.isAccepted {
                     purchaseList.markListed(id: item.id, sku: sku)
                     successCount += 1
+                    if BatteryDeclaration.isLithium(dangerousGoods?.cellComposition) { listedLithium = true }
                 } else {
                     // INVALID等: 理由を記録して次の商品へ続行する。
                     failures.append(FailureEntry(title: title, reason: result.issuesText))
@@ -160,6 +168,6 @@ final class BulkListingViewModel: ObservableObject {
             }
         }
 
-        resultAlert = ResultAlert(successCount: successCount, failures: failures)
+        resultAlert = ResultAlert(successCount: successCount, failures: failures, listedLithium: listedLithium)
     }
 }
