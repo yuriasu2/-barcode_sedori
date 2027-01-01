@@ -681,38 +681,11 @@ struct SettingsView: View {
 
     // MARK: - 出品
 
-    /// 出品設定セクション。無料は鍵行のみでタップでペイウォール(profitAlertSectionと同じ作法)。
+    /// 出品設定セクション。仕入れ内容の設定は無料でも使えるため表示し、無料には出品の鍵行を先頭に出す。
     @ViewBuilder
     private var listingSection: some View {
         Section("出品") {
-            if entitlements.isPro {
-                NavigationLink("出品説明文テンプレート") {
-                    ListingTemplateSettingsView()
-                }
-                NavigationLink("SKUフォーマット") {
-                    SkuFormatSettingsView()
-                }
-                // 仕入れフォームのデフォルト値。商品ごとにフォーム側で変更できる。
-                Toggle("FBAを利用", isOn: $settings.purchaseUseFbaDefault)
-                Toggle("仕入れ内容を開いたとき最新の価格を取得", isOn: $settings.purchaseRefreshesPricesOnOpen)
-                Text("Amazon連携中に使えます。価格カードを最新にし、自動入力した出品価格も入れ直します。手で入力した価格と、保存済みの商品の出品価格は変わりません。")
-                    .font(.footnote)
-                    .foregroundColor(.secondary)
-                Toggle("コンディションを問わず最安値を自動入力", isOn: $settings.purchaseIgnoresConditionGrade)
-                Text("オフのときは、同じコンディションの最安値を出品価格に自動入力します。オンにすると、新品か中古かだけで判断した最安値を自動入力します。")
-                    .font(.footnote)
-                    .foregroundColor(.secondary)
-                Toggle("配送料を引いた最安値自動入力", isOn: $settings.purchaseSubtractShippingFromLowest)
-                Text("出品価格に、最安値から「送料設定」の配送料を引いた額を自動入力します。FBA利用時は配送料を引きません。")
-                    .font(.footnote)
-                    .foregroundColor(.secondary)
-                NavigationLink("送料設定") {
-                    ShippingSettingsView()
-                }
-                NavigationLink("仕入先") {
-                    PurchaseSettingsView()
-                }
-            } else {
+            if !entitlements.isPro {
                 Button {
                     ReviewPromptController.shared.recordNegativeEvent()
                     Analytics.shared.capture(.paywallShown(trigger: .listingLock))
@@ -728,6 +701,36 @@ struct SettingsView: View {
                     .foregroundColor(.primary)
                 }
                 .buttonStyle(.plain)
+            }
+
+            NavigationLink("出品説明文テンプレート") {
+                ListingTemplateSettingsView()
+            }
+            NavigationLink("SKUフォーマット") {
+                SkuFormatSettingsView()
+            }
+            // 仕入れフォームのデフォルト値。商品ごとにフォーム側で変更できる。
+            Toggle("FBAを利用", isOn: $settings.purchaseUseFbaDefault)
+            // 価格の取り直し自体がPro限定のため、無料には出さない。
+            if entitlements.isPro {
+                Toggle("仕入れ内容を開いたとき最新の価格を取得", isOn: $settings.purchaseRefreshesPricesOnOpen)
+                Text("Amazon連携中に使えます。価格カードを最新にし、自動入力した出品価格も入れ直します。手で入力した価格と、保存済みの商品の出品価格は変わりません。")
+                    .font(.footnote)
+                    .foregroundColor(.secondary)
+            }
+            Toggle("コンディションを問わず最安値を自動入力", isOn: $settings.purchaseIgnoresConditionGrade)
+            Text("オフのときは、同じコンディションの最安値を出品価格に自動入力します。オンにすると、新品か中古かだけで判断した最安値を自動入力します。")
+                .font(.footnote)
+                .foregroundColor(.secondary)
+            Toggle("配送料を引いた最安値自動入力", isOn: $settings.purchaseSubtractShippingFromLowest)
+            Text("出品価格に、最安値から「送料設定」の配送料を引いた額を自動入力します。FBA利用時は配送料を引きません。")
+                .font(.footnote)
+                .foregroundColor(.secondary)
+            NavigationLink("送料設定") {
+                ShippingSettingsView()
+            }
+            NavigationLink("仕入先") {
+                PurchaseSettingsView()
             }
         }
     }

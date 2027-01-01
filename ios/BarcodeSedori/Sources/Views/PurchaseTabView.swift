@@ -30,8 +30,10 @@ struct PurchaseTabView: View {
     @State private var searchQuery = ""
     @State private var showDeleteConfirm = false
     @State private var showListingConfirm = false
-    /// 出品ボタンがロック中(未連携/非Pro)にタップされたときの案内アラート。
+    /// Proで未連携のまま出品ボタンを押したときの案内アラート。
     @State private var showLockedListingAlert = false
+    /// 無料で出品ボタンを押したときのペイウォール。
+    @State private var showPaywall = false
     /// CSV書き出しの確認ダイアログ表示状態。
     @State private var showCsvConfirm = false
     /// 共有シートに渡すCSVファイルのURL(.sheet(item:)用にラップして使う)。
@@ -164,9 +166,14 @@ struct PurchaseTabView: View {
         .sheet(item: $csvFileURL) { wrapped in
             ShareSheet(items: [wrapped.url])
         }
-        // 出品ボタンがロック中(未連携/非Pro)にタップされたときの案内。
+        .sheet(isPresented: $showPaywall) {
+            PaywallView()
+        }
+        // Proで未連携のまま出品ボタンを押したときの案内。
         .alert(
-            "Amazon連携されていない、またはProプランでないためご利用できません。",
+            settings.isSpApiLinkUsable
+                ? "出品にはAmazon連携のやり直しが必要です。設定タブで連携し直してください。"
+                : "出品にはAmazon連携が必要です。設定タブで連携してください。",
             isPresented: $showLockedListingAlert
         ) {
             Button("閉じる", role: .cancel) {}
@@ -335,10 +342,14 @@ struct PurchaseTabView: View {
 
             // 出品ボタンは常に表示する。ゴミ箱・コンディションはローカル操作のため出品可否に
             // 関わらず使えるが、出品だけはAmazon連携+Proが要る(canBulkList)。
-            // ロック中も.disabledにはせず、タップでロック理由のアラートを出す(理由が伝わらなくなるため)。
+            // 使えないときも.disabledにはせず、タップで理由を伝える。
             Button {
                 if canBulkList {
                     showListingConfirm = true
+                } else if !entitlements.isPro {
+                    ReviewPromptController.shared.recordNegativeEvent()
+                    Analytics.shared.capture(.paywallShown(trigger: .bulkListingLock))
+                    showPaywall = true
                 } else {
                     showLockedListingAlert = true
                 }
@@ -347,7 +358,7 @@ struct PurchaseTabView: View {
                     Image(systemName: "square.and.arrow.up")
                         .font(.system(size: Self.optionIconSize))
                         .overlay(alignment: .topTrailing) {
-                            if !canBulkList {
+                            if !entitlements.isPro {
                                 LockIconView(size: 13)
                                     .offset(x: 4, y: -4)
                             }
@@ -411,7 +422,7 @@ struct PurchaseTabView: View {
                 .foregroundColor(.secondary)
             Text("仕入れリストは空です")
                 .foregroundColor(.secondary)
-            Text("検索タブのスキャン結果カードから追加できます(Pro)")
+            Text("検索タブのスキャン結果カードから追加できます")
                 .font(.footnote)
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)

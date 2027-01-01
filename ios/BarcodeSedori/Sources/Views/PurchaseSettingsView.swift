@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 「仕入先」画面(Pro限定)。設定タブの「出品」セクションから遷移する。
+/// 「仕入先」画面。設定タブの「出品」セクションから遷移する。
 /// ここで登録した仕入先が、仕入れフォーム(PurchaseFormView)の仕入先ピッカーの選択肢になる。
 struct PurchaseSettingsView: View {
     @ObservedObject private var settings = SettingsStore.shared

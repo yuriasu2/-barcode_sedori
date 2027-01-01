@@ -1012,7 +1012,6 @@ struct SearchTabView: View {
                 scannedCode: viewModel.latestScannedCode ?? "",
                 profitVerdict: viewModel.profitAlertVerdict,
                 isListingRestricted: viewModel.isListingRestricted,
-                isPro: entitlements.isPro,
                 isInPurchaseList: result.asin.map { purchaseList.contains(asin: $0) } ?? false,
                 onAddToPurchaseList: {
                     guard let asin = result.asin, !asin.isEmpty else { return }
@@ -1023,11 +1022,6 @@ struct SearchTabView: View {
                         scannedCode: viewModel.latestScannedCode,
                         offersResult: viewModel.offersResult
                     )
-                },
-                onLockedPurchaseTap: {
-                    ReviewPromptController.shared.recordNegativeEvent()
-                    Analytics.shared.capture(.paywallShown(trigger: .purchaseListLock))
-                    showPaywall = true
                 },
                 onOpenLink: { url in
                     browserTarget = BrowserTarget(url: url)
@@ -1201,14 +1195,10 @@ private struct LatestResultCardView: View {
     let profitVerdict: ProfitAlertEvaluator.Verdict?
     /// 出品制限あり(出品許可申請が必要)。trueのときタイトル右に警告バッジを出す。
     let isListingRestricted: Bool
-    /// 「仕」ボタンの表示可否(Pro限定)。依存は呼び出し元から引数で渡す(View内でEntitlementStoreを直接触らない)。
-    let isPro: Bool
     /// 仕入れリストに追加済みか(追加済みならボタンを無効化して「追加済み」表示)。
     let isInPurchaseList: Bool
-    /// 「仕入れリストへ追加」タップ時の処理(Pro)。
+    /// 「仕入れリストへ追加」タップ時の処理。
     let onAddToPurchaseList: () -> Void
-    /// 「仕」ボタンタップ時の処理(非Pro。鍵バッジ付きボタンからペイウォールを開く)。
-    let onLockedPurchaseTap: () -> Void
     /// 外部リンク(a/m/価)タップ時の処理。親側でアプリ内ブラウザ(SafariView)のシートを開く。
     let onOpenLink: (URL) -> Void
     /// 商品画像かタイトルのタップで商品詳細を開く処理。
@@ -1331,10 +1321,8 @@ private struct LatestResultCardView: View {
                             result: result,
                             // 検索カードは設定で選んだ4つのまま(スキャン中はよく使うものだけ出す)。
                             kinds: settings.linkButtons,
-                            isPro: isPro,
                             isInPurchaseList: isInPurchaseList,
                             onAddToPurchaseList: onAddToPurchaseList,
-                            onLockedPurchaseTap: onLockedPurchaseTap,
                             onOpenLink: onOpenLink
                         )
                     }

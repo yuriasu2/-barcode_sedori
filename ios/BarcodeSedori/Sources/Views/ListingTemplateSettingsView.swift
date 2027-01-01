@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 出品説明文テンプレートの編集画面(Pro限定)。設定タブの「出品」セクションから遷移する。
+/// 出品説明文テンプレートの編集画面。設定タブの「出品」セクションから遷移する。
 /// ProfitAlertSettingsViewと同じ分離画面方式。コンディション5種(新品含む)それぞれのテンプレートを編集できる。
 struct ListingTemplateSettingsView: View {
     @ObservedObject private var settings = SettingsStore.shared

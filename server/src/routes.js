@@ -77,6 +77,7 @@ const AMAZON_JP_SELLER_ID = 'AN1VRQENFRJN5';
 const SPAPI_CREDENTIALS_MISSING_MESSAGE = 'SP-API連携またはサーバーのKeepa設定が必要です';
 const PLAN_REQUIRED_MESSAGE = 'この機能はProプランでご利用いただけます。';
 const SPAPI_LINK_REQUIRED_MESSAGE = '出品にはSP-API連携が必要です。設定タブでAmazon連携を行ってください。';
+const FEES_LINK_REQUIRED_MESSAGE = '手数料の取得にはAmazon連携が必要です。設定タブでAmazon連携を行ってください。';
 const SELLER_ID_REQUIRED_MESSAGE = '出品にはAmazon連携のやり直しが必要です。設定タブでAmazon連携を行い直してください。';
 
 /**
@@ -228,6 +229,27 @@ async function requireProByoCredentials(req, res) {
     return null;
   }
   return { ...credentials, sellerId };
+}
+
+/**
+ * 手数料見積りのゲート: BYOトークンだけを必須とし、Proかどうかは見ない。
+ * 仕入れリストが無料でも使え、検索の粗利(feeTable)も連携だけで実額を返すため、条件をそろえて
+ * 同じ商品で金額が食い違わないようにする。sellerIdは見積りに使わないので求めない。
+ * .envのトークンへはフォールバックしない(運営者のAmazon枠を使わせないため)。
+ */
+function requireByoCredentials(req, res) {
+  const headerToken =
+    req.headers && (req.headers['x-spapi-refresh-token'] || req.headers['X-Spapi-Refresh-Token']);
+  if (!headerToken) {
+    res.status(403).json({ error: 'spapi_link_required', message: FEES_LINK_REQUIRED_MESSAGE });
+    return null;
+  }
+  const credentials = resolveSpApiCredentials(req.headers);
+  if (!credentials) {
+    res.status(503).json({ error: 'spapi_credentials_missing', message: SPAPI_CREDENTIALS_MISSING_MESSAGE });
+    return null;
+  }
+  return credentials;
 }
 
 /**
@@ -1662,7 +1684,7 @@ function parseNonNegativeIntQuery(raw) {
   return parseInt(str, 10);
 }
 
-// GET /api/fees-estimate?asin=&price=&shipping=&fba=1|0 — 手数料見積り(Pro+BYOトークン必須)
+// GET /api/fees-estimate?asin=&price=&shipping=&fba=1|0 — 手数料見積り(BYOトークン必須。無料でも可)
 //
 // 入力バリデーションを先に行い、その後にゲートを通す(/api/listings/restrictionsと同じ理由:
 // サーバー側のLWA_CLIENT_ID/LWA_CLIENT_SECRET未設定時に400を503化させないため)。
@@ -1688,7 +1710,7 @@ router.get('/api/fees-estimate', async (req, res) => {
   }
   const fba = fbaRaw === '1';
 
-  const credentials = await requireProByoCredentials(req, res);
+  const credentials = requireByoCredentials(req, res);
   if (!credentials) return;
 
   try {

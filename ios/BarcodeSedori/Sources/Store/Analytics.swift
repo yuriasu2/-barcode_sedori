@@ -61,8 +61,7 @@ enum AnalyticsEvent {
         case scanQuotaOverlay = "scan_quota_overlay"
         case searchQuotaGuard = "search_quota_guard"
         case graphQuotaExhausted = "graph_quota_exhausted"
-        case purchaseListLock = "purchase_list_lock"
-        case bulkAddToPurchaseListLock = "bulk_add_to_purchase_list_lock"
+        case bulkListingLock = "bulk_listing_lock"
     }
 
     case appLaunched

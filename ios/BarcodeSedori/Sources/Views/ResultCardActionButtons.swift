@@ -4,16 +4,14 @@ import SwiftUI
 
 /// 1列横並びのリンクボタン列。検索結果カードと商品詳細で共有する。
 /// 表示する種類は`kinds`で受け取る(検索カードは設定で選んだ4つ、商品詳細は9種すべて)。
-/// 「仕入れ」= 仕入れフォームを開く(Pro限定・ASINあり)。それ以外は各サービスの検索/商品ページを
+/// 「仕入れ」= 仕入れフォームを開く(ASINあり)。それ以外は各サービスの検索/商品ページを
 /// アプリ内ブラウザで開く(いずれも無料でも使え、検索キーワードが必要)。
 struct ResultCardActionButtons: View {
     let result: SearchResult
     /// 表示候補のボタン種別(順序を保つ)。この中から`showsButton`を満たすものだけ並ぶ。
     let kinds: [LinkButtonKind]
-    let isPro: Bool
     let isInPurchaseList: Bool
     let onAddToPurchaseList: () -> Void
-    let onLockedPurchaseTap: () -> Void
     /// 外部リンクタップ時の処理。親側でアプリ内ブラウザ(SafariView)のシートを開く。
     let onOpenLink: (URL) -> Void
 
@@ -73,12 +71,11 @@ struct ResultCardActionButtons: View {
                 label: kind.label,
                 color: kind.color,
                 labelColor: kind.labelColor,
-                isDisabled: isPro && isInPurchaseList,
+                isDisabled: isInPurchaseList,
                 // 追加済みはチェックマーク、通常は仕入れタブと同じカゴのアイコン。
-                systemOverlayImage: isPro && isInPurchaseList ? "checkmark" : kind.iconSystemName,
+                systemOverlayImage: isInPurchaseList ? "checkmark" : kind.iconSystemName,
                 accessibilityLabel: kind.displayName,
-                showsLockBadge: !isPro,
-                action: isPro ? onAddToPurchaseList : onLockedPurchaseTap
+                action: onAddToPurchaseList
             )
         default:
             actionButton(
@@ -96,8 +93,6 @@ struct ResultCardActionButtons: View {
     }
 
     /// 1個のボタンを描画する。追加済み(isInPurchaseList)のときはチェックマークに差し替えて無効化する。
-    /// showsLockBadge:trueのときは右上に小さな鍵アイコンを重ね、Pro限定であることを示す
-    /// (ボタン自体は隠さず押せる状態のまま。タップ時の遷移先はaction側で切り替える)。
     @ViewBuilder
     private func actionButton(
         label: String,
@@ -109,7 +104,6 @@ struct ResultCardActionButtons: View {
         isDisabled: Bool = false,
         systemOverlayImage: String? = nil,
         accessibilityLabel: String? = nil,
-        showsLockBadge: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
@@ -143,12 +137,6 @@ struct ResultCardActionButtons: View {
                             design: labelFontDesign,
                             color: labelColor
                         )
-                    }
-                }
-                .overlay(alignment: .topTrailing) {
-                    if showsLockBadge {
-                        LockIconView(size: 13)
-                            .offset(x: 4, y: -4)
                     }
                 }
         }

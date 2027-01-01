@@ -75,8 +75,6 @@ struct ProductDetailView: View {
     /// 「仕入れリストへ追加」タップで開く仕入れフォーム(新規追加モード)の下書き。
     /// 保存(緑チェック)されるまでPurchaseListStoreへは登録しない。
     @State private var purchaseFormDraft: PurchaseListItem?
-    /// 非Proが「仕入れリストへ追加」(鍵バッジ付き)をタップしたときに表示するペイウォール。
-    @State private var showPaywall = false
     /// リンクボタンから開くアプリ内ブラウザ(SafariView)の対象。
     @State private var browserTarget: BrowserTarget?
     /// グラフの期間切替(検索画面と同じセグメント)。
@@ -165,9 +163,6 @@ struct ProductDetailView: View {
                 PurchaseFormView(mode: .add(draft: draft))
             }
         }
-        .sheet(isPresented: $showPaywall) {
-            PaywallView()
-        }
         .sheet(item: $browserTarget) { target in
             SafariView(url: target.url)
         }
@@ -186,14 +181,8 @@ struct ProductDetailView: View {
         ResultCardActionButtons(
             result: searchResultForLinks,
             kinds: LinkButtonKind.allCases,
-            isPro: entitlements.isPro,
             isInPurchaseList: isInPurchaseList,
             onAddToPurchaseList: { purchaseFormDraft = makePurchaseDraft() },
-            onLockedPurchaseTap: {
-                ReviewPromptController.shared.recordNegativeEvent()
-                Analytics.shared.capture(.paywallShown(trigger: .purchaseListLock))
-                showPaywall = true
-            },
             onOpenLink: { url in browserTarget = BrowserTarget(url: url) }
         )
     }

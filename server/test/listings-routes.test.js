@@ -302,7 +302,7 @@ test('restrictions: condition不正値は400', async () => {
 // 無料体験はStoreKitの導入オファーへ移り、その期間中はサブスク加入者として
 // X-App-Plan: pro が送られてくるため、サーバーはPro判定だけを見ればよい。
 
-test('restrictions/listings POST/fees-estimate: 非Proはseller-id+トークンがあっても403 plan_required(お試し廃止の回帰ガード)', async () => {
+test('restrictions/listings POST: 非Proはseller-id+トークンがあっても403 plan_required(お試し廃止の回帰ガード)', async () => {
   await withEnv(ENV, async () => {
     const routes = freshRoutes();
     // かつてはこの組み合わせでお試しが自動発行され通過していた。
@@ -332,13 +332,6 @@ test('restrictions/listings POST/fees-estimate: 非Proはseller-id+トークン�
     );
     assert.equal(listingsRes.statusCode, 403);
     assert.equal(listingsRes.body.error, 'plan_required');
-
-    const feesRes = createMockRes();
-    await routes
-      .match('GET', '/api/fees-estimate')
-      .handler({ query: { asin: 'B000TEST', price: '1500' }, headers }, feesRes);
-    assert.equal(feesRes.statusCode, 403);
-    assert.equal(feesRes.body.error, 'plan_required');
   });
 });
 
@@ -440,7 +433,7 @@ test('restrictions/listings POST/fees-estimate: 廃止済みのX-App-Trial:1ヘ�
     .match('GET', '/api/fees-estimate')
     .handler({ query: { asin: 'B000TEST', price: '1500' }, headers }, feesRes);
   assert.equal(feesRes.statusCode, 403);
-  assert.equal(feesRes.body.error, 'plan_required');
+  assert.equal(feesRes.body.error, 'spapi_link_required');
 });
 
 test('ゲート: seller-idだけ(トークン無し・非Pro)は403 plan_required', async () => {
@@ -1388,28 +1381,44 @@ test('hazmatConfirmed: 型違いは400', async () => {
   });
 });
 
-test('fees-estimate: 無料は403 plan_required、Proでもトークン無しは403 spapi_link_required、seller-id無しは403 seller_id_required', async () => {
+test('fees-estimate: 連携済みなら無料でもseller-id無しでも利用者自身のトークンで取得する', async () => {
   await withEnv(ENV, async () => {
     const routes = freshRoutes();
+    const originalFetch = global.fetch;
+    const lwaBodies = [];
+    const inner = mockFetch({ feesEstimate: (u, init, ok) => feesEstimateOk(ok, []) });
+    global.fetch = (url, init) => {
+      if (String(url).includes('/auth/o2/token')) lwaBodies.push(String(init.body));
+      return inner(url, init);
+    };
+    try {
+      const res = createMockRes();
+      await routes.match('GET', '/api/fees-estimate').handler(
+        {
+          query: { asin: 'B000TEST', price: '1500' },
+          headers: { 'x-spapi-refresh-token': 'rt-free-user' },
+        },
+        res
+      );
+      assert.equal(res.statusCode, 200);
+      assert.equal(lwaBodies.length, 1);
+      assert.match(lwaBodies[0], /rt-free-user/);
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+});
+
+test('fees-estimate: 未連携は無料でもProでも403 spapi_link_required(サーバーのトークンへ逃げない)', async () => {
+  await withEnv({ ...ENV, LWA_REFRESH_TOKEN: 'operator-token' }, async () => {
+    const routes = freshRoutes();
     const route = routes.match('GET', '/api/fees-estimate');
-
-    const res1 = createMockRes();
-    await route.handler({ query: { asin: 'B000TEST', price: '1500' }, headers: {} }, res1);
-    assert.equal(res1.statusCode, 403);
-    assert.equal(res1.body.error, 'plan_required');
-
-    const res2 = createMockRes();
-    await route.handler({ query: { asin: 'B000TEST', price: '1500' }, headers: { ...proHeaders() } }, res2);
-    assert.equal(res2.statusCode, 403);
-    assert.equal(res2.body.error, 'spapi_link_required');
-
-    const res3 = createMockRes();
-    await route.handler(
-      { query: { asin: 'B000TEST', price: '1500' }, headers: { ...proHeaders(), 'x-spapi-refresh-token': 'rt' } },
-      res3
-    );
-    assert.equal(res3.statusCode, 403);
-    assert.equal(res3.body.error, 'seller_id_required');
+    for (const headers of [{}, proHeaders()]) {
+      const res = createMockRes();
+      await route.handler({ query: { asin: 'B000TEST', price: '1500' }, headers }, res);
+      assert.equal(res.statusCode, 403);
+      assert.equal(res.body.error, 'spapi_link_required');
+    }
   });
 });
 

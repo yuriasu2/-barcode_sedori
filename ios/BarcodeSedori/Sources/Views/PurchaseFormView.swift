@@ -100,7 +100,7 @@ final class PurchaseFormViewModel: ObservableObject {
             startFeesFetch()
         }
     }
-    /// FBA出品時の危険物・電池の選択。FBAトグルONのときだけ画面に出す。
+    /// FBA出品時の危険物・電池の選択。`showsDangerousGoods`かつFBAトグルONのときだけ画面に出す。
     /// 新規追加時はカタログ情報(onAppearで取得)から既定を決め、取得前・失敗時は「危険物に該当しない・電池なし」。
     @Published private(set) var dgSelection: BatterySelection
     /// 「電池・危険物に該当しないか確認してください」の注意を出すか(カタログ確認結果)。
@@ -296,6 +296,8 @@ final class PurchaseFormViewModel: ObservableObject {
     private var appliedLatestPriceOnFetch = false
 
     let mode: PurchaseFormMode
+    /// 危険物・電池欄は出品専用。表示と保存が食い違わないよう、開いた時点の値で固定する。
+    let showsDangerousGoods: Bool
 
     private let settings: SettingsStore
     private let purchaseList: PurchaseListStore
@@ -443,6 +445,7 @@ final class PurchaseFormViewModel: ObservableObject {
         self.purchaseList = purchaseList
         self.apiClient = apiClient
         self.entitlements = entitlements
+        self.showsDangerousGoods = entitlements.isPro
 
         switch mode {
         case .add(let draft):
@@ -705,16 +708,20 @@ final class PurchaseFormViewModel: ObservableObject {
         startPriceRefresh()
     }
 
-    /// カタログの電池・危険物情報を取得する(Pro+SP-API連携済みのみ)。新規追加では申告の既定を決め、
-    /// 編集では保存済みの選択を変えない(「未確認」の旧データだけ画面上でカタログの値を入れる)。
+    /// カタログの電池・危険物情報を取得する(Pro+SP-API連携済みのみ)。新規追加と未回答の商品では申告の既定を決め、
+    /// 回答済みの商品の編集では保存済みの選択を変えない(「未確認」の旧データだけ画面上でカタログの値を入れる)。
     /// 取得失敗は不明扱いで、注意の1行を出す。
     private func startDangerousGoodsCheck() {
         expandDgIfInputNeeded()
         guard !hasStartedDgCheck, entitlements.isPro && settings.isListingReady else { return }
         hasStartedDgCheck = true
         let checkAsin = asin
+        // 一度も回答していない商品(無料で保存したものなど)は、新規と同じくカタログの値を初期値にする。
         let isNewItem: Bool
-        if case .add = mode { isNewItem = true } else { isNewItem = false }
+        switch mode {
+        case .add: isNewItem = true
+        case .edit(let item): isNewItem = item.dgHazmat == nil
+        }
         Task { [weak self] in
             guard let self else { return }
             let info = try? await self.apiClient.dangerousGoodsInfo(asin: checkAsin)
@@ -806,7 +813,7 @@ final class PurchaseFormViewModel: ObservableObject {
         }
     }
 
-    /// 手数料取得の本体。SP-API連携済みProはAPIで実額、それ以外(無料ユーザー・未連携Pro)は
+    /// 手数料取得の本体。SP-API連携済みならAPIで実額、未連携は
     /// 通信せずアプリ内概算にフォールバックする。制限チェックと同じ連番ガードで、
     /// 古い応答(コンディション連打・価格連打)が新しい結果を後から上書きしないようにする。
     private func performFeesFetch() {
@@ -827,7 +834,7 @@ final class PurchaseFormViewModel: ObservableObject {
         // 販売手数料の計算基礎は「出品価格+配送料」であって発送費用ではない。
         let checkShipping = shippingIncome ?? 0
 
-        guard entitlements.isPro && settings.isListingReady else {
+        guard settings.isSpApiLinkUsable else {
             feesState = .loaded(Self.estimateFeesDisplay(price: checkPrice, shipping: checkShipping, fba: checkFba, feeInfo: checkFeeInfo))
             return
         }
@@ -920,6 +927,19 @@ final class PurchaseFormViewModel: ObservableObject {
         // 次回の新規追加で初期値にする。未入力で保存したら記憶も消し、次回も未入力で始める。
         settings.purchaseLastPurchasePrice = purchasePrice
 
+        // 欄を見せていないときは、利用者が回答していない値を保存しないよう元の値を引き継ぐ。
+        let original: PurchaseListItem
+        switch mode {
+        case .add(let draft): original = draft
+        case .edit(let item): original = item
+        }
+        let hazmatToSave = showsDangerousGoods ? dg.hazmat : original.dgHazmat
+        let hazmatConfirmedToSave = showsDangerousGoods ? dg.hazmatConfirmed : original.dgHazmatConfirmed
+        let batteriesToSave = showsDangerousGoods ? dg.batteries : original.dgBatteries
+        let batteriesIncludedToSave = showsDangerousGoods ? dg.batteriesIncluded : original.dgBatteriesIncluded
+        let cellCompositionToSave = showsDangerousGoods ? dg.cellComposition : original.dgCellComposition
+        let dgBatteryInputToSave = showsDangerousGoods ? batteryInputToSave : original.dgBatteryInput
+
         switch mode {
         case .add(let draft):
             var itemToAdd = draft
@@ -929,12 +949,12 @@ final class PurchaseFormViewModel: ObservableObject {
             itemToAdd.conditionNote = conditionNote
             itemToAdd.sku = trimmedSku
             itemToAdd.useFba = useFba
-            itemToAdd.dgHazmat = dg.hazmat
-            itemToAdd.dgHazmatConfirmed = dg.hazmatConfirmed
-            itemToAdd.dgBatteries = dg.batteries
-            itemToAdd.dgBatteriesIncluded = dg.batteriesIncluded
-            itemToAdd.dgCellComposition = dg.cellComposition
-            itemToAdd.dgBatteryInput = batteryInputToSave
+            itemToAdd.dgHazmat = hazmatToSave
+            itemToAdd.dgHazmatConfirmed = hazmatConfirmedToSave
+            itemToAdd.dgBatteries = batteriesToSave
+            itemToAdd.dgBatteriesIncluded = batteriesIncludedToSave
+            itemToAdd.dgCellComposition = cellCompositionToSave
+            itemToAdd.dgBatteryInput = dgBatteryInputToSave
             itemToAdd.purchasePrice = purchasePrice
             itemToAdd.shippingCost = shippingCost
             itemToAdd.shippingIncome = shippingIncome
@@ -958,12 +978,12 @@ final class PurchaseFormViewModel: ObservableObject {
                 conditionNote: conditionNote,
                 sku: trimmedSku,
                 useFba: useFba,
-                dgHazmat: dg.hazmat,
-                dgHazmatConfirmed: dg.hazmatConfirmed,
-                dgBatteries: dg.batteries,
-                dgBatteriesIncluded: dg.batteriesIncluded,
-                dgCellComposition: dg.cellComposition,
-                dgBatteryInput: batteryInputToSave,
+                dgHazmat: hazmatToSave,
+                dgHazmatConfirmed: hazmatConfirmedToSave,
+                dgBatteries: batteriesToSave,
+                dgBatteriesIncluded: batteriesIncludedToSave,
+                dgCellComposition: cellCompositionToSave,
+                dgBatteryInput: dgBatteryInputToSave,
                 purchasePrice: purchasePrice,
                 shippingCost: shippingCost,
                 shippingIncome: shippingIncome,
@@ -1148,7 +1168,7 @@ struct PurchaseFormView: View {
                 Toggle("FBAを利用", isOn: $viewModel.useFba)
 
                 // FBA出品ではAmazonが危険物規制・電池の申告を必須とするため、FBAのときだけ選ばせる。
-                if viewModel.useFba {
+                if viewModel.useFba && viewModel.showsDangerousGoods {
                     dangerousGoodsRows
                 }
             }

@@ -313,7 +313,7 @@ final class APIClient {
     }
 
     /// GET /api/fees-estimate?asin=&price=&fba=(1|0)&shipping=
-    /// 仕入れフォームの利益セクションが使う手数料見積り(Pro+SP-API連携必須。サーバー側403ゲートあり)。
+    /// 仕入れフォームの利益セクションが使う手数料見積り(Amazon連携のみ必須。サーバー側403ゲートあり)。
     /// fbaはIsAmazonFulfilledに連動する(true=FBA手数料込み、false=自己発送)。
     /// shippingは購入者が支払う配送料(円。0以上の整数)。Amazonの販売手数料は
     /// 「出品価格+配送料」に対して課されるため、手数料計算の基礎として渡す。

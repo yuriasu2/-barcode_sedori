@@ -8,8 +8,8 @@ import Foundation
 /// 非推奨化を避けられる、Appleが推奨する経路のため)。このクラスはUserDefaultsのカウンタを
 /// 読み書きし、「今、依頼してよいか」を判定するだけ。
 ///
-/// 利用バーは「検索回数 + 起動日数」だけにしている。仕入れ追加・一括出品はPro限定機能で、
-/// それを条件に含めると無料ユーザーが一度も依頼されないため。一括出品成功は依頼の「瞬間(トリガー)」
+/// 利用バーは「検索回数 + 起動日数」だけにしている。一括出品はPro限定で、仕入れ追加も使わない人がいるため、
+/// 条件に含めると依頼されない利用者が出る。一括出品成功は依頼の「瞬間(トリガー)」
 /// としてのみ使う。
 ///
 /// 重要な制約: アプリはレビューダイアログが実際に画面へ出たかどうかを検知できない
@@ -44,7 +44,7 @@ final class ReviewPromptController {
     /// チューニング対象のポリシー定数。値を変えるときはここだけを見ればよいようにまとめる。
     private enum Policy {
         /// 利用バー: 累計検索回数。
-        /// 旧条件(50回+仕入れ追加/一括出品)は、仕入れ追加・一括出品がPro限定で無料枠も1日5回のため
+        /// 旧条件(50回+仕入れ追加/一括出品)は、当時どちらもPro限定で無料枠も1日5回のため
         /// 無料ユーザーが一度も依頼されなかった。検索と起動日数だけで、1日5回の無料枠でも
         /// 2日目に届く値(5回/日 x 2日 = 10回)にしている。
         static let minSearchCount = 10
@@ -148,7 +148,7 @@ final class ReviewPromptController {
         // 1. 利用バー: ある程度アプリを使い込んでいることが確認できて初めて依頼する。
         let searchCount = defaults.integer(forKey: Keys.searchCount)
         let activeDayCount = defaults.integer(forKey: Keys.activeDayCount)
-        // 仕入れ追加・一括出品はPro限定のため利用バーには含めない(カウンタ自体は記録だけ続ける)。
+        // 仕入れ追加・一括出品は使わない人もいるため利用バーには含めない(カウンタ自体は記録だけ続ける)。
         guard searchCount >= Policy.minSearchCount,
               activeDayCount >= Policy.minActiveDayCount
         else {
