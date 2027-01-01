@@ -35,9 +35,10 @@ struct OffersPanelView: View {
     ]
 
     /// オファー一覧をカード内に収める最大行数。これを超える分はパネル内スクロールで見せる。
-    private static let maxVisibleRows = 5
-    /// 1行あたりの高さ(caption + spacing 4)。
-    private static let rowHeight: CGFloat = 20
+    private static let maxVisibleRows = 4
+    /// 1行あたりの高さ。行間は空けず、この高さで固定して4行ちょうどで切れるようにする。
+    /// 文字サイズの設定に合わせて伸びる。
+    @ScaledMetric(relativeTo: .caption) private var rowHeight: CGFloat = 19
     /// 行を選べる場合の1行の高さ。指で押しやすくする。行間は空けない(この高さがそのまま送り幅)。
     private static let selectableRowHeight: CGFloat = 28
 
@@ -215,10 +216,12 @@ struct OffersPanelView: View {
                 } else if !offers.isEmpty {
                     // オファー取得済み(SP-API経路。/api/searchに同梱): 送料込・最安値順・コンディション付きで
                     // 上から並べる。簡易価格はここで上書きされる。
-                    // 全件を出すとカードが縦に伸びてしまうため、5件分の高さに収めて中でスクロールさせる
-                    // (6件目以降もパネル内スクロールで見られる)。
-                    ScrollView(.vertical, showsIndicators: true) {
-                        VStack(alignment: .leading, spacing: onSelectOffer == nil ? 4 : 0) {
+                    // 高さは1行28pt(行を選べる場合)か19pt×件数。4件以下ならその分だけの高さに収まる。
+                    // 全件を出すとカードが縦に伸びてしまうため、4件分の高さに収めて中でスクロールさせる
+                    // (5件目以降もパネル内スクロールで見られる)。
+                    PersistentScrollbarView(maxHeight: CGFloat(min(sortedOffers.count, Self.maxVisibleRows))
+                        * (onSelectOffer == nil ? rowHeight : Self.selectableRowHeight)) {
+                        VStack(alignment: .leading, spacing: 0) {
                             // 同じ内容の出品はOffer.idが重複するため、並び順の位置で区別する。
                             let rows = sortedOffers
                             ForEach(rows.indices, id: \.self) { index in
@@ -226,14 +229,11 @@ struct OffersPanelView: View {
                                     selectableRow(rows[index], index: index, onSelect: onSelectOffer)
                                 } else {
                                     offerRow(rows[index])
+                                        .frame(height: rowHeight)
                                 }
                             }
                         }
                     }
-                    // 5件分の高さ(行を選べる場合は1行28pt、それ以外は約20pt)。オファーが5件以下なら
-                    // その分だけの高さに収まり余白は出ない。
-                    .frame(maxHeight: CGFloat(min(sortedOffers.count, Self.maxVisibleRows))
-                        * (onSelectOffer == nil ? Self.rowHeight : Self.selectableRowHeight))
                 } else if isLoading {
                     // オファー読込中: 簡易価格を仮表示しつつスピナー(オファー到着で上書き)。
                     // 現在は/api/searchが同期でオファーを返す(ロック時を除く)ため、実質到達しない。
@@ -257,7 +257,9 @@ struct OffersPanelView: View {
             }
             // 選べる行は左右に4ptの内側余白を持つため、その分だけ外側を詰めて文字の幅を保つ。
             .padding(.vertical, 8)
-            .padding(.horizontal, showsSelectableRows ? 4 : 8)
+            .padding(.leading, showsSelectableRows ? 4 : 8)
+            // スクロールバーは行の右外に描く。選べる行では余白が足りないので、出るときだけ広げる。
+            .padding(.trailing, showsSelectableRows ? (hasMoreOffers ? 7 : 4) : 8)
         }
         // 続きがあることを示す▼。カード内側のpaddingではなくカード自体の最下端へ置きたいので、
         // スクロール枠ではなくカード全体にoverlayしている。
@@ -284,6 +286,75 @@ struct OffersPanelView: View {
         .shadow(color: color.opacity(0.35), radius: 8, x: 0, y: 4)
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
+    }
+}
+
+// MARK: - 常に見えるスクロールバー
+
+/// 中身が収まらない間、右外にスクロールバーを出し続ける縦スクロール。
+/// 標準のバーは触っていないと消え、常時表示にする手段がSwiftUIに無いため自前で描く
+/// (位置を示すだけで、つまんで動かすことはできない)。
+private struct PersistentScrollbarView<Content: View>: View {
+    let maxHeight: CGFloat
+    @ViewBuilder let content: Content
+
+    /// スクロール枠から見た中身の位置と高さ。
+    @State private var contentFrame: CGRect = .zero
+
+    private static var barWidth: CGFloat { 3 }
+    /// 行の右端とバーの間隔。
+    private static var barGap: CGFloat { 2 }
+    private static var spaceName: String { "persistentScrollbar" }
+
+    var body: some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            content
+                .background(
+                    GeometryReader { proxy in
+                        Color.clear.preference(
+                            key: ScrollContentFrameKey.self,
+                            value: proxy.frame(in: .named(Self.spaceName))
+                        )
+                    }
+                )
+        }
+        .coordinateSpace(name: Self.spaceName)
+        .onPreferenceChange(ScrollContentFrameKey.self) { contentFrame = $0 }
+        .frame(maxHeight: maxHeight)
+        .overlay {
+            GeometryReader { proxy in
+                scrollbar(viewport: proxy.size)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+
+    @ViewBuilder
+    private func scrollbar(viewport: CGSize) -> some View {
+        let hidden = contentFrame.height - viewport.height
+        if viewport.height > 0, hidden > 1 {
+            // 件数が多くてもつまみが点にならないよう下限を設ける。
+            let thumb = max(20, viewport.height * viewport.height / contentFrame.height)
+            // 端で引っ張ったときにバーが枠からはみ出さないよう0〜1に収める。
+            let progress = min(max(-contentFrame.minY / hidden, 0), 1)
+            ZStack(alignment: .top) {
+                Capsule().fill(Color.white.opacity(0.25))
+                Capsule().fill(Color.white.opacity(0.9))
+                    .frame(height: thumb)
+                    .offset(y: (viewport.height - thumb) * progress)
+            }
+            .frame(width: Self.barWidth, height: viewport.height)
+            .offset(x: viewport.width + Self.barGap)
+        }
+    }
+}
+
+private struct ScrollContentFrameKey: PreferenceKey {
+    static var defaultValue: CGRect { .zero }
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        let next = nextValue()
+        if next != .zero { value = next }
     }
 }
 
