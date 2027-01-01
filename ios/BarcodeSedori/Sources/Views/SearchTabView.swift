@@ -387,6 +387,21 @@ struct SearchTabView: View {
             .navigationBarHidden(true)
             // navigationBarHiddenだけだと上部に余白が残ることがあるため、ツールバー自体を隠して詰める。
             .toolbar(.hidden, for: .navigationBar)
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    // ISBN-10の末尾(10文字目)にだけ使う。
+                    Button("X") { searchBarText += "X" }
+                        .disabled(searchBarText.count != 9)
+                        .accessibilityLabel("ISBNのXを入力")
+                    Spacer()
+                    Button("検索") {
+                        isSearchBarFocused = false
+                        submitSearchBarText()
+                    }
+                    .fontWeight(.semibold)
+                    .disabled(searchBarText.isEmpty)
+                }
+            }
             .alert("入力が間違っています。10桁or13桁で入力してください。", isPresented: $showsInvalidCodeAlert) {
                 Button("OK", role: .cancel) {}
             }
@@ -877,14 +892,25 @@ struct SearchTabView: View {
                     .foregroundColor(.secondary)
                 TextField("ISBN、JANコードで検索", text: $searchBarText)
                     .textFieldStyle(.plain)
-                    // 数字レイアウトで開く。numberPadだとReturnキーが無く onSubmit で検索できなくなり、
-                    // ISBN-10のチェック文字"X"も打てなくなるため numbersAndPunctuation を使う。
-                    .keyboardType(.numbersAndPunctuation)
+                    // テンキーで開く。検索キーとISBN-10のチェック文字"X"が無いため、
+                    // キーボードの上のボタン(.toolbarの.keyboard)で補う。
+                    .keyboardType(.numberPad)
                     .focused($isSearchBarFocused)
                     .onSubmit {
                         submitSearchBarText()
                     }
                     .submitLabel(.search)
+                // 履歴・仕入れリストの検索欄と同じく、文字があるときだけ全消去を出す(入力は続けられる)。
+                if !searchBarText.isEmpty {
+                    Button {
+                        searchBarText = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundColor(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("入力を消す")
+                }
             }
             .padding(8)
             .background(Color(.secondarySystemBackground))

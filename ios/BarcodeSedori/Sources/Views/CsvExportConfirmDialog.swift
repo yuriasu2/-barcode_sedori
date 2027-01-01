@@ -10,8 +10,11 @@ struct CsvExportConfirmDialog: View {
     var body: some View {
         // 確認ダイアログなので、暗幕タップはキャンセル扱いにする(外側タップで閉じられるのが自然)。
         CenteredDialogContainer(onBackgroundTap: onCancel) {
-            Image(systemName: "tablecells")
-                .font(.system(size: 26, weight: .semibold))
+            Image("icon-csv")
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 30, height: 30)
                 .foregroundColor(.white)
                 .frame(width: 56, height: 56)
                 .background(

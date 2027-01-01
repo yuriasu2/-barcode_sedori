@@ -77,7 +77,7 @@ struct BatteryDeclarationTests {
         let hazmatMsg = "危険物に該当する商品はアプリからFBA出品できません。セラーセントラルから出品してください。"
         let productMsg = "電池そのものの商品はアプリからFBA出品できません。セラーセントラルから出品してください。"
         let notRegistered = "Amazonに電池の情報が登録されていないため、アプリからFBA出品できません。セラーセントラルから出品してください。"
-        let mismatch = "電池の材質がAmazonの登録と違います。実物を確認してください。"
+        let mismatch = "電池の材質がAmazonの商品情報と違います。実物を確認してください。"
         let unsupported = "この種類の電池はアプリからFBA出品できません。セラーセントラルから出品してください。"
         check(reason(hazmat: "applicable", .noBattery) == hazmatMsg, "危険物は出品不可")
         check(reason(.noBattery, nil, info(battery(isBatteryProduct: true))) == productMsg, "電池そのものは出品不可")
@@ -96,8 +96,8 @@ struct BatteryDeclarationTests {
         check(reason(.included, "lithium_ion", info(battery())) == notRegistered, "カタログに材質なしでリチウム")
         check(reason(.included, "lithium_ion", info(required: true)) == notRegistered, "古い応答でリチウム")
         check(reason(.included, "lithium_ion", nil) == "Amazonから電池の情報を取得できませんでした。時間をおいてもう一度お試しください。", "取得失敗でリチウム")
-        check(B.catalogUsesBatteryNote == "Amazonの登録では電池を使う商品です。「なし」のままではアプリからFBA出品できません。", "なしのままの注意")
-        let lithiumSeparate = "Amazonの登録ではリチウム電池が付属する商品です。「別売り」のままではアプリからFBA出品できません。"
+        check(B.catalogUsesBatteryNote == "Amazonの商品情報では電池を使う商品です。「なし」のままではアプリからFBA出品できません。", "なしのままの注意")
+        let lithiumSeparate = "Amazonの商品情報ではリチウム電池が付属する商品です。「別売り」のままではアプリからFBA出品できません。"
         check(reason(.separate, nil, ion) == lithiumSeparate, "リチウム付属の登録で別売りは不可")
         check(reason(.separate, nil, info(battery(included: true, composition: "lithium_metal"))) == lithiumSeparate, "kindが無くても材質で判定")
         check(reason(.separate, nil, info(battery(included: true, composition: "alkaline", kind: "dry"))) == nil, "乾電池付属の登録で別売りは可")

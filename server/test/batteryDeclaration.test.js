@@ -293,7 +293,7 @@ test('batteryInput: 金属系と系統不明の lithium は補わず今の文言
 
 const HAZMAT_MESSAGE = '危険物に該当する商品はアプリからFBA出品できません。セラーセントラルから出品してください。';
 const HAZMAT_UNKNOWN_MESSAGE =
-  'Amazonの登録では、危険物に該当するか不明です。仕入れ内容を開いて、該当するかを選んでください。';
+  'Amazonの商品情報では、危険物に該当するか不明です。仕入れ内容を開いて、該当するかを選んでください。';
 
 function decideHazmat(extra, hazmatUnknown, details = bd.parseCatalogBattery({})) {
   const declared = { hazmat: 'none', batteries: 'none', batteriesIncluded: false, ...extra };

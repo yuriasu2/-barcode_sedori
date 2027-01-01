@@ -1002,10 +1002,10 @@ test('dangerous-goods: 非Proは403、asin無しは400', async () => {
 const MSG = {
   hazmat: '危険物に該当する商品はアプリからFBA出品できません。セラーセントラルから出品してください。',
   batteryProduct: '電池そのものの商品はアプリからFBA出品できません。セラーセントラルから出品してください。',
-  uses: 'Amazonの登録では電池を使う商品です。仕入れ内容で電池を選び直してください。',
-  lithiumIncluded: 'Amazonの登録ではリチウム電池が付属する商品です。仕入れ内容で電池を選び直してください。',
+  uses: 'Amazonの商品情報では電池を使う商品です。仕入れ内容で電池を選び直してください。',
+  lithiumIncluded: 'Amazonの商品情報ではリチウム電池が付属する商品です。仕入れ内容で電池を選び直してください。',
   noComposition: '電池の材質が選ばれていません。仕入れ内容で電池の材質を選んでください。',
-  mismatch: '電池の材質がAmazonの登録と違います。仕入れ内容で確認してください。',
+  mismatch: '電池の材質がAmazonの商品情報と違います。仕入れ内容で確認してください。',
   unsupported: 'この種類の電池はアプリからFBA出品できません。セラーセントラルから出品してください。',
   fetchFailed: 'Amazonから電池の情報を取得できませんでした。時間をおいてもう一度お試しください。',
   missing: (...names) =>
@@ -1316,7 +1316,7 @@ test('dangerous-goods: battery を返し、生の属性は含めない(キャッ
 // --- 危険物の登録が「不明」の商品 ---
 
 const HAZMAT_UNKNOWN_MESSAGE =
-  'Amazonの登録では、危険物に該当するか不明です。仕入れ内容を開いて、該当するかを選んでください。';
+  'Amazonの商品情報では、危険物に該当するか不明です。仕入れ内容を開いて、該当するかを選んでください。';
 const hazmatCatalog = (...values) => ({
   attributes: { supplier_declared_dg_hz_regulation: values.map((value) => ({ value })) },
 });

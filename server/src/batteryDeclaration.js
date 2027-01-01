@@ -23,12 +23,12 @@ const BATTERY_PRODUCT_TYPES = new Set(['BATTERY', 'POWER_BANK', 'PORTABLE_POWER_
 const MESSAGES = {
   hazmat: '危険物に該当する商品はアプリからFBA出品できません。セラーセントラルから出品してください。',
   hazmatUnknown:
-    'Amazonの登録では、危険物に該当するか不明です。仕入れ内容を開いて、該当するかを選んでください。',
+    'Amazonの商品情報では、危険物に該当するか不明です。仕入れ内容を開いて、該当するかを選んでください。',
   batteryProduct: '電池そのものの商品はアプリからFBA出品できません。セラーセントラルから出品してください。',
-  usesBattery: 'Amazonの登録では電池を使う商品です。仕入れ内容で電池を選び直してください。',
-  lithiumIncluded: 'Amazonの登録ではリチウム電池が付属する商品です。仕入れ内容で電池を選び直してください。',
+  usesBattery: 'Amazonの商品情報では電池を使う商品です。仕入れ内容で電池を選び直してください。',
+  lithiumIncluded: 'Amazonの商品情報ではリチウム電池が付属する商品です。仕入れ内容で電池を選び直してください。',
   noComposition: '電池の材質が選ばれていません。仕入れ内容で電池の材質を選んでください。',
-  compositionMismatch: '電池の材質がAmazonの登録と違います。仕入れ内容で確認してください。',
+  compositionMismatch: '電池の材質がAmazonの商品情報と違います。仕入れ内容で確認してください。',
   unsupported: 'この種類の電池はアプリからFBA出品できません。セラーセントラルから出品してください。',
   fetchFailed: 'Amazonから電池の情報を取得できませんでした。時間をおいてもう一度お試しください。',
 };

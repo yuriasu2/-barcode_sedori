@@ -306,9 +306,14 @@ struct PurchaseTabView: View {
             Button {
                 showCsvConfirm = true
             } label: {
-                Image(systemName: "tablecells")
-                    .font(.system(size: Self.optionIconSize))
+                Image("icon-csv")
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    // 中の文字が読めるよう、ゴミ箱の見た目の高さに合わせて少し大きくする。
+                    .frame(width: 26, height: 26)
             }
+            .accessibilityLabel("CSV書き出し")
             .foregroundColor(selectedIds.isEmpty ? .gray : .blue)
             .disabled(selectedIds.isEmpty || bulkListingViewModel.isRunning)
 
@@ -322,7 +327,7 @@ struct PurchaseTabView: View {
                     showLockedListingAlert = true
                 }
             } label: {
-                Image(systemName: "shippingbox")
+                Image(systemName: "tray.and.arrow.up")
                     .font(.system(size: Self.optionIconSize))
                     .overlay(alignment: .topTrailing) {
                         if !canBulkList {
@@ -331,6 +336,7 @@ struct PurchaseTabView: View {
                         }
                     }
             }
+            .accessibilityLabel("出品")
             .foregroundColor(selectedIds.isEmpty ? .gray : .blue)
             .disabled(canBulkList && (selectedIds.isEmpty || bulkListingViewModel.isRunning))
         }
