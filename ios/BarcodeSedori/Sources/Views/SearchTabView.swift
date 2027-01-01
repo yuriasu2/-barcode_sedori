@@ -321,7 +321,7 @@ struct SearchTabView: View {
     @State private var selectedResult: SearchResult?
     @State private var searchBarText: String = ""
     /// 検索バーの入力中かどうか。入力中だけ「キャンセル」ボタンを出し、キーボードを閉じられるようにする。
-    @FocusState private var isSearchBarFocused: Bool
+    @State private var isSearchBarFocused = false
     @State private var showsInvalidCodeAlert = false
     /// フリーミアム: 各ゲート(オファー等)から提示するペイウォール。
     @State private var showPaywall = false
@@ -387,21 +387,6 @@ struct SearchTabView: View {
             .navigationBarHidden(true)
             // navigationBarHiddenだけだと上部に余白が残ることがあるため、ツールバー自体を隠して詰める。
             .toolbar(.hidden, for: .navigationBar)
-            .toolbar {
-                ToolbarItemGroup(placement: .keyboard) {
-                    // ISBN-10の末尾(10文字目)にだけ使う。
-                    Button("X") { searchBarText += "X" }
-                        .disabled(searchBarText.count != 9)
-                        .accessibilityLabel("ISBNのXを入力")
-                    Spacer()
-                    Button("検索") {
-                        isSearchBarFocused = false
-                        submitSearchBarText()
-                    }
-                    .fontWeight(.semibold)
-                    .disabled(searchBarText.isEmpty)
-                }
-            }
             .alert("入力が間違っています。10桁or13桁で入力してください。", isPresented: $showsInvalidCodeAlert) {
                 Button("OK", role: .cancel) {}
             }
@@ -890,16 +875,12 @@ struct SearchTabView: View {
             HStack {
                 Image(systemName: "magnifyingglass")
                     .foregroundColor(.secondary)
-                TextField("ISBN、JANコードで検索", text: $searchBarText)
-                    .textFieldStyle(.plain)
-                    // テンキーで開く。検索キーとISBN-10のチェック文字"X"が無いため、
-                    // キーボードの上のボタン(.toolbarの.keyboard)で補う。
-                    .keyboardType(.numberPad)
-                    .focused($isSearchBarFocused)
-                    .onSubmit {
-                        submitSearchBarText()
-                    }
-                    .submitLabel(.search)
+                CodeSearchTextField(
+                    placeholder: "ISBN、JANコードで検索",
+                    text: $searchBarText,
+                    isFocused: $isSearchBarFocused,
+                    onSubmit: submitSearchBarText
+                )
                 // 履歴・仕入れリストの検索欄と同じく、文字があるときだけ全消去を出す(入力は続けられる)。
                 if !searchBarText.isEmpty {
                     Button {

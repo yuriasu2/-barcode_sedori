@@ -254,6 +254,18 @@ struct PurchaseTabView: View {
     /// 選択モードのオプション行のアイコン共通サイズ。既定17ptの約1.3倍。
     private static let optionIconSize: CGFloat = 22
 
+    /// 選択モードのアクションの見た目。アイコンだけでは意味が伝わりにくいため、下に短い文字を付ける。
+    private func optionLabel<Icon: View>(_ title: String, @ViewBuilder icon: () -> Icon) -> some View {
+        VStack(spacing: 3) {
+            icon()
+                .frame(width: 28, height: 28)
+            Text(title)
+                .font(.system(size: 10, weight: .medium))
+        }
+        .fixedSize()
+        .contentShape(Rectangle())
+    }
+
     /// 選択モードのオプション行。戻る+すべて選択を左、アクション(削除・コンディション・出品)を右に置く。
     private var selectionOptionsRow: some View {
         HStack(spacing: 16) {
@@ -279,8 +291,10 @@ struct PurchaseTabView: View {
             Button(role: .destructive) {
                 showDeleteConfirm = true
             } label: {
-                Image(systemName: "trash")
-                    .font(.system(size: Self.optionIconSize))
+                optionLabel("削除") {
+                    Image(systemName: "trash")
+                        .font(.system(size: Self.optionIconSize))
+                }
             }
             .foregroundColor(selectedIds.isEmpty ? .gray : .red)
             .disabled(selectedIds.isEmpty || bulkListingViewModel.isRunning)
@@ -292,12 +306,12 @@ struct PurchaseTabView: View {
                     }
                 }
             } label: {
-                Image("ti-certificate")
-                    .renderingMode(.template)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: Self.optionIconSize, height: Self.optionIconSize)
+                optionLabel("状態") {
+                    Image(systemName: "tag")
+                        .font(.system(size: Self.optionIconSize))
+                }
             }
+            .accessibilityLabel("コンディションを変更")
             .foregroundColor(selectedIds.isEmpty ? .gray : .blue)
             .disabled(selectedIds.isEmpty || bulkListingViewModel.isRunning)
 
@@ -306,12 +320,14 @@ struct PurchaseTabView: View {
             Button {
                 showCsvConfirm = true
             } label: {
-                Image("icon-csv")
-                    .renderingMode(.template)
-                    .resizable()
-                    .scaledToFit()
-                    // 中の文字が読めるよう、ゴミ箱の見た目の高さに合わせて少し大きくする。
-                    .frame(width: 26, height: 26)
+                optionLabel("CSV") {
+                    Image("icon-csv")
+                        .renderingMode(.template)
+                        .resizable()
+                        .scaledToFit()
+                        // 中の文字が読めるよう、ゴミ箱の見た目の高さに合わせて少し大きくする。
+                        .frame(width: 26, height: 26)
+                }
             }
             .accessibilityLabel("CSV書き出し")
             .foregroundColor(selectedIds.isEmpty ? .gray : .blue)
@@ -327,14 +343,16 @@ struct PurchaseTabView: View {
                     showLockedListingAlert = true
                 }
             } label: {
-                Image(systemName: "tray.and.arrow.up")
-                    .font(.system(size: Self.optionIconSize))
-                    .overlay(alignment: .topTrailing) {
-                        if !canBulkList {
-                            LockIconView(size: 13)
-                                .offset(x: 4, y: -4)
+                optionLabel("出品") {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.system(size: Self.optionIconSize))
+                        .overlay(alignment: .topTrailing) {
+                            if !canBulkList {
+                                LockIconView(size: 13)
+                                    .offset(x: 4, y: -4)
+                            }
                         }
-                    }
+                }
             }
             .accessibilityLabel("出品")
             .foregroundColor(selectedIds.isEmpty ? .gray : .blue)

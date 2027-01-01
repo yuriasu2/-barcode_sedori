@@ -11,7 +11,7 @@ struct ListingConfirmDialog: View {
     var body: some View {
         // 確認ダイアログなので、暗幕タップはキャンセル扱いにする(外側タップで閉じられるのが自然)。
         CenteredDialogContainer(onBackgroundTap: onCancel) {
-            Image(systemName: "tray.and.arrow.up.fill")
+            Image(systemName: "square.and.arrow.up")
                 .font(.system(size: 26, weight: .semibold))
                 .foregroundColor(.white)
                 .frame(width: 56, height: 56)
