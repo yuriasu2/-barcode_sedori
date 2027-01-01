@@ -953,7 +953,7 @@ test('dangerous-goods: 電池あり・危険物該当を解釈する', async () 
       productTypes: [{ productType: 'HEADPHONES' }],
     });
     assert.equal(res.statusCode, 200);
-    assert.deepEqual(summaryOf(res.body), { batteriesRequired: true, hazmat: 'applicable', productType: 'HEADPHONES', caution: false });
+    assert.deepEqual(summaryOf(res.body), { batteriesRequired: true, hazmat: 'applicable', hazmatUnknown: false, productType: 'HEADPHONES', caution: false });
     assert.ok(url.includes('includedData=attributes%2CproductTypes%2Csummaries') || url.includes('includedData=attributes,productTypes,summaries'));
   });
 });
@@ -967,14 +967,14 @@ test('dangerous-goods: 電池なし・全てnot_applicable', async () => {
       },
       productTypes: [{ productType: 'BOOK' }],
     });
-    assert.deepEqual(summaryOf(res.body), { batteriesRequired: false, hazmat: 'not_applicable', productType: 'BOOK', caution: false });
+    assert.deepEqual(summaryOf(res.body), { batteriesRequired: false, hazmat: 'not_applicable', hazmatUnknown: false, productType: 'BOOK', caution: false });
   });
 });
 
 test('dangerous-goods: 属性なしはnull、電池系productTypeならcaution、そうでなければcautionなし', async () => {
   await withEnv(ENV, async () => {
     const a = await getDangerousGoods({ attributes: {}, productTypes: [{ productType: 'HEADPHONES' }] });
-    assert.deepEqual(summaryOf(a.res.body), { batteriesRequired: null, hazmat: null, productType: 'HEADPHONES', caution: true });
+    assert.deepEqual(summaryOf(a.res.body), { batteriesRequired: null, hazmat: null, hazmatUnknown: false, productType: 'HEADPHONES', caution: true });
     const b = await getDangerousGoods({ attributes: {}, productTypes: [{ productType: 'BOOK' }] });
     assert.equal(b.res.body.caution, false);
     const c = await getDangerousGoods({ attributes: { batteries_included: [{ value: true }] } });
@@ -1295,6 +1295,7 @@ test('dangerous-goods: battery を返し、生の属性は含めない(キャッ
     assert.deepEqual(res.body, {
       batteriesRequired: true,
       hazmat: null,
+      hazmatUnknown: false,
       productType: 'HEADPHONES',
       caution: true,
       battery: {
@@ -1309,6 +1310,81 @@ test('dangerous-goods: battery を返し、生の属性は含めない(キャッ
         isBatteryProduct: false,
       },
     });
+  });
+});
+
+// --- 危険物の登録が「不明」の商品 ---
+
+const HAZMAT_UNKNOWN_MESSAGE =
+  'Amazonの登録では、危険物に該当するか不明です。仕入れ内容を開いて、該当するかを選んでください。';
+const hazmatCatalog = (...values) => ({
+  attributes: { supplier_declared_dg_hz_regulation: values.map((value) => ({ value })) },
+});
+const UNKNOWN_CATALOGS = [['unknown'], ['unknown', 'not_applicable']];
+
+test('dangerous-goods: hazmatUnknown は unknown と not_applicable だけのとき true', async () => {
+  await withEnv(ENV, async () => {
+    for (const values of UNKNOWN_CATALOGS) {
+      const { res } = await getDangerousGoods(hazmatCatalog(...values));
+      assert.equal(res.body.hazmat, 'applicable', String(values));
+      assert.equal(res.body.hazmatUnknown, true, String(values));
+    }
+    for (const values of [['unknown', 'waste'], ['ghs'], ['not_applicable']]) {
+      const { res } = await getDangerousGoods(hazmatCatalog(...values));
+      assert.equal(res.body.hazmatUnknown, false, String(values));
+    }
+  });
+});
+
+test('hazmatConfirmed: 不明の商品は true なら not_applicable を申告して出品する', async () => {
+  await withEnv(ENV, async () => {
+    for (const values of UNKNOWN_CATALOGS) {
+      const attributes = await assertListed({ ...DG_NONE, hazmatConfirmed: true }, hazmatCatalog(...values));
+      assert.deepEqual(attributes.supplier_declared_dg_hz_regulation, flag('not_applicable'));
+      assert.equal(attributes.hazmatConfirmed, undefined);
+    }
+  });
+});
+
+test('hazmatConfirmed: 不明の商品は false なら選ぶよう案内し、キーなし・null は今の文言', async () => {
+  await withEnv(ENV, async () => {
+    for (const values of UNKNOWN_CATALOGS) {
+      const catalog = hazmatCatalog(...values);
+      await assertBlocked({ ...DG_NONE, hazmatConfirmed: false }, catalog, HAZMAT_UNKNOWN_MESSAGE);
+      await assertBlocked(DG_NONE, catalog, MSG.hazmat);
+      await assertBlocked({ ...DG_NONE, hazmatConfirmed: null }, catalog, MSG.hazmat);
+    }
+  });
+});
+
+test('hazmatConfirmed: true でも輸送などの規制と申告の該当は止まる', async () => {
+  await withEnv(ENV, async () => {
+    const confirmed = { ...DG_NONE, hazmatConfirmed: true };
+    await assertBlocked(confirmed, hazmatCatalog('unknown', 'waste'), MSG.hazmat);
+    await assertBlocked(confirmed, hazmatCatalog('transportation'), MSG.hazmat);
+    await assertBlocked({ ...confirmed, hazmat: 'applicable' }, hazmatCatalog('unknown'), MSG.hazmat);
+  });
+});
+
+test('hazmatConfirmed: 電池の申告が無い古いアプリは今のまま', async () => {
+  await withEnv(ENV, async () => {
+    for (const extra of [{}, { hazmatConfirmed: true }]) {
+      const r = await postBattery({ hazmat: 'none', batteries: 'none', ...extra }, hazmatCatalog('unknown'));
+      assert.equal(r.res.statusCode, 422);
+      assert.equal(r.res.body.message, 'Amazonのカタログ上、電池・危険物を含む商品です。セラーセントラルから出品してください。');
+      assert.equal(r.putBody, null);
+    }
+  });
+});
+
+test('hazmatConfirmed: 型違いは400', async () => {
+  await withEnv(ENV, async () => {
+    for (const hazmatConfirmed of ['true', 1, {}]) {
+      const r = await postBattery({ ...DG_NONE, hazmatConfirmed }, {});
+      assert.equal(r.res.statusCode, 400, JSON.stringify(hazmatConfirmed));
+      assert.equal(r.res.body.message, 'dangerousGoods.hazmatConfirmedは true / false で指定してください');
+      assert.equal(r.putBody, null);
+    }
   });
 });
 

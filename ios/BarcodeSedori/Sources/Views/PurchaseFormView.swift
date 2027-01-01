@@ -198,7 +198,7 @@ final class PurchaseFormViewModel: ObservableObject {
 
     func selectHazmat(_ value: String) {
         dgHazmatTouched = true
-        dgSelection.hazmat = value
+        dgSelection = BatteryDeclaration.selectingHazmat(value, in: dgSelection, info: dgInfo)
     }
 
     func selectBatteryChoice(_ choice: BatteryChoice?) {
@@ -221,7 +221,9 @@ final class PurchaseFormViewModel: ObservableObject {
 
     private func expandDgIfInputNeeded() {
         guard !dgCollapsedByUser,
-              BatteryDeclaration.needsInput(choice: dgSelection.choice, composition: dgSelection.composition)
+              BatteryDeclaration.needsInput(
+                hazmat: dgSelection.hazmat, choice: dgSelection.choice, composition: dgSelection.composition
+              )
                 || dgNeedsBatteryInput
         else { return }
         dgExpanded = true
@@ -512,7 +514,8 @@ final class PurchaseFormViewModel: ObservableObject {
             // 旧データ(未保存)はnone扱い。
             let savedDg = numberedItem.dangerousGoods
             self.dgSelection = BatterySelection(
-                hazmat: savedDg.hazmat, choice: savedDg.batteryChoice, composition: savedDg.cellComposition
+                hazmat: savedDg.hazmat, choice: savedDg.batteryChoice, composition: savedDg.cellComposition,
+                hazmatConfirmed: savedDg.hazmatConfirmed
             )
             if let input = numberedItem.dgBatteryInput {
                 let separator = Locale.current.decimalSeparator ?? "."
@@ -903,7 +906,8 @@ final class PurchaseFormViewModel: ObservableObject {
         let trimmedMemo = memo.trimmingCharacters(in: .whitespacesAndNewlines)
         let memoToSave = trimmedMemo.isEmpty ? nil : trimmedMemo
         let dg = BatteryDeclaration.declaration(
-            hazmat: dgSelection.hazmat, choice: dgSelection.choice, composition: dgSelection.composition
+            hazmat: dgSelection.hazmat, choice: dgSelection.choice, composition: dgSelection.composition,
+            hazmatConfirmed: dgSelection.hazmatConfirmed
         )
         // 入力が1つも無ければ保存しない。材質を変えても入力は残す。
         let batteryInput = dgBatteryInput
@@ -926,6 +930,7 @@ final class PurchaseFormViewModel: ObservableObject {
             itemToAdd.sku = trimmedSku
             itemToAdd.useFba = useFba
             itemToAdd.dgHazmat = dg.hazmat
+            itemToAdd.dgHazmatConfirmed = dg.hazmatConfirmed
             itemToAdd.dgBatteries = dg.batteries
             itemToAdd.dgBatteriesIncluded = dg.batteriesIncluded
             itemToAdd.dgCellComposition = dg.cellComposition
@@ -954,6 +959,7 @@ final class PurchaseFormViewModel: ObservableObject {
                 sku: trimmedSku,
                 useFba: useFba,
                 dgHazmat: dg.hazmat,
+                dgHazmatConfirmed: dg.hazmatConfirmed,
                 dgBatteries: dg.batteries,
                 dgBatteriesIncluded: dg.batteriesIncluded,
                 dgCellComposition: dg.cellComposition,
@@ -1223,10 +1229,19 @@ struct PurchaseFormView: View {
                     get: { viewModel.dgSelection.hazmat },
                     set: { viewModel.selectHazmat($0) }
                 )) {
+                    // 未選択は、選ぶ前だけメニューに出す。
+                    if viewModel.dgSelection.hazmat == "unconfirmed" {
+                        Text("選んでください").tag("unconfirmed")
+                    }
                     Text("該当しない").tag("none")
                     Text("該当する").tag("applicable")
                 }
                 .pickerStyle(.segmented)
+            }
+            if viewModel.dgInfo?.hazmatUnknown == true {
+                Text(BatteryDeclaration.hazmatUnknownNote)
+                    .font(.footnote)
+                    .foregroundColor(.secondary)
             }
             HStack {
                 Text("電池")

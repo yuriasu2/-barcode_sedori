@@ -174,6 +174,7 @@ struct ListingSubmissionRequest: Codable {
 /// 危険物・電池の申告値。サーバーへは 'none'/'applicable'、'none'/'required' と、電池の付属の有無・材質で送る。
 /// アプリから出品できるかはBatteryDeclarationが判定する。
 struct DangerousGoodsDeclaration: Codable, Equatable {
+    /// 'none' | 'applicable' | 'unconfirmed'(Amazonの登録が不明で未選択。サーバーへは送らない)。
     let hazmat: String
     let batteries: String
     /// 電池が付属・内蔵されるか。nil=「電池あり」で付属か別売りか未確認(送信時はキーごと省略)。
@@ -182,13 +183,22 @@ struct DangerousGoodsDeclaration: Codable, Equatable {
     let cellComposition: String?
     /// カタログに無い項目の入力値(付属・内蔵のイオン系のときだけ。空でも付ける)。nilはキーごと省略。
     var batteryInput: BatteryInputPayload?
+    /// Amazonの登録が「不明」と知ったうえで「該当しない」を選んだか。送信時は常に付ける。
+    let hazmatConfirmed: Bool
 
     /// 既定(危険物に該当しない・電池なし)。旧データ(未保存=nil)もこの扱い。
     static let none = DangerousGoodsDeclaration(hazmat: "none", batteries: "none")
 
     /// 保存済みの選択値(nil=旧データ)から申告値を作る。
-    init(hazmat: String?, batteries: String?, batteriesIncluded: Bool? = nil, cellComposition: String? = nil) {
-        self.hazmat = hazmat == "applicable" ? "applicable" : "none"
+    init(
+        hazmat: String?,
+        batteries: String?,
+        batteriesIncluded: Bool? = nil,
+        cellComposition: String? = nil,
+        hazmatConfirmed: Bool = false
+    ) {
+        self.hazmat = hazmat == "applicable" || hazmat == "unconfirmed" ? hazmat ?? "none" : "none"
+        self.hazmatConfirmed = self.hazmat == "none" && hazmatConfirmed
         self.batteries = batteries == "required" ? "required" : "none"
         let included = self.batteries == "required" ? batteriesIncluded : false
         self.batteriesIncluded = included
@@ -213,6 +223,19 @@ struct DangerousGoodsDeclaration: Codable, Equatable {
     static func shouldShowCaution(from info: DangerousGoodsInfo?) -> Bool {
         guard let info else { return true }
         return info.caution
+    }
+}
+
+extension DangerousGoodsDeclaration {
+    /// hazmatConfirmed の無い保存値も読めるようにする(extensionに置き、上のinitを残す)。
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        hazmat = try values.decode(String.self, forKey: .hazmat)
+        batteries = try values.decode(String.self, forKey: .batteries)
+        batteriesIncluded = try values.decodeIfPresent(Bool.self, forKey: .batteriesIncluded)
+        cellComposition = try values.decodeIfPresent(String.self, forKey: .cellComposition)
+        batteryInput = try values.decodeIfPresent(BatteryInputPayload.self, forKey: .batteryInput)
+        hazmatConfirmed = try values.decodeIfPresent(Bool.self, forKey: .hazmatConfirmed) ?? false
     }
 }
 
@@ -255,6 +278,8 @@ struct DangerousGoodsInfo: Codable, Equatable {
     let caution: Bool
     /// 電池の詳しい情報。古いサーバーの応答には無いためnil。
     var battery: BatteryInfo?
+    /// 危険物の登録が「不明」(このとき hazmat は 'applicable')。古いサーバーの応答には無いためnil。
+    var hazmatUnknown: Bool?
 }
 
 /// GET /api/listings/dangerous-goods の battery。

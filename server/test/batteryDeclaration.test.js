@@ -290,3 +290,31 @@ test('batteryInput: 金属系と系統不明の lithium は補わず今の文言
     assert.equal(result.message, NOT_FILLABLE('「電池の種類と数」'), composition);
   }
 });
+
+const HAZMAT_MESSAGE = '危険物に該当する商品はアプリからFBA出品できません。セラーセントラルから出品してください。';
+const HAZMAT_UNKNOWN_MESSAGE =
+  'Amazonの登録では、危険物に該当するか不明です。仕入れ内容を開いて、該当するかを選んでください。';
+
+function decideHazmat(extra, hazmatUnknown, details = bd.parseCatalogBattery({})) {
+  const declared = { hazmat: 'none', batteries: 'none', batteriesIncluded: false, ...extra };
+  return bd.decideDeclaration(declared, { batteriesRequired: null, hazmat: 'applicable', hazmatUnknown, details });
+}
+
+test('hazmatUnknown: 不明は hazmatConfirmed が true のときだけ先へ進む', () => {
+  assert.deepEqual(decideHazmat({ hazmatConfirmed: true }, true), { ok: true, declaration: { type: 'none' } });
+  assert.deepEqual(decideHazmat({ hazmatConfirmed: false }, true), { ok: false, message: HAZMAT_UNKNOWN_MESSAGE });
+  assert.deepEqual(decideHazmat({}, true), { ok: false, message: HAZMAT_MESSAGE });
+});
+
+test('hazmatUnknown: 不明でない該当と、申告が該当は、確認済みでも止まる', () => {
+  assert.deepEqual(decideHazmat({ hazmatConfirmed: true }, false), { ok: false, message: HAZMAT_MESSAGE });
+  assert.deepEqual(decideHazmat({ hazmat: 'applicable', hazmatConfirmed: true }, true), {
+    ok: false,
+    message: HAZMAT_MESSAGE,
+  });
+});
+
+test('hazmatUnknown: 確認済みでも電池の判定は続く', () => {
+  const details = bd.parseCatalogBattery({ productTypes: [{ productType: 'BATTERY' }] });
+  assert.equal(decideHazmat({ hazmatConfirmed: true }, true, details).ok, false);
+});

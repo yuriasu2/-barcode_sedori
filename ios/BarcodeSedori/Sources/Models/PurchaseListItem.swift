@@ -51,8 +51,10 @@ struct PurchaseListItem: Codable, Equatable, Identifiable {
     /// FBA出品するか。nil=設定タブのデフォルト値(purchaseUseFbaDefault)を採用する扱い
     /// (旧データもnilのため、設定変更時にまとめて追従する)。
     var useFba: Bool?
-    /// FBA出品時の危険物規制の申告('none' | 'applicable')。旧データはnil=none扱い。
+    /// FBA出品時の危険物規制の申告('none' | 'applicable' | 'unconfirmed')。旧データはnil=none扱い。
     var dgHazmat: String?
+    /// Amazonの登録が「不明」と知ったうえで「該当しない」を選んだか。旧データはnil=未確認。
+    var dgHazmatConfirmed: Bool?
     /// FBA出品時の電池の申告('none' | 'required')。旧データはnil=none扱い。
     var dgBatteries: String?
     /// 電池が付属・内蔵されるか。旧データはnil(dgBatteriesが"required"なら未確認の扱い)。
@@ -111,6 +113,7 @@ struct PurchaseListItem: Codable, Equatable, Identifiable {
         sku: String? = nil,
         useFba: Bool? = nil,
         dgHazmat: String? = nil,
+        dgHazmatConfirmed: Bool? = nil,
         dgBatteries: String? = nil,
         dgBatteriesIncluded: Bool? = nil,
         dgCellComposition: String? = nil,
@@ -150,6 +153,7 @@ struct PurchaseListItem: Codable, Equatable, Identifiable {
         self.sku = sku
         self.useFba = useFba
         self.dgHazmat = dgHazmat
+        self.dgHazmatConfirmed = dgHazmatConfirmed
         self.dgBatteries = dgBatteries
         self.dgBatteriesIncluded = dgBatteriesIncluded
         self.dgCellComposition = dgCellComposition
@@ -184,7 +188,8 @@ struct PurchaseListItem: Codable, Equatable, Identifiable {
             hazmat: dgHazmat,
             batteries: dgBatteries,
             batteriesIncluded: dgBatteriesIncluded,
-            cellComposition: dgCellComposition
+            cellComposition: dgCellComposition,
+            hazmatConfirmed: dgHazmatConfirmed ?? false
         )
     }
 

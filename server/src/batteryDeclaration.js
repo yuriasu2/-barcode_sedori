@@ -22,6 +22,8 @@ const BATTERY_PRODUCT_TYPES = new Set(['BATTERY', 'POWER_BANK', 'PORTABLE_POWER_
 
 const MESSAGES = {
   hazmat: '危険物に該当する商品はアプリからFBA出品できません。セラーセントラルから出品してください。',
+  hazmatUnknown:
+    'Amazonの登録では、危険物に該当するか不明です。仕入れ内容を開いて、該当するかを選んでください。',
   batteryProduct: '電池そのものの商品はアプリからFBA出品できません。セラーセントラルから出品してください。',
   usesBattery: 'Amazonの登録では電池を使う商品です。仕入れ内容で電池を選び直してください。',
   lithiumIncluded: 'Amazonの登録ではリチウム電池が付属する商品です。仕入れ内容で電池を選び直してください。',
@@ -172,14 +174,19 @@ const allowed = (declaration) => ({ ok: true, declaration });
 /**
  * batteriesIncluded を送ってきた FBA 出品の可否を決める。
  * @param {{hazmat:string, batteries:string, batteriesIncluded:boolean, cellComposition?:string,
- *   batteryInput?:{batteryCount?:number, ionCells?:number, energy?:{value:number, unit:string}}}} declared
- * @param {{batteriesRequired:boolean|null, hazmat:string|null, details:object}|null} catalog
+ *   batteryInput?:{batteryCount?:number, ionCells?:number, energy?:{value:number, unit:string}},
+ *   hazmatConfirmed?:boolean}} declared
+ * @param {{batteriesRequired:boolean|null, hazmat:string|null, hazmatUnknown?:boolean, details:object}|null} catalog
  *   カタログの取得に失敗したときは null。
  * @returns {{ok:true, declaration:object}|{ok:false, message:string}}
  */
 function decideDeclaration(declared, catalog) {
-  if (declared.hazmat === 'applicable' || (catalog && catalog.hazmat === 'applicable')) {
-    return blocked(MESSAGES.hazmat);
+  if (declared.hazmat === 'applicable') return blocked(MESSAGES.hazmat);
+  if (catalog && catalog.hazmat === 'applicable') {
+    // 登録が「不明」だけなら、利用者が「該当しない」を選んだときに限り先へ進む。
+    // hazmatConfirmed を送らない古いアプリには選ぶ画面が無いので、今の文言で止める。
+    if (!catalog.hazmatUnknown || declared.hazmatConfirmed === undefined) return blocked(MESSAGES.hazmat);
+    if (declared.hazmatConfirmed !== true) return blocked(MESSAGES.hazmatUnknown);
   }
   const details = catalog && catalog.details;
   if (details && isBatteryProduct(details)) return blocked(MESSAGES.batteryProduct);

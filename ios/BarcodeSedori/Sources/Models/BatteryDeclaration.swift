@@ -23,6 +23,8 @@ struct BatterySelection: Equatable {
     var composition: String?
     /// カタログの値(電池あり)を選択に入れたか。
     var filledFromCatalog = false
+    /// 危険物の登録が「不明」と知ったうえで「該当しない」を選んだか。
+    var hazmatConfirmed = false
 }
 
 /// カタログに無いときにアプリで入力できる項目。rawValueはサーバーの battery.missing の項目名。
@@ -45,12 +47,15 @@ enum BatteryInputField: String, CaseIterable {
 enum BatteryDeclaration {
     static let hazmatMessage = "危険物に該当する商品はアプリからFBA出品できません。セラーセントラルから出品してください。"
     static let batteryProductMessage = "電池そのものの商品はアプリからFBA出品できません。セラーセントラルから出品してください。"
+    static let hazmatUnconfirmedMessage = "危険物に該当するかを選んでください。"
+    static let hazmatUnknownNote = "Amazonの登録では、危険物に該当するか「不明」です。メーカーの情報などで確かめてから選んでください。"
     static let unconfirmedMessage = "電池が付属するか、別売りかを選んでください。"
     static let missingCompositionMessage = "電池の材質を選んでください。"
     static let mismatchMessage = "電池の材質がAmazonの登録と違います。実物を確認してください。"
     static let notRegisteredMessage = "Amazonに電池の情報が登録されていないため、アプリからFBA出品できません。セラーセントラルから出品してください。"
     static let unsupportedKindMessage = "この種類の電池はアプリからFBA出品できません。セラーセントラルから出品してください。"
     static let bulkConfirmMessage = "仕入れ内容を開いて電池の情報を確認してください。"
+    static let bulkHazmatConfirmMessage = "仕入れ内容を開いて、危険物に該当するかを選んでください。"
     static let filledFromCatalogNote = "上記はAmazonの商品情報から入力しました。実物と違うときは直してください。"
     /// リチウムは登録値を送り、アプリでは直せないため、別の文にする。
     static let lithiumSourceNote = "上記はAmazonの商品情報です。実物と違うときは、セラーセントラルから出品してください。"
@@ -147,7 +152,10 @@ enum BatteryDeclaration {
     ) -> BatterySelection {
         guard let info else { return selection }
         var result = selection
-        if isNewItem, !hazmatTouched, info.hazmat == "applicable" {
+        if info.hazmatUnknown == true {
+            // 「不明」は該当にせず、確認していない「該当しない」は未選択に戻して選んでもらう。
+            if result.hazmat == "none", !result.hazmatConfirmed { result.hazmat = "unconfirmed" }
+        } else if isNewItem, !hazmatTouched, info.hazmat == "applicable" {
             result.hazmat = "applicable"
         }
         let choice = catalogChoice(from: info)
@@ -168,6 +176,19 @@ enum BatteryDeclaration {
         return result
     }
 
+    /// 危険物を選んだ後の状態。確認済みになるのは、登録が「不明」と分かった後に「該当しない」を選んだときだけ。
+    static func selectingHazmat(
+        _ value: String,
+        in selection: BatterySelection,
+        info: DangerousGoodsInfo?
+    ) -> BatterySelection {
+        var result = selection
+        result.hazmat = value
+        result.hazmatConfirmed = value == "none"
+            && (info?.hazmatUnknown == true || (selection.hazmat == "none" && selection.hazmatConfirmed))
+        return result
+    }
+
     /// 入力欄の下の注記。出すものが無ければnil。
     static func note(selection: BatterySelection, info: DangerousGoodsInfo?) -> String? {
         var notes: [String] = []
@@ -185,9 +206,9 @@ enum BatteryDeclaration {
         return notes.isEmpty ? nil : notes.joined()
     }
 
-    /// 利用者の入力が要るか(付属・別売りが未確認、または付属で材質なし)。
-    static func needsInput(choice: BatteryChoice?, composition: String?) -> Bool {
-        choice == nil || (choice == .included && composition == nil)
+    /// 利用者の入力が要るか(危険物が未選択、付属・別売りが未確認、または付属で材質なし)。
+    static func needsInput(hazmat: String = "none", choice: BatteryChoice?, composition: String?) -> Bool {
+        hazmat == "unconfirmed" || choice == nil || (choice == .included && composition == nil)
     }
 
     /// 出す入力欄。付属・内蔵のイオン系で材質がカタログと同じ、かつ不足がすべて入力できる項目のときだけ。
@@ -247,6 +268,7 @@ enum BatteryDeclaration {
         catalogChecked: Bool,
         input: BatteryInput = BatteryInput()
     ) -> String? {
+        if hazmat == "unconfirmed" { return hazmatUnconfirmedMessage }
         if hazmat == "applicable" { return hazmatMessage }
         let battery = info?.battery
         if battery?.isBatteryProduct == true { return batteryProductMessage }
@@ -289,7 +311,7 @@ enum BatteryDeclaration {
         needsBatteryInput: Bool = false
     ) -> String {
         if hazmat == "applicable" { return "危険物に該当" }
-        if needsBatteryInput { return "確認してください" }
+        if hazmat == "unconfirmed" || needsBatteryInput { return "確認してください" }
         switch choice {
         case .noBattery: return "電池なし"
         case .separate: return "電池は別売り"
@@ -366,7 +388,8 @@ enum BatteryDeclaration {
         hazmat: String,
         choice: BatteryChoice?,
         composition: String?,
-        input: BatteryInput? = nil
+        input: BatteryInput? = nil,
+        hazmatConfirmed: Bool = false
     ) -> DangerousGoodsDeclaration {
         let included: Bool?
         switch choice {
@@ -378,13 +401,15 @@ enum BatteryDeclaration {
             hazmat: hazmat,
             batteries: choice == .noBattery ? "none" : "required",
             batteriesIncluded: included,
-            cellComposition: composition
+            cellComposition: composition,
+            hazmatConfirmed: hazmatConfirmed
         ), input)
     }
 
     /// 一括出品でサーバーを呼ばずに失敗にする理由。送るならnil。
     static func bulkBlockReason(_ declaration: DangerousGoodsDeclaration) -> String? {
         if declaration.hazmat == "applicable" { return hazmatMessage }
+        if declaration.hazmat == "unconfirmed" { return bulkHazmatConfirmMessage }
         if needsInput(choice: declaration.batteryChoice, composition: declaration.cellComposition) {
             return bulkConfirmMessage
         }

@@ -299,6 +299,51 @@ struct BatteryDeclarationTests {
         check(note(.included, "lithium_polymer", true, ion) == B.lithiumNote, "登録と違う材質は危険物の注意だけ")
         check(note(.noBattery, nil, true, info()) == nil, "電池なしは出さない")
 
+        // 危険物の登録が「不明」
+        var unknownInfo = info(required: false, hazmat: "applicable", battery(included: false))
+        unknownInfo.hazmatUnknown = true
+        let chooseHazmat = "危険物に該当するかを選んでください。"
+
+        let unknownNew = apply(unknownInfo, blank)
+        check(unknownNew.hazmat == "unconfirmed" && !unknownNew.hazmatConfirmed, "不明: 新規は未選択")
+        check(apply(unknownInfo, blank, new: false).hazmat == "unconfirmed", "不明: 編集の未確認は未選択")
+        check(apply(unknownInfo, B.selectingHazmat("none", in: blank, info: nil), hazmatTouched: true).hazmat == "unconfirmed", "不明: 取得前に触っても未選択(新規)")
+        check(apply(unknownInfo, blank, new: false, hazmatTouched: true).hazmat == "unconfirmed", "不明: 取得前に触っても未選択(編集)")
+        let applicable = BatterySelection(hazmat: "applicable", choice: .noBattery, composition: nil)
+        check(apply(unknownInfo, applicable).hazmat == "applicable" && apply(unknownInfo, applicable, new: false).hazmat == "applicable", "不明: 該当するはそのまま")
+        let chosen = B.selectingHazmat("none", in: unknownNew, info: unknownInfo)
+        check(chosen.hazmat == "none" && chosen.hazmatConfirmed, "不明: 該当しないを選ぶと確認済み")
+        check(apply(unknownInfo, chosen, new: false) == chosen, "不明: 確認済みは保つ")
+        check(apply(nil, chosen) == chosen, "不明: 取得失敗は変えない")
+        check(B.selectingHazmat("none", in: chosen, info: nil).hazmatConfirmed, "不明: 同じ値の選び直しは保つ")
+        let toApplicable = B.selectingHazmat("applicable", in: chosen, info: unknownInfo)
+        check(toApplicable.hazmat == "applicable" && !toApplicable.hazmatConfirmed, "不明: 該当するへ変えたら確認済みでない")
+        check(!B.selectingHazmat("none", in: toApplicable, info: nil).hazmatConfirmed, "不明: 不明と分かる前の選択は確認済みでない")
+        check(!B.selectingHazmat("none", in: applicable, info: info(hazmat: "not_applicable")).hazmatConfirmed, "不明でなければ確認済みにしない")
+
+        check(reason(hazmat: "unconfirmed", .noBattery) == chooseHazmat, "不明: 未選択は出品不可")
+        check(reason(hazmat: "unconfirmed", nil, nil, info(battery(isBatteryProduct: true))) == chooseHazmat, "不明: 未選択を最初に判定")
+        check(B.summary(hazmat: "unconfirmed", choice: .noBattery, composition: nil) == "確認してください", "不明: 要約")
+        check(B.needsInput(hazmat: "unconfirmed", choice: .noBattery, composition: nil), "不明: 入力欄を開く")
+        check(!B.needsInput(hazmat: "none", choice: .noBattery, composition: nil), "不明: 選んだら入力は要らない")
+        check(bulk("unconfirmed", .noBattery, nil) == "仕入れ内容を開いて、危険物に該当するかを選んでください。", "一括: 危険物が未選択")
+
+        let unknownJSON = json(B.declaration(hazmat: "none", choice: .noBattery, composition: nil, hazmatConfirmed: true))
+        check(unknownJSON["hazmat"] as? String == "none" && unknownJSON["hazmatConfirmed"] as? Bool == true, "不明: 確認済みのJSON")
+        check(json(.none)["hazmatConfirmed"] as? Bool == false, "未確認でもhazmatConfirmedを送る")
+        check(!B.declaration(hazmat: "applicable", choice: .noBattery, composition: nil, hazmatConfirmed: true).hazmatConfirmed, "該当は確認済みを持たない")
+
+        check(oldItem?.dgHazmatConfirmed == nil && oldItem?.dangerousGoods.hazmatConfirmed == false, "旧データは未確認")
+        let confirmedItem = PurchaseListItem(asin: "A1", title: nil, imageUrl: nil, scannedCode: nil, isbn13: nil, salesRank: nil, dgHazmat: "none", dgHazmatConfirmed: true)
+        let confirmedRound = try? JSONDecoder().decode(PurchaseListItem.self, from: JSONEncoder().encode(confirmedItem))
+        check(confirmedRound?.dangerousGoods.hazmatConfirmed == true, "確認済みの保存の往復")
+        let pendingItem = PurchaseListItem(asin: "A1", title: nil, imageUrl: nil, scannedCode: nil, isbn13: nil, salesRank: nil, dgHazmat: "unconfirmed")
+        check(pendingItem.dangerousGoods.hazmat == "unconfirmed", "未選択は保存値を保つ")
+        let oldDeclaration = decode(DangerousGoodsDeclaration.self, #"{"hazmat":"none","batteries":"none"}"#)
+        check(oldDeclaration != nil && oldDeclaration?.hazmatConfirmed == false, "hazmatConfirmedの無い申告も読める")
+        check(new != nil && new?.hazmatUnknown == nil, "古いサーバーの応答にhazmatUnknownは無い")
+        check(decode(DangerousGoodsInfo.self, #"{"batteriesRequired":false,"hazmat":"applicable","hazmatUnknown":true,"productType":null,"caution":false}"#)?.hazmatUnknown == true, "hazmatUnknownを読める")
+
         if failures > 0 { exit(1) }
     }
 }

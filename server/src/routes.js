@@ -352,6 +352,10 @@ function validateListingInput(body) {
     if (cellComposition !== undefined && cellComposition !== null && typeof cellComposition !== 'string') {
       return { ok: false, message: 'dangerousGoods.cellCompositionは文字列で指定してください' };
     }
+    const { hazmatConfirmed } = dgRaw;
+    if (hazmatConfirmed !== undefined && hazmatConfirmed !== null && typeof hazmatConfirmed !== 'boolean') {
+      return { ok: false, message: 'dangerousGoods.hazmatConfirmedは true / false で指定してください' };
+    }
     let batteryInput;
     if (dgRaw.batteryInput !== undefined && dgRaw.batteryInput !== null) {
       const checked = validateBatteryInput(dgRaw.batteryInput);
@@ -362,6 +366,8 @@ function validateListingInput(body) {
       dangerousGoods.batteriesIncluded = batteriesIncluded;
       dangerousGoods.cellComposition = cellComposition;
       if (batteryInput) dangerousGoods.batteryInput = batteryInput;
+      // キーが無い(古いアプリ)と false(未選択)を区別するため、指定があるときだけ入れる。
+      if (typeof hazmatConfirmed === 'boolean') dangerousGoods.hazmatConfirmed = hazmatConfirmed;
     }
   }
 
@@ -435,11 +441,15 @@ function summarizeDangerousGoods(response) {
   }
 
   let hazmat = null;
+  // 「不明」は該当とは限らないため、新しいアプリが利用者に選んでもらえるように区別する。
+  let hazmatUnknown = false;
   const hz = attributes.supplier_declared_dg_hz_regulation;
   if (Array.isArray(hz) && hz.length) {
     const values = hz.map((x) => x && x.value).filter(Boolean);
     if (values.length) {
       hazmat = values.every((v) => v === 'not_applicable') ? 'not_applicable' : 'applicable';
+      hazmatUnknown =
+        values.includes('unknown') && values.every((v) => v === 'unknown' || v === 'not_applicable');
     }
   }
 
@@ -449,7 +459,7 @@ function summarizeDangerousGoods(response) {
     (batteriesRequired === null || hazmat === null) &&
     productType !== null &&
     BATTERY_PRONE_PRODUCT_TYPES.has(productType);
-  return { batteriesRequired, hazmat, productType, caution };
+  return { batteriesRequired, hazmat, hazmatUnknown, productType, caution };
 }
 
 /**
