@@ -41,6 +41,7 @@
 
 const { toTaxIncludedJpy } = require('../taxUtil');
 const { normalizeBrand } = require('../brandUtil');
+const { correctReferralPercent } = require('../spapi/fees');
 
 const KEEPA_BASE_URL = 'https://api.keepa.com';
 const JP_DOMAIN_ID = 5; // amazon.co.jp
@@ -107,7 +108,8 @@ function extractFeeInfo(product) {
     if (typeof product.referralFeePercent === 'number') referralFeePercent = product.referralFeePercent;
     else if (typeof product.referralFeePercentage === 'number') referralFeePercent = product.referralFeePercentage;
   }
-  return { referralFeePercent, hasClosingFee: detectHasClosingFee(product) };
+  const hasClosingFee = detectHasClosingFee(product);
+  return { referralFeePercent: correctReferralPercent(referralFeePercent, hasClosingFee), hasClosingFee };
 }
 
 /** 有効値(>=0)のうち最小を返す。無ければnull。 */
@@ -538,6 +540,7 @@ async function getGraphImage(asin, range, options) {
 }
 
 module.exports = {
+  extractFeeInfo,
   JP_DOMAIN_ID,
   CSV_TYPE,
   getApiKey,

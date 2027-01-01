@@ -79,6 +79,9 @@ final class SearchTabViewModel: ObservableObject {
     /// フリーミアム: 無料プラン&Keepa経路でオファーがPro限定ロックされている状態。
     /// このときは実データを取得せず、パネルにぼかしダミー+鍵を表示する。
     @Published var offersLocked = false
+    /// 新品・中古それぞれで選択中のオファー行(sortedByLanded()の並びでの位置)。0=最安値。
+    @Published var selectedNewOfferIndex = 0
+    @Published var selectedUsedOfferIndex = 0
 
     /// 利益アラートの判定結果。Proかつ検索成功時のみ評価する。未評価/非Proはnil。
     @Published var profitAlertVerdict: ProfitAlertEvaluator.Verdict?
@@ -143,6 +146,8 @@ final class SearchTabViewModel: ObservableObject {
         offersResult = nil
         isLoadingOffers = false
         offersLocked = false
+        selectedNewOfferIndex = 0
+        selectedUsedOfferIndex = 0
         pendingHistoryItemId = nil
         profitAlertVerdict = nil
         isListingRestricted = false
@@ -154,6 +159,9 @@ final class SearchTabViewModel: ObservableObject {
         do {
             let result = try await apiClient.search(code: code)
             latestResult = result
+            // 連続スキャンで前の応答が後から届いた場合も、商品が替わったら最安値の選択に戻す。
+            selectedNewOfferIndex = 0
+            selectedUsedOfferIndex = 0
             // 無料のOCR枠は商品が見つかったときだけ消費する。latestResultの更新と同じ同期区間で
             // 記録することで、再描画されるモード切替の鍵表示がすぐ新しい残り回数になる。
             if ScanQuotaStore.shouldCountOcrUse(
@@ -1023,7 +1031,8 @@ struct SearchTabView: View {
                 },
                 onOpenLink: { url in
                     browserTarget = BrowserTarget(url: url)
-                }
+                },
+                onOpenDetail: { selectedResult = result }
             )
             #if DEBUG
             if settings.keepaThrottleDebugEnabled, let debug = viewModel.latestResult?.keepaDebug {
@@ -1063,54 +1072,76 @@ struct SearchTabView: View {
     /// (0人と誤表示しないため。viewModel.newSellerCount/usedSellerCountがnilを返すケースに対応)。
     private func offersPanelTitle(base: String, sellerCount: Int?) -> String {
         guard let sellerCount else { return base }
-        return "\(base)(出品者数\(sellerCount)人)"
+        return "\(base)(\(sellerCount)人)"
     }
 
     @ViewBuilder
     private var offersPanels: some View {
         if viewModel.latestResult != nil {
             HStack(alignment: .top, spacing: 12) {
-                OffersPanelView(
-                    title: offersPanelTitle(base: "新品", sellerCount: viewModel.newSellerCount),
+                offersPanel(
+                    base: "新品",
                     // モダンなブルー(#3B82F6)。「新品=青」の意味は従来から維持。
                     color: OffersPanelColors.newBlue,
+                    sellerCount: viewModel.newSellerCount,
                     offers: viewModel.offersResult?.new ?? [],
-                    isLoading: viewModel.isLoadingOffers,
-                    isLocked: viewModel.offersLocked,
                     simplePrice: viewModel.latestResult?.prices?.new,
-                    simpleLabel: "新品",
-                    isShippingKnown: viewModel.offersResult?.source == "spapi"
+                    selectedIndex: $viewModel.selectedNewOfferIndex
                 )
-                .onTapGesture { handlePanelTap() }
 
-                OffersPanelView(
-                    title: offersPanelTitle(base: "中古", sellerCount: viewModel.usedSellerCount),
+                offersPanel(
+                    base: "中古",
                     // モダンなオレンジ(#F97316)。「中古=オレンジ」の意味は従来から維持。
                     color: OffersPanelColors.usedOrange,
+                    sellerCount: viewModel.usedSellerCount,
                     offers: viewModel.offersResult?.used ?? [],
-                    isLoading: viewModel.isLoadingOffers,
-                    isLocked: viewModel.offersLocked,
                     simplePrice: viewModel.latestResult?.prices?.used,
-                    simpleLabel: "中古",
-                    isShippingKnown: viewModel.offersResult?.source == "spapi"
+                    selectedIndex: $viewModel.selectedUsedOfferIndex
                 )
-                .onTapGesture { handlePanelTap() }
             }
         }
     }
 
-    /// オファーパネルのタップ処理。
-    /// - ロック中(SP-API未接続)は設定タブ(Amazon連携)へ誘導する。
-    /// - それ以外は source=spapi のときのみ商品詳細画面へ遷移する。
+    /// 検索タブの価格カード1枚。粗利は、オファー一覧があれば選択中の行の価格、
+    /// ロック中か一覧が空なら簡易価格(画面に出ている価格)で計算する。
+    private func offersPanel(
+        base: String,
+        color: Color,
+        sellerCount: Int?,
+        offers: [Offer],
+        simplePrice: Int?,
+        selectedIndex: Binding<Int>
+    ) -> some View {
+        let sorted = offers.sortedByLanded()
+        // 一覧の件数を超える番号は最安値の行として扱う。
+        let index = sorted.indices.contains(selectedIndex.wrappedValue) ? selectedIndex.wrappedValue : 0
+        let price = viewModel.offersLocked || sorted.isEmpty ? simplePrice : sorted[index].landed
+        return OffersPanelView(
+            title: offersPanelTitle(base: base, sellerCount: sellerCount),
+            color: color,
+            offers: offers,
+            isLoading: viewModel.isLoadingOffers,
+            isLocked: viewModel.offersLocked,
+            simplePrice: simplePrice,
+            simpleLabel: base,
+            isShippingKnown: viewModel.offersResult?.source == "spapi",
+            grossProfit: GrossProfit.calculate(
+                landed: price,
+                feeTable: viewModel.latestResult?.profitInputs?.feeTable,
+                useFba: settings.purchaseUseFbaDefault
+            ),
+            selectedIndex: index,
+            onSelectOffer: { selectedIndex.wrappedValue = $0 }
+        )
+        .onTapGesture { handlePanelTap() }
+    }
+
+    /// オファーパネル(行以外の部分)のタップ処理。ロック中(SP-API未接続)のときだけ、
+    /// オファーを解放するためのAmazon連携画面へ誘導する。
     private func handlePanelTap() {
         if viewModel.offersLocked {
-            // オファーはSP-API連携で解放されるため、Amazon連携画面へ誘導する。
             AppNavigation.shared.opensAmazonLink = true
-            return
         }
-        guard let result = viewModel.latestResult, result.asin != nil else { return }
-        guard result.source == "spapi" else { return }
-        selectedResult = result
     }
 
     // MARK: - Keepaグラフ
@@ -1180,8 +1211,15 @@ private struct LatestResultCardView: View {
     let onLockedPurchaseTap: () -> Void
     /// 外部リンク(a/m/価)タップ時の処理。親側でアプリ内ブラウザ(SafariView)のシートを開く。
     let onOpenLink: (URL) -> Void
+    /// 商品画像かタイトルのタップで商品詳細を開く処理。
+    let onOpenDetail: () -> Void
 
     @ObservedObject private var settings = SettingsStore.shared
+
+    /// 商品詳細を開けるか。取得元は問わず、asinがある商品なら開ける。
+    private var canOpenDetail: Bool {
+        result.codeType != .unresolved && result.asin?.isEmpty == false
+    }
 
     var body: some View {
         cardContent
@@ -1217,6 +1255,9 @@ private struct LatestResultCardView: View {
                 .frame(width: 80, height: 80)
                 .background(Color(.secondarySystemBackground))
                 .cornerRadius(8)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("商品画像")
+                .modifier(OpenDetailTap(isEnabled: canOpenDetail, action: onOpenDetail))
             } else {
                 Image(systemName: "photo")
                     .resizable()
@@ -1226,6 +1267,9 @@ private struct LatestResultCardView: View {
                     .frame(width: 80, height: 80)
                     .background(Color(.secondarySystemBackground))
                     .cornerRadius(8)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("商品画像")
+                    .modifier(OpenDetailTap(isEnabled: canOpenDetail, action: onOpenDetail))
             }
 
             VStack(alignment: .leading, spacing: 6) {
@@ -1244,6 +1288,7 @@ private struct LatestResultCardView: View {
                             .fontWeight(.medium)
                             .lineLimit(2)
                             .frame(maxWidth: .infinity, alignment: .leading)
+                            .modifier(OpenDetailTap(isEnabled: canOpenDetail, action: onOpenDetail))
 
                         if isListingRestricted {
                             ListingRestrictedBadge()
@@ -1300,5 +1345,23 @@ private struct LatestResultCardView: View {
         // 左右は現状維持(呼び出し元のScrollView側で.padding(.horizontal)を付与)。
         .padding(.horizontal, 0)
         .padding(.vertical, 0)
+    }
+}
+
+/// 見た目を変えずに「タップで商品詳細を開く」を付ける。無効のときは何もしない。
+private struct OpenDetailTap: ViewModifier {
+    let isEnabled: Bool
+    let action: () -> Void
+
+    func body(content: Content) -> some View {
+        if isEnabled {
+            content
+                .contentShape(Rectangle())
+                .onTapGesture(perform: action)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityHint("商品の詳細を開く")
+        } else {
+            content
+        }
     }
 }

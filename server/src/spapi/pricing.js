@@ -2,15 +2,11 @@
 
 /**
  * Product Pricing API (getItemOffers) / Product Fees API (getMyFeesEstimates) の呼び出しと、
- * オファー整形・損益分岐点(breakEven)算出ロジック。
+ * オファー整形ロジック。手数料の計算は ./fees.js。
  */
 
 const { callSpApi, getMarketplaceId } = require('./client');
-
-// カテゴリ既定フォールバック料率(書籍): 販売手数料15.4% + 成約料140円。
-// 2027-01-01にSP-APIの実額(3,540円の本で545円+140円)と照合済み。
-const FALLBACK_FEE_RATE = 0.154;
-const FALLBACK_CLOSING_FEE = 140;
+const { FALLBACK_FEE_RATE, FALLBACK_CLOSING_FEE } = require('./fees');
 
 /**
  * getItemOffers を呼び出す。
@@ -109,16 +105,6 @@ async function getMyFeesEstimatesBatch(items, credentials) {
 }
 
 /**
- * フォールバック手数料計算(書籍カテゴリ既定率)。
- * @param {number} landedPrice
- * @param {boolean|null} [hasClosingFee] falseなら成約料を足さない(非メディアと判明しているとき)。
- * @returns {number} 手数料合計(円)
- */
-function fallbackFees(landedPrice, hasClosingFee) {
-  return Math.round(landedPrice * FALLBACK_FEE_RATE) + (hasClosingFee === false ? 0 : FALLBACK_CLOSING_FEE);
-}
-
-/**
  * getItemOffersのレスポンスから最安値・BuyBox・オファー一覧を抽出する。
  * SP-APIレスポンス構造の揺れに対して防御的に処理する。
  */
@@ -131,9 +117,16 @@ function extractOffersSummary(offersResponse, condition) {
   const summary = payload.Summary || {};
   const lowestPrices = summary.LowestPrices || [];
   const buyBoxPrices = summary.BuyBoxPrices || [];
-  // 出品者数。SummaryにTotalOfferCountが無ければ取得済みオファー件数で代替する。
-  const totalOfferCount =
-    typeof summary.TotalOfferCount === 'number' ? summary.TotalOfferCount : (payload.Offers || []).length;
+  // 出品者数。Summary.TotalOfferCountは新品+中古+コレクターの合計なので使わず、
+  // NumberOfOffers(condition×出荷方法ごとの件数)の要求条件分を合計する(condition未指定は全件)。
+  // NumberOfOffersが無ければ取得済みオファー件数で代替する。
+  const wanted = condition ? String(condition).toLowerCase() : null;
+  const totalOfferCount = Array.isArray(summary.NumberOfOffers)
+    ? summary.NumberOfOffers.filter((n) => !wanted || String(n.condition || '').toLowerCase() === wanted).reduce(
+        (sum, n) => sum + (n.OfferCount || 0),
+        0
+      )
+    : (payload.Offers || []).length;
 
   const rawOffers = payload.Offers || [];
   const offers = rawOffers.map((o) => {
@@ -155,7 +148,6 @@ function extractOffersSummary(offersResponse, condition) {
   // condition指定時はSummaryを該当条件のみに絞る(Amazonのcondition値は小文字 "new"/"used")。
   // GetItemOffersのSummary.LowestPricesには要求条件と異なる条件が混在することがあり、
   // 絞らないと新品要求時に中古最安を拾ってしまう(condition未指定は従来動作=全体最小)。
-  const wanted = condition ? String(condition).toLowerCase() : null;
   const filteredLowest = wanted
     ? lowestPrices.filter((p) => String(p.condition || '').toLowerCase() === wanted)
     : lowestPrices;
@@ -193,7 +185,6 @@ module.exports = {
   searchCatalogItems,
   getCatalogItemDangerousGoods,
   getMyFeesEstimatesBatch,
-  fallbackFees,
   extractOffersSummary,
   FALLBACK_FEE_RATE,
   FALLBACK_CLOSING_FEE,

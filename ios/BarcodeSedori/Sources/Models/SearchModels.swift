@@ -37,6 +37,9 @@ struct ProfitInputs: Codable, Equatable {
     let listPrice: Int?
     let sellerCounts: ConditionCounts?
     let breakEven: ConditionBreakEven?
+    /// 価格ごとの手数料表(検索タブの粗利表示に使う)。旧サーバーではキーが無いためnil。
+    /// varにしているのは、メンバーワイズinitの既存呼び出しを変えずに済ませるため(既定nil)。
+    var feeTable: [FeeEntry]? = nil
 
     struct ConditionCounts: Codable, Equatable {
         let new: Int?
@@ -47,6 +50,17 @@ struct ProfitInputs: Codable, Equatable {
         let new: Double?
         let used: Double?
     }
+}
+
+/// profitInputs.feeTableの1件。landed(送料込みの価格)で売れたときの手数料合計(税込み、円)。
+struct FeeEntry: Codable, Equatable {
+    let landed: Int
+    /// 自己発送の手数料合計。
+    let fbm: Int
+    /// FBAの手数料合計。FBA手数料が分からないときはnil。
+    let fba: Int?
+    /// 概算かどうか。
+    let estimated: Bool
 }
 
 /// GET /api/search?code= レスポンス

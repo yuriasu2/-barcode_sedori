@@ -264,6 +264,7 @@ test('/api/search: SP-API未設定・KEEPA_API_KEYありならKeepa経路にフ�
       assert.equal(res.body.modelNumber, null);
       assert.ok(typeof res.body.profitInputs.breakEven.new === 'number');
       assert.ok(typeof res.body.profitInputs.breakEven.used === 'number');
+      assert.deepEqual(res.body.profitInputs.feeTable.map((r) => [r.landed, r.estimated]), [[800, true], [1000, true]]);
 
       t.after(() => {
         routes.searchCache.clear();
@@ -364,7 +365,7 @@ test('/api/search: spapi経路はprofitInputs.sellerCounts/breakEvenを組み立
           return {
             payload: {
               Summary: {
-                TotalOfferCount: 4,
+                NumberOfOffers: [{ condition: 'new', OfferCount: 4 }],
                 LowestPrices: [{ condition: 'new', LandedPrice: { Amount: 1500 } }],
                 BuyBoxPrices: [],
               },
@@ -377,7 +378,7 @@ test('/api/search: spapi経路はprofitInputs.sellerCounts/breakEvenを組み立
         return {
           payload: {
             Summary: {
-              TotalOfferCount: 9,
+              NumberOfOffers: [{ condition: 'used', OfferCount: 9 }],
               LowestPrices: [{ condition: 'used', LandedPrice: { Amount: 1200 } }],
               BuyBoxPrices: [],
             },
@@ -405,16 +406,16 @@ test('/api/search: spapi経路はprofitInputs.sellerCounts/breakEvenを組み立
       assert.equal(res.body.profitInputs.listPrice, null);
       assert.deepEqual(res.body.profitInputs.sellerCounts, { new: 4, used: 9 });
       // オファーDTO(offers.new/used)にはbreakEvenを持たせず、profitInputs.breakEvenのみで算出する
-      // (手数料APIがnullを返したため書籍フォールバック15.4%+140円を使用: 1500-371=1129, 1200-325=875)。
+      // (手数料APIがnullを返したため書籍の概算15.4%+140円+消費税を使用: 1500-408=1092, 1200-358=842)。
       assert.equal(res.body.offers.new[0].breakEven, undefined);
       assert.equal(res.body.offers.used[0].breakEven, undefined);
-      assert.equal(res.body.profitInputs.breakEven.new, 1129);
-      assert.equal(res.body.profitInputs.breakEven.used, 875);
+      assert.equal(res.body.profitInputs.breakEven.new, 1092);
+      assert.equal(res.body.profitInputs.breakEven.used, 842);
     }
   );
 });
 
-test('/api/search: spapi経路のprofitInputs.breakEvenはgetMyFeesEstimatesBatchの実額(new/usedのlanded最安のみ2件)から算出する', async (t) => {
+test('/api/search: spapi経路のprofitInputs.breakEvenはオファー全価格を1回で見積もった最安値の行(消費税込み)から算出する', async (t) => {
   await withEnv(
     {
       LWA_CLIENT_ID: 'client-id',
@@ -458,7 +459,12 @@ test('/api/search: spapi経路のprofitInputs.breakEvenはgetMyFeesEstimatesBatc
         receivedItems = items;
         // 実応答はトップレベルが素の配列(各要素がFeesEstimateResult)
         return items.map((item) => ({
-          FeesEstimateResult: { FeesEstimate: { TotalFeesEstimate: { Amount: item.price === 1500 ? 305 : 260 } } },
+          FeesEstimateResult: {
+            Status: 'Success',
+            FeesEstimate: {
+              FeeDetailList: [{ FeeType: 'ReferralFee', FeeAmount: { Amount: item.price === 1500 ? 300 : 200 } }],
+            },
+          },
         }));
       };
 
@@ -475,12 +481,14 @@ test('/api/search: spapi経路のprofitInputs.breakEvenはgetMyFeesEstimatesBatc
       await route.handler(req, res);
 
       assert.equal(res.body.source, 'spapi');
-      // new/usedのlanded最安1件ずつ、計2件のみを見積り対象にする
-      assert.equal(receivedItems.length, 2);
-      assert.equal(receivedItems[0].price, 1500); // new最安(1500 < 1800)
-      assert.equal(receivedItems[1].price, 1000); // used最安(900+100)
-      assert.equal(res.body.profitInputs.breakEven.new, 1195); // 1500-305
-      assert.equal(res.body.profitInputs.breakEven.used, 740); // 1000-260
+      assert.deepEqual(receivedItems.map((i) => i.price), [1000, 1500, 1800]); // used最安は900+100
+      assert.equal(res.body.profitInputs.breakEven.new, 1170); // 1500-330
+      assert.equal(res.body.profitInputs.breakEven.used, 780); // 1000-220
+      assert.deepEqual(res.body.profitInputs.feeTable, [
+        { landed: 1000, fbm: 220, fba: null, estimated: false },
+        { landed: 1500, fbm: 330, fba: null, estimated: false },
+        { landed: 1800, fbm: 220, fba: null, estimated: false },
+      ]);
     }
   );
 });
@@ -528,11 +536,12 @@ test('/api/search: spapi経路でnew/usedともオファー0件ならprofitInput
       assert.equal(res.body.profitInputs.breakEven.new, null);
       assert.equal(res.body.profitInputs.breakEven.used, null);
       assert.equal(feesCalled, false);
+      assert.deepEqual(res.body.profitInputs.feeTable, []);
     }
   );
 });
 
-test('/api/search: spapi経路でgetMyFeesEstimatesBatchが例外を投げてもprofitInputsは壊れず書籍フォールバック(15%+80円)で算出する', async (t) => {
+test('/api/search: spapi経路でgetMyFeesEstimatesBatchが例外を投げてもprofitInputsは壊れず書籍の概算(15.4%+140円+消費税)で算出する', async (t) => {
   await withEnv(
     {
       LWA_CLIENT_ID: 'client-id',
@@ -578,7 +587,7 @@ test('/api/search: spapi経路でgetMyFeesEstimatesBatchが例外を投げても
       await route.handler(req, res);
 
       assert.equal(res.body.source, 'spapi');
-      assert.equal(res.body.profitInputs.breakEven.new, 1129); // 1500-(round(1500*0.154)+140)
+      assert.equal(res.body.profitInputs.breakEven.new, 1092); // 1500-(231+140+37)
       assert.equal(res.body.profitInputs.breakEven.used, null);
     }
   );
@@ -1428,7 +1437,7 @@ test('keepa client: feeInfo はメディアのrootCategoryならhasClosingFee=tr
   const mapped = keepa.mapProductToSearchResult({
     asin: 'B000FEE001', rootCategory: 465392, referralFeePercent: 15, stats: { current: [] },
   });
-  assert.deepEqual(mapped.feeInfo, { referralFeePercent: 15, hasClosingFee: true });
+  assert.deepEqual(mapped.feeInfo, { referralFeePercent: 15.4, hasClosingFee: true });
 });
 
 test('keepa client: feeInfo はPCソフトなら成約料あり、ゲームなら成約料なし', () => {
@@ -1472,16 +1481,19 @@ test('keepa client: landedPrices は新品[7,10]・中古[19-22]の有効値最�
   assert.equal(keepa.mapProductToSearchResult({ asin: 'A', stats: { current } }).landedPrices.new, 1800);
 });
 
-test('computeKeepaBreakEven: 非メディアは成約料140円を引かず、メディア/不明は引く', () => {
-  const { computeKeepaBreakEven } = freshRoutes();
+test('Keepaの損益分岐点: 非メディアは成約料140円を引かず、メディア/不明は引く(消費税込み)', () => {
+  const fees = require('../src/spapi/fees');
+  const breakEven = (product, landed, hasClosingFee) => {
+    const feeInfo = { referralFeePercent: product && product.referralFeePercent, hasClosingFee };
+    return fees.breakEvenFor(fees.buildKeepaFeeTable(product, { new: landed, used: null }, feeInfo), [landed]);
+  };
   const product = { referralFeePercent: 10, fbaFees: { pickAndPackFee: 300 } };
-  assert.equal(computeKeepaBreakEven(product, 2000, false), 1500); // 2000-200-0-300
-  assert.equal(computeKeepaBreakEven(product, 2000, true), 1360);
-  assert.equal(computeKeepaBreakEven(product, 2000, null), 1360);
-  assert.equal(computeKeepaBreakEven(product, 2000), 1360);
+  assert.equal(breakEven(product, 2000, false), 1480); // 2000-(200+20)-300
+  assert.equal(breakEven(product, 2000, true), 1326); // 2000-(200+140+34)-300
+  assert.equal(breakEven(product, 2000, null), 1326);
   // 料率・FBA手数料が無いときの書籍想定(15.4%)でも、非メディアなら成約料を引かない
-  assert.equal(computeKeepaBreakEven(null, 1000, false), 846);
-  assert.equal(computeKeepaBreakEven(null, 1000, null), 706);
+  assert.equal(breakEven(null, 1000, false), 831); // 1000-(154+15)
+  assert.equal(breakEven(null, 1000, null), 677); // 1000-(154+140+29)
 });
 
 // ---------------------------------------------------------------------------

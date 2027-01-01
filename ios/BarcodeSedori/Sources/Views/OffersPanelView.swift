@@ -20,6 +20,12 @@ struct OffersPanelView: View {
     let simpleLabel: String
     /// 送料が実データで返る経路か(SP-API経路のみtrue)。送料0を「送料無料」と表示してよいかの判定に使う。
     let isShippingKnown: Bool
+    /// 見出し帯の右端に出す粗利(検索タブのみ)。
+    var grossProfit: GrossProfit? = nil
+    /// 選択中の行(sortedByLanded()の並びでの位置)。
+    var selectedIndex: Int? = nil
+    /// 指定したときだけオファーの行を選べるようにする(検索タブのみ)。
+    var onSelectOffer: ((Int) -> Void)? = nil
 
     /// ロック時に表示するぼかしダミーのオファー行(コンディション, ダミー価格)。実データではない。
     private static let dummyOffers: [(String, String)] = [
@@ -32,12 +38,17 @@ struct OffersPanelView: View {
     private static let maxVisibleRows = 5
     /// 1行あたりの高さ(caption + spacing 4)。
     private static let rowHeight: CGFloat = 20
+    /// 行を選べる場合の1行の高さ。指で押しやすくする。行間は空けない(この高さがそのまま送り幅)。
+    private static let selectableRowHeight: CGFloat = 28
 
-    /// landed(送料込)昇順に並べたオファー。landedが無ければprice、いずれも無ければ末尾。
+    /// 表示順に並べたオファー。
     private var sortedOffers: [Offer] {
-        offers.sorted { lhs, rhs in
-            (lhs.landed ?? lhs.price ?? Int.max) < (rhs.landed ?? rhs.price ?? Int.max)
-        }
+        offers.sortedByLanded()
+    }
+
+    /// 行を選べる状態のオファー一覧を出しているか。
+    private var showsSelectableRows: Bool {
+        onSelectOffer != nil && !isLocked && !offers.isEmpty
     }
 
     /// オファーがカード内に収まりきらず、スクロールしないと続きが見えない状態か。
@@ -65,7 +76,7 @@ struct OffersPanelView: View {
         }
     }
 
-    /// ロック時のぼかしダミーオファー + 案内文(タップはパネルのonTapGestureでペイウォールへ)。
+    /// ロック時のぼかしダミーオファー + 案内文(タップ処理は呼び出し側がパネルに付ける)。
     private var lockedOffersTeaser: some View {
         ZStack {
             VStack(alignment: .leading, spacing: 4) {
@@ -99,12 +110,96 @@ struct OffersPanelView: View {
         }
     }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+    /// 見出し帯の中身。粗利があれば右端に並べる。
+    @ViewBuilder
+    private var header: some View {
+        if let grossProfit {
+            VStack(alignment: .trailing, spacing: 2) {
+                HStack(spacing: 4) {
+                    // 幅が足りないときに縮めるのは粗利側だけにする。
+                    Text(title)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                    Text(grossProfit.displayText)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+                .font(.caption.bold())
+                if grossProfit.excludesFba {
+                    Text("FBA手数料は別")
+                        .font(.caption2)
+                        .lineLimit(1)
+                }
+            }
+            .foregroundColor(.white)
+        } else {
             Text(title)
                 .font(.caption)
                 .fontWeight(.bold)
                 .foregroundColor(.white)
+        }
+    }
+
+    /// オファー1件の行の中身。
+    private func offerRow(_ offer: Offer) -> some View {
+        HStack(spacing: 4) {
+            // Amazon本体の在庫は「新品(Ama)」と表示して区別する。
+            Text(offer.panelConditionLabel)
+                .font(.caption2)
+                .foregroundColor(.white)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+            HStack(spacing: 1) {
+                // カート(Buy Box)を獲得している出品の印。幅が足りなくても
+                // 縮むのは金額だけにする。
+                if offer.isBuyBox == true {
+                    Text("㋕")
+                        .font(.caption)
+                        .fontWeight(.bold)
+                        .foregroundColor(.white)
+                        .fixedSize()
+                        .accessibilityLabel("カート価格")
+                }
+                // 価格は送料込み。送料があれば「¥1200(送257)」と内訳を添える。
+                Text(offer.panelPriceLabel(shippingKnown: isShippingKnown))
+                    .font(.caption)
+                    .fontWeight(.bold)
+                    .foregroundColor(.white)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+    }
+
+    /// 選べる行。行全体(余白を含む)がタップに反応し、選択中は白い線で囲む。
+    private func selectableRow(_ offer: Offer, index: Int, onSelect: @escaping (Int) -> Void) -> some View {
+        let isSelected = index == selectedIndex
+        return Button {
+            onSelect(index)
+        } label: {
+            offerRow(offer)
+                .padding(.horizontal, 4)
+                .frame(height: Self.selectableRowHeight)
+                .overlay {
+                    // strokeBorderは線を枠の内側に描くため、スクロール枠の端で切れない。
+                    if isSelected {
+                        RoundedRectangle(cornerRadius: 6)
+                            .strokeBorder(Color.white, lineWidth: 1.5)
+                    }
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            header
                 .padding(.horizontal, 8)
                 .padding(.vertical, 6)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -114,7 +209,7 @@ struct OffersPanelView: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 if isLocked {
-                    // 無料&Keepa: 簡易価格は見せ、オファー一覧はぼかしダミー+鍵でロック(タップでペイウォール)。
+                    // 無料&Keepa: 簡易価格は見せ、オファー一覧はぼかしダミーでロックする。
                     simplePriceRow
                     lockedOffersTeaser
                 } else if !offers.isEmpty {
@@ -123,43 +218,22 @@ struct OffersPanelView: View {
                     // 全件を出すとカードが縦に伸びてしまうため、5件分の高さに収めて中でスクロールさせる
                     // (6件目以降もパネル内スクロールで見られる)。
                     ScrollView(.vertical, showsIndicators: true) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            ForEach(sortedOffers) { offer in
-                                HStack(spacing: 4) {
-                                    // Amazon本体の在庫は「新品(Ama)」と表示して区別する。
-                                    Text(offer.panelConditionLabel)
-                                        .font(.caption2)
-                                        .foregroundColor(.white)
-                                        .lineLimit(1)
-                                        .fixedSize(horizontal: true, vertical: false)
-                                    HStack(spacing: 1) {
-                                        // カート(Buy Box)を獲得している出品の印。幅が足りなくても
-                                        // 縮むのは金額だけにする。
-                                        if offer.isBuyBox == true {
-                                            Text("㋕")
-                                                .font(.caption)
-                                                .fontWeight(.bold)
-                                                .foregroundColor(.white)
-                                                .fixedSize()
-                                                .accessibilityLabel("カート価格")
-                                        }
-                                        // 価格は送料込み。送料があれば「¥1200(送257)」と内訳を添える。
-                                        Text(offer.panelPriceLabel(shippingKnown: isShippingKnown))
-                                            .font(.caption)
-                                            .fontWeight(.bold)
-                                            .foregroundColor(.white)
-                                            .monospacedDigit()
-                                            .lineLimit(1)
-                                            .minimumScaleFactor(0.7)
-                                    }
-                                    .frame(maxWidth: .infinity, alignment: .trailing)
+                        VStack(alignment: .leading, spacing: onSelectOffer == nil ? 4 : 0) {
+                            // 同じ内容の出品はOffer.idが重複するため、並び順の位置で区別する。
+                            let rows = sortedOffers
+                            ForEach(rows.indices, id: \.self) { index in
+                                if let onSelectOffer {
+                                    selectableRow(rows[index], index: index, onSelect: onSelectOffer)
+                                } else {
+                                    offerRow(rows[index])
                                 }
                             }
                         }
                     }
-                    // 1行あたり約20pt(caption+spacing4)として5件分。オファーが5件以下なら
+                    // 5件分の高さ(行を選べる場合は1行28pt、それ以外は約20pt)。オファーが5件以下なら
                     // その分だけの高さに収まり余白は出ない。
-                    .frame(maxHeight: CGFloat(min(sortedOffers.count, Self.maxVisibleRows)) * Self.rowHeight)
+                    .frame(maxHeight: CGFloat(min(sortedOffers.count, Self.maxVisibleRows))
+                        * (onSelectOffer == nil ? Self.rowHeight : Self.selectableRowHeight))
                 } else if isLoading {
                     // オファー読込中: 簡易価格を仮表示しつつスピナー(オファー到着で上書き)。
                     // 現在は/api/searchが同期でオファーを返す(ロック時を除く)ため、実質到達しない。
@@ -181,7 +255,9 @@ struct OffersPanelView: View {
                     }
                 }
             }
-            .padding(8)
+            // 選べる行は左右に4ptの内側余白を持つため、その分だけ外側を詰めて文字の幅を保つ。
+            .padding(.vertical, 8)
+            .padding(.horizontal, showsSelectableRows ? 4 : 8)
         }
         // 続きがあることを示す▼。カード内側のpaddingではなくカード自体の最下端へ置きたいので、
         // スクロール枠ではなくカード全体にoverlayしている。
@@ -259,7 +335,7 @@ struct OffersPanelsRow: View {
         }
     }
 
-    /// パネルタイトル。出品者数が取得できていれば併記する(検索画面と同じ書式)。
+    /// パネルタイトル。出品者数が取得できていれば併記する。
     private func panelTitle(base: String, sellerCount: Int?) -> String {
         guard let sellerCount else { return base }
         return "\(base)(出品者数\(sellerCount)人)"

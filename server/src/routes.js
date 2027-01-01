@@ -7,6 +7,7 @@ const { convertCode, CODE_TYPES } = require('./instore/convert');
 const { LruCache } = require('./cache');
 const { SharedCache } = require('./sharedCache');
 const pricing = require('./spapi/pricing');
+const fees = require('./spapi/fees');
 const spapiAuth = require('./spapi/auth');
 const oauth = require('./oauth');
 const keepa = require('./keepa/client');
@@ -839,35 +840,6 @@ function estimatePoints() {
   return null;
 }
 
-/**
- * Keepa Product本体の手数料情報からbreakEven(手数料控除後の売値)を計算する。
- * referralFeePercent/fbaFees.pickAndPackFeeはProduct本体の属性でoffersパラメータ不要なため、
- * respondKeepaSearchResultのprofitInputs算出にそのまま使える。
- * 取得できなければ書籍フォールバック(15.4%+140円、pricing.fallbackFees)で近似する。
- * @param {object|null} product Keepa Product Object
- * @param {number} landed 送料込み価格
- * @param {boolean|null} [hasClosingFee] 成約料140円の有無。true=メディア系/false=非メディア(成約料なし)/
- *   null・未指定=カテゴリ不明。不明時は140円を引く(書籍中心のアプリのため書籍想定を維持)。
- * @returns {number} breakEven(小数あり得る)
- */
-function computeKeepaBreakEven(product, landed, hasClosingFee) {
-  const referralFeePercent =
-    product && typeof product.referralFeePercent === 'number' ? product.referralFeePercent : null;
-  const fbaPickAndPackFee =
-    product && product.fbaFees && typeof product.fbaFees.pickAndPackFee === 'number'
-      ? product.fbaFees.pickAndPackFee
-      : null;
-
-  if (referralFeePercent != null && fbaPickAndPackFee != null) {
-    const referralFee = landed * (referralFeePercent / 100);
-    // 成約料140円は日本ではメディア系カテゴリのみ。非メディアと判明しているときだけ0円にする。
-    const closingFee = hasClosingFee === false ? 0 : pricing.FALLBACK_CLOSING_FEE;
-    return Math.round((landed - referralFee - closingFee - fbaPickAndPackFee) * 100) / 100;
-  }
-  // 書籍フォールバック: 15.4%手数料 + 成約料140円(非メディアと判明していれば成約料なし)
-  return Math.round((landed - pricing.fallbackFees(landed, hasClosingFee)) * 100) / 100;
-}
-
 async function resolveAsinFromCode(codeType, converted) {
   // isbn/jan は isbn13 または jan を持つのでそれをidentifierとしてCatalog検索
   const identifier = converted.isbn13 || converted.jan;
@@ -1103,14 +1075,15 @@ async function respondKeepaSearchResult(res, converted, isbn13, product, cacheKe
     await graphDataCache.set(graphDataCacheKey(mapped.asin), { series: keepa.extractGraphSeries(product) });
   }
 
-  const hasClosingFee = mapped.feeInfo ? mapped.feeInfo.hasClosingFee : null;
+  const feeTable = fees.buildKeepaFeeTable(product, mapped.prices, mapped.feeInfo);
   const profitInputs = {
     listPrice: mapped.listPrice,
     sellerCounts: mapped.sellerCounts,
     breakEven: {
-      new: mapped.prices.new != null ? computeKeepaBreakEven(product, mapped.prices.new, hasClosingFee) : null,
-      used: mapped.prices.used != null ? computeKeepaBreakEven(product, mapped.prices.used, hasClosingFee) : null,
+      new: fees.breakEvenFor(feeTable, [mapped.prices.new]),
+      used: fees.breakEvenFor(feeTable, [mapped.prices.used]),
     },
+    feeTable,
   };
 
   const responseBody = {
@@ -1346,79 +1319,41 @@ function buildSpApiOffersPayload(newSummary, usedSummary) {
     // (送料0を「送無料」と表示してよいのはSP-API経路のみのため)。
     source: 'spapi',
     referencePrice: newSummary.buyBoxLandedPrice || newSummary.lowestLandedPrice || null,
-    newCount: newDtos.length,
-    usedCount: usedDtos.length,
+    // 出品者数(NumberOfOffers由来)。取得に失敗した側は配列の件数(0)。
+    newCount: newSummary.totalOfferCount != null ? newSummary.totalOfferCount : newDtos.length,
+    usedCount: usedSummary.totalOfferCount != null ? usedSummary.totalOfferCount : usedDtos.length,
     new: newDtos,
     used: usedDtos,
   };
 }
 
 /**
- * offersPayload(new/used各配列、要素にlanded)からlanded最安のオファーを取り出す。
- * オファー0件はnull。
- */
-function pickCheapestOffer(dtos) {
-  if (!dtos || !dtos.length) return null;
-  return dtos.reduce((min, o) => (o.landed < min.landed ? o : min), dtos[0]);
-}
-
-/**
  * spapi経路: /api/search の profitInputs を組み立てる。
  * listPriceはCatalog Items APIのattributes.list_price(税抜)を税込換算した値
- * (extractListPriceJpy)。取得できない商品はnull。sellerCountsはSummary.TotalOfferCount。
- * breakEvenは利益アラート(ProfitAlertEvaluator)の粗利判定にのみ使う値のため、
- * new/usedそれぞれのlanded最安オファー(offersPayload)を対象にここで手数料見積りを取り算出する。
- * 手数料見積りAPIが失敗してもprofitInputs全体が壊れないよう、失敗時は書籍フォールバック料率
- * (pricing.fallbackFees)で近似する。
+ * (extractListPriceJpy)。取得できない商品はnull。sellerCountsは条件ごとの出品者数
+ * (extractOffersSummaryのtotalOfferCount)。feeTableはオファー価格ごとの手数料(税込み)で、
+ * breakEven(利益アラートの粗利判定用)は各条件の最安値の行から算出する。
+ * 手数料見積りAPIが失敗してもprofitInputs全体が壊れないよう、失敗分はfees側で概算する。
  */
 async function buildProfitInputs(asin, newSummary, usedSummary, offersPayload, listPrice, credentials) {
-  const cheapestNew = pickCheapestOffer(offersPayload.new);
-  const cheapestUsed = pickCheapestOffer(offersPayload.used);
-
-  const sellerCounts = {
-    new: newSummary.totalOfferCount,
-    used: usedSummary.totalOfferCount,
-  };
-  const resolvedListPrice = listPrice != null ? listPrice : null;
-
-  const targets = [];
-  if (cheapestNew) targets.push({ key: 'new', landed: cheapestNew.landed });
-  if (cheapestUsed) targets.push({ key: 'used', landed: cheapestUsed.landed });
-
-  const breakEven = { new: null, used: null };
-  if (!targets.length) {
-    return { listPrice: resolvedListPrice, sellerCounts, breakEven };
-  }
-
-  let feesList = null;
-  try {
-    const feesResp = await pricing.getMyFeesEstimatesBatch(
-      targets.map((t) => ({ asin, price: t.landed, identifier: t.key })),
-      credentials
-    );
-    // getMyFeesEstimatesの200応答はトップレベルが素の配列(各要素がFeesEstimateResult)。
-    // payloadで包まれる形は旧実装が想定していた誤りだが、防御的に両対応を残す。
-    feesList = Array.isArray(feesResp) ? feesResp : (feesResp && feesResp.payload) || [];
-  } catch (err) {
-    feesList = null; // 全ターゲットともフォールバック計算へ
-  }
-
-  targets.forEach((t, index) => {
-    const entry = feesList ? feesList[index] : null;
-    const feesEstimate =
-      (entry &&
-        entry.FeesEstimateResult &&
-        entry.FeesEstimateResult.FeesEstimate &&
-        entry.FeesEstimateResult.FeesEstimate.TotalFeesEstimate) ||
-      (entry && entry.FeesEstimate && entry.FeesEstimate.TotalFeesEstimate);
-    const totalFees =
-      feesEstimate && typeof feesEstimate.Amount === 'number'
-        ? feesEstimate.Amount
-        : pricing.fallbackFees(t.landed);
-    breakEven[t.key] = Math.round((t.landed - totalFees) * 100) / 100;
+  const newLandeds = offersPayload.new.map((o) => o.landed);
+  const usedLandeds = offersPayload.used.map((o) => o.landed);
+  const feeTable = await fees.buildSpApiFeeTable({
+    asin,
+    newLandeds,
+    usedLandeds,
+    estimate: (items) => pricing.getMyFeesEstimatesBatch(items, credentials),
   });
 
-  return { listPrice: resolvedListPrice, sellerCounts, breakEven };
+  return {
+    listPrice: listPrice != null ? listPrice : null,
+    sellerCounts: { new: newSummary.totalOfferCount, used: usedSummary.totalOfferCount },
+    breakEven: {
+      new: fees.breakEvenFor(feeTable, newLandeds),
+      used: fees.breakEvenFor(feeTable, usedLandeds),
+    },
+    feeTable,
+  };
 }
 
 // range クエリの許可値(CHANGES-v6.1.md)。それ以外・未指定は90扱い。
@@ -1698,90 +1633,16 @@ router.post('/api/admin/quota-reset', async (req, res) => {
 });
 
 /**
- * FeeDetailListの1件(FeeType)を、アプリ向けのtype/labelに分類する。
- * ReferralFee→販売手数料 / VariableClosingFee・FixedClosingFee→カテゴリ成約料 /
- * PerItemFee→基本成約料(小口出品の100円。大口は0円で返る) /
- * FBAFees・FBAPerUnitFulfillmentFee等FBA系(FeeTypeが"FBA"始まり)→FBA手数料。
- * 未知のFeeTypeは金額を落とさずother(labelはFeeType文字列そのまま)として扱う。
- */
-function mapFeeDetailType(feeType) {
-  if (feeType === 'ReferralFee') return { type: 'referral', label: '販売手数料' };
-  if (feeType === 'VariableClosingFee' || feeType === 'FixedClosingFee') {
-    return { type: 'closing', label: 'カテゴリ成約料' };
-  }
-  if (feeType === 'PerItemFee') return { type: 'perItem', label: '基本成約料' };
-  if (typeof feeType === 'string' && feeType.startsWith('FBA')) {
-    return { type: 'fba', label: 'FBA手数料' };
-  }
-  return { type: 'other', label: feeType || '手数料' };
-}
-
-/**
  * getMyFeesEstimatesBatch(1件)の応答からFeesEstimateResult相当のエントリを取り出す
  * (Status/FeesEstimate/Errorをまとめて持つオブジェクト)。
  * 本番実機で確認済みの応答形はトップレベルが素の配列(各要素がFeesEstimateResult)。
  * payloadで包まれる形などは構造揺れに備えた防御的フォールバック。
  */
 function extractFeesEstimateEntry(feesResp) {
-  const payload = feesResp && feesResp.payload;
-  const list = Array.isArray(feesResp)
-    ? feesResp
-    : Array.isArray(payload)
-    ? payload
-    : payload && Array.isArray(payload.FeesEstimateResultList)
-    ? payload.FeesEstimateResultList
-    : null;
-  const entry = list ? list[0] : payload;
+  const list = fees.toEstimateList(feesResp);
+  const entry = list ? list[0] : feesResp && feesResp.payload;
   if (!entry) return null;
   return entry.FeesEstimateResult || entry;
-}
-
-/**
- * FeeDetailListから /api/fees-estimate のレスポンス(total/breakdown)を組み立てる。
- * 消費税: 各FeeDetailのTaxAmountの合計。全て0/欠落の場合は、FBA手数料を除いた小計の
- * 10%(Math.round)を概算として計上する。実応答ではTaxAmountは欠落する(2027-01-01確認)。
- * FBA手数料は税込みの額で返る(公式料金表の税込み額と一致)ため、足すと二重になる。
- * 基本成約料(PerItemFee)は0円なら行を出さない。
- * totalはbreakdown各行の合計値(SP-APIのTotalFeesEstimateはそのまま使わない。
- * 消費税を概算計上した場合でも整合させるため)。
- */
-function buildFeesBreakdown(feeDetailList) {
-  const rows = new Map();
-  let taxableSubtotal = 0;
-  let taxSum = 0;
-  let hasNonZeroTax = false;
-
-  for (const detail of feeDetailList || []) {
-    if (!detail) continue;
-    const { type, label } = mapFeeDetailType(detail.FeeType);
-    const amount =
-      detail.FeeAmount && typeof detail.FeeAmount.Amount === 'number'
-        ? detail.FeeAmount.Amount
-        : detail.FinalFee && typeof detail.FinalFee.Amount === 'number'
-        ? detail.FinalFee.Amount
-        : 0;
-    if (type !== 'fba') taxableSubtotal += amount;
-    if (type === 'perItem' && amount === 0) continue;
-
-    const key = `${type}:${label}`;
-    if (rows.has(key)) {
-      rows.get(key).amount += amount;
-    } else {
-      rows.set(key, { type, label, amount });
-    }
-
-    const taxAmount =
-      detail.TaxAmount && typeof detail.TaxAmount.Amount === 'number' ? detail.TaxAmount.Amount : 0;
-    if (taxAmount !== 0) hasNonZeroTax = true;
-    taxSum += taxAmount;
-  }
-
-  const breakdown = Array.from(rows.values()).map((row) => ({ ...row, amount: Math.round(row.amount) }));
-  const taxAmount = hasNonZeroTax ? Math.round(taxSum) : Math.round(taxableSubtotal * 0.1);
-  breakdown.push({ type: 'tax', label: '消費税', amount: taxAmount });
-
-  const total = breakdown.reduce((sum, row) => sum + row.amount, 0);
-  return { total, breakdown };
 }
 
 // price クエリ(円)を検証する。正の整数文字列のみ許可(小数・負数・非数値は不正)。
@@ -1854,7 +1715,7 @@ router.get('/api/fees-estimate', async (req, res) => {
       });
     }
     const feeDetailList = entry.FeesEstimate.FeeDetailList || [];
-    const { total, breakdown } = buildFeesBreakdown(feeDetailList);
+    const { total, breakdown } = fees.buildFeesBreakdown(feeDetailList);
     res.json({ total, breakdown });
   } catch (err) {
     console.error('[fees-estimate] failed:', err.message);
@@ -2373,8 +2234,8 @@ router.validateListingInput = validateListingInput;
 router.buildListingItemBody = buildListingItemBody;
 router.summarizeDangerousGoods = summarizeDangerousGoods;
 router.FULFILLMENT_CHANNELS = FULFILLMENT_CHANNELS;
-router.mapFeeDetailType = mapFeeDetailType;
-router.buildFeesBreakdown = buildFeesBreakdown;
+router.mapFeeDetailType = fees.mapFeeDetailType;
+router.buildFeesBreakdown = fees.buildFeesBreakdown;
 // テスト用途に広告配信ヘルパー・キャッシュを公開する。
 router.adsConfigCache = adsConfigCache;
 router.loadAdsConfig = loadAdsConfig;
@@ -2386,5 +2247,4 @@ router.validateNotice = validateNotice;
 // テスト用途にAdMob SSV検証モジュールを公開する(_setKeysForTestでの鍵注入用)。
 router.admobSsv = admobSsv;
 
-router.computeKeepaBreakEven = computeKeepaBreakEven; // テスト用
 module.exports = router;

@@ -386,6 +386,7 @@ final class SettingsStore: ObservableObject {
     // 仕入れ設定(PurchaseSettingsView)。
 
     /// 仕入れフォームのFBA利用トグルの既定値。商品ごとに変更できる(PurchaseListItem.useFba)。既定OFF。
+    /// 検索タブの価格カードの粗利も、この値でFBA/自己発送の手数料を選ぶ。
     @Published var purchaseUseFbaDefault: Bool {
         didSet {
             defaults.set(purchaseUseFbaDefault, forKey: Keys.purchaseUseFbaDefault)

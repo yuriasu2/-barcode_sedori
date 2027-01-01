@@ -54,20 +54,26 @@ test('extractOffersSummary: condition未指定は全LowestPricesの最小(従来
   assert.equal(pricing.extractOffersSummary(resp).lowestLandedPrice, 1200);
 });
 
-test('extractOffersSummary: totalOfferCountはSummary.TotalOfferCountをそのまま返す', () => {
+test('extractOffersSummary: NumberOfOffersがあればOffers件数やTotalOfferCountより優先し、該当条件が無ければ0', () => {
+  const resp = {
+    payload: {
+      Summary: {
+        TotalOfferCount: 7,
+        NumberOfOffers: [{ condition: 'used', OfferCount: 7 }],
+        LowestPrices: [],
+        BuyBoxPrices: [],
+      },
+      Offers: [{ ListingPrice: { Amount: 1000 } }],
+    },
+  };
+  assert.equal(pricing.extractOffersSummary(resp, 'Used').totalOfferCount, 7);
+  assert.equal(pricing.extractOffersSummary(resp, 'New').totalOfferCount, 0);
+});
+
+test('extractOffersSummary: totalOfferCountはNumberOfOffersが無ければOffers件数で代替する', () => {
   const resp = {
     payload: {
       Summary: { TotalOfferCount: 7, LowestPrices: [], BuyBoxPrices: [] },
-      Offers: [],
-    },
-  };
-  assert.equal(pricing.extractOffersSummary(resp).totalOfferCount, 7);
-});
-
-test('extractOffersSummary: totalOfferCountはSummaryに無ければOffers件数で代替する', () => {
-  const resp = {
-    payload: {
-      Summary: { LowestPrices: [], BuyBoxPrices: [] },
       Offers: [
         { ListingPrice: { Amount: 1000 }, Shipping: { Amount: 0 } },
         { ListingPrice: { Amount: 1200 }, Shipping: { Amount: 0 } },

@@ -51,6 +51,16 @@ struct OffersResult: Codable, Equatable {
     let used: [Offer]?
 }
 
+extension Array where Element == Offer {
+    /// オファーパネルの表示順。landed(送料込)昇順で、landedが無ければprice、いずれも無ければ末尾。
+    /// パネルの行番号(選択中の行)はこの並びでの位置なので、行を描く側と選択行を読む側の両方がこれを使う。
+    func sortedByLanded() -> [Offer] {
+        sorted { lhs, rhs in
+            (lhs.landed ?? lhs.price ?? Int.max) < (rhs.landed ?? rhs.price ?? Int.max)
+        }
+    }
+}
+
 /// condition正規化コード → 表示名の変換。
 extension Offer {
     /// オファーパネルの行に出すコンディション名。
