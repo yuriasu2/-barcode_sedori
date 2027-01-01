@@ -77,18 +77,18 @@ struct ListingAutoFillFallbackTests {
 
         // 手数料: feeInfo nil → 15% + 80円 + 税
         let d = ListingModels.estimateFees(price: 1000, shipping: 0, feeInfo: nil)
-        check(d.referral == 150 && d.closing == 80 && d.tax == 23 && d.total == 253, "feeInfo nilは15%+80円(税23)")
+        check(d.referral == 154 && d.closing == 140 && d.tax == 29 && d.total == 323, "feeInfo nilは15.4%+140円(税29)")
         // 非メディア10%: 成約料なし
         let n = ListingModels.estimateFees(price: 2000, shipping: 0, feeInfo: FeeInfo(referralFeePercent: 10, hasClosingFee: false))
         check(n.referral == 200 && n.closing == 0 && n.tax == 20 && n.total == 220, "非メディア10%は成約料0")
         // メディア/不明は80円
         let m = ListingModels.estimateFees(price: 2000, shipping: 0, feeInfo: FeeInfo(referralFeePercent: 15, hasClosingFee: true))
-        check(m.closing == 80 && m.total == 300 + 80 + 38, "メディアは80円")
+        check(m.closing == 140 && m.total == 300 + 140 + 44, "メディアは140円")
         let u = ListingModels.estimateFees(price: 2000, shipping: 100, feeInfo: FeeInfo(referralFeePercent: 8, hasClosingFee: nil))
-        check(u.referral == 168 && u.closing == 80, "不明は80円・配送料が基礎に含まれる")
+        check(u.referral == 168 && u.closing == 140, "不明は140円・配送料が基礎に含まれる")
         // 料率nilは15%
         let r = ListingModels.estimateFees(price: 1000, shipping: 0, feeInfo: FeeInfo(referralFeePercent: nil, hasClosingFee: false))
-        check(r.referral == 150 && r.closing == 0, "料率nilは15%")
+        check(r.referral == 154 && r.closing == 0, "料率nilは15.4%")
 
         if failures > 0 { print("\(failures) failures"); exit(1) }
         print("ALL PASSED")

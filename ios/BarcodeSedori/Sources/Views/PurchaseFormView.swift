@@ -865,8 +865,8 @@ final class PurchaseFormViewModel: ObservableObject {
         }
     }
 
-    /// アプリ内概算: 販売手数料(Keepa経路ならカテゴリ料率、無ければ書籍想定の15%。出品価格+配送料が基礎) +
-    /// カテゴリ成約料80円(メディア系または不明のときのみ。非メディアと判明していれば0円) +
+    /// アプリ内概算: 販売手数料(Keepa経路ならカテゴリ料率、無ければ書籍想定の15.4%。出品価格+配送料が基礎) +
+    /// カテゴリ成約料140円(メディア系または不明のときのみ。非メディアと判明していれば0円) +
     /// 消費税(小計の10%)。FBA手数料は実額取得(SP-API連携)でしか算出できないため、
     /// FBAトグルONのときは内訳に「連携が必要」の注記だけ出し、合計には含めない。
     private static func estimateFeesDisplay(price: Int, shipping: Int, fba: Bool, feeInfo: FeeInfo?) -> FeesDisplay {
@@ -874,7 +874,7 @@ final class PurchaseFormViewModel: ObservableObject {
         let referral = fees.referral
         let closing = fees.closing
         let tax = fees.tax
-        // 料率がカテゴリ由来のときだけ割合をラベルに出す(固定15%と誤解させないため)。
+        // 料率がカテゴリ由来のときだけ割合をラベルに出す(固定15.4%と誤解させないため)。
         let referralLabel: String
         if feeInfo?.referralFeePercent != nil {
             let r = fees.ratePercent

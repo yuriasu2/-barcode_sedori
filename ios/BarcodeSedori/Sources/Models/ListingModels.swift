@@ -38,11 +38,11 @@ enum ListingConditionType: String, CaseIterable, Identifiable, Codable {
 }
 
 /// Keepa経路の/api/searchが返す手数料情報(カテゴリ紹介料率と成約料の有無)。旧サーバーではnil。
-/// 成約料80円は日本ではメディア系(本・洋書・ミュージック・DVD/ビデオ)のみ。
+/// 成約料140円は日本ではメディア系(本・洋書・ミュージック・DVD/ビデオ・PCソフト)のみ。
 struct FeeInfo: Codable, Equatable {
     /// カテゴリの販売手数料率(%)。取得できなければnil。
     let referralFeePercent: Double?
-    /// 成約料の有無。true=メディア系、false=非メディア、nil=不明(不明時は書籍想定で80円を計上)。
+    /// 成約料の有無。true=メディア系、false=非メディア、nil=不明(不明時は書籍想定で140円を計上)。
     let hasClosingFee: Bool?
 }
 
@@ -69,16 +69,16 @@ enum ListingModels {
 
     /// アプリ内の手数料概算(販売手数料 + 成約料 + 消費税)。円単位で四捨五入。
     /// - feeInfoがあれば紹介料率とカテゴリの成約料有無を反映する。成約料は`hasClosingFee != false`
-    ///   (true/不明)で80円。feeInfo nilや料率nilは従来の書籍想定(15%+80円)。
+    ///   (true/不明)で140円。feeInfo nilや料率nilは書籍想定(15.4%+140円)。
     /// - 販売手数料の計算基礎は出品価格+配送料。消費税は(販売手数料+成約料)の10%。
     static func estimateFees(
         price: Int,
         shipping: Int,
         feeInfo: FeeInfo?
     ) -> (referral: Int, closing: Int, tax: Int, total: Int, ratePercent: Double) {
-        let rate = feeInfo?.referralFeePercent ?? 15
+        let rate = feeInfo?.referralFeePercent ?? 15.4
         let referral = Int((Double(price + shipping) * rate / 100).rounded())
-        let closing = feeInfo?.hasClosingFee == false ? 0 : 80
+        let closing = feeInfo?.hasClosingFee == false ? 0 : 140
         let tax = Int((Double(referral + closing) * 0.10).rounded())
         return (referral, closing, tax, referral + closing + tax, rate)
     }

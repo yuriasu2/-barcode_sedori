@@ -7,9 +7,10 @@
 
 const { callSpApi, getMarketplaceId } = require('./client');
 
-// カテゴリ既定フォールバック料率(書籍): 販売手数料15% + 成約料80円
-const FALLBACK_FEE_RATE = 0.15;
-const FALLBACK_CLOSING_FEE = 80;
+// カテゴリ既定フォールバック料率(書籍): 販売手数料15.4% + 成約料140円。
+// 2027-01-01にSP-APIの実額(3,540円の本で545円+140円)と照合済み。
+const FALLBACK_FEE_RATE = 0.154;
+const FALLBACK_CLOSING_FEE = 140;
 
 /**
  * getItemOffers を呼び出す。
@@ -110,10 +111,11 @@ async function getMyFeesEstimatesBatch(items, credentials) {
 /**
  * フォールバック手数料計算(書籍カテゴリ既定率)。
  * @param {number} landedPrice
+ * @param {boolean|null} [hasClosingFee] falseなら成約料を足さない(非メディアと判明しているとき)。
  * @returns {number} 手数料合計(円)
  */
-function fallbackFees(landedPrice) {
-  return Math.round(landedPrice * FALLBACK_FEE_RATE) + FALLBACK_CLOSING_FEE;
+function fallbackFees(landedPrice, hasClosingFee) {
+  return Math.round(landedPrice * FALLBACK_FEE_RATE) + (hasClosingFee === false ? 0 : FALLBACK_CLOSING_FEE);
 }
 
 /**

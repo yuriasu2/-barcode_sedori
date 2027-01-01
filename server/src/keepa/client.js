@@ -68,22 +68,23 @@ const CSV_TYPE = {
   USED_ACCEPTABLE_SHIPPING: 22,
 };
 
-// 成約料(80円)が掛かるメディア系カテゴリのamazon.co.jpルートカテゴリID。
-// 注意: このIDリストおよびproductGroupの文字列は実データ未検証(ローカルにKeepaキーが無いため)。
-// デプロイ後に実商品のrootCategory/productGroupを確認して必ず見直すこと。
+// 成約料(140円)が掛かるメディア系カテゴリのamazon.co.jpルートカテゴリID。
+// 本・洋書・ミュージック・DVDは2027-01-01に本番の実商品で判定を確認済み。PCソフトのIDは
+// amazon.co.jpのカテゴリページで確認した値。ゲームは成約料の対象外なので入れない。
 const MEDIA_ROOT_CATEGORY_IDS = new Set([
   465392, // 本
   52033011, // 洋書
   561956, // ミュージック
   561958, // DVD
+  637392, // PCソフト
 ]);
 // productGroupがメディア系かの判定(小文字化して比較)。こちらも実データ未検証。
 const MEDIA_PRODUCT_GROUPS = new Set([
-  'book', 'books', 'music', 'dvd', 'video', 'ビデオ', '本', 'ミュージック', '洋書',
+  'book', 'books', 'music', 'dvd', 'video', 'ビデオ', '本', 'ミュージック', '洋書', 'software',
 ]);
 
 /**
- * メディア系カテゴリ(成約料80円あり)か判定する。true=メディア、false=非メディア、null=不明。
+ * メディア系カテゴリ(成約料140円あり)か判定する。true=メディア、false=非メディア、null=不明。
  * rootCategoryを優先し、無ければproductGroupで判定する。どちらも無ければnull。
  */
 function detectHasClosingFee(product) {

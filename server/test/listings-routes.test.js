@@ -1489,13 +1489,43 @@ test('fees-estimate: FeeDetailListのFeeTypeをreferral/closing/fba/otherにマ�
       assert.equal(byType.fba.amount, 268);
       assert.equal(byType.other.label, 'SomeUnknownFee');
       assert.equal(byType.other.amount, 50);
-      // 消費税欄が無い(TaxAmount欠落)ため、手数料小計(270+80+268+50=668)の10%=67(Math.round)を概算計上
+      // TaxAmount欠落時はFBAを除く小計(270+80+50=400)の10%。FBA手数料は税込みで返るため足さない
       assert.equal(byType.tax.label, '消費税');
-      assert.equal(byType.tax.amount, 67);
+      assert.equal(byType.tax.amount, 40);
       // totalはbreakdown各行の合計と一致する
       const sum = res.body.breakdown.reduce((s, r) => s + r.amount, 0);
       assert.equal(res.body.total, sum);
-      assert.equal(res.body.total, 270 + 80 + 268 + 50 + 67);
+      assert.equal(res.body.total, 270 + 80 + 268 + 50 + 40);
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+});
+
+test('fees-estimate: 基本成約料は0円なら出さず、100円なら出す(実応答の形。FBAに消費税を足さない)', async () => {
+  await withEnv(ENV, async () => {
+    const routes = freshRoutes();
+    const originalFetch = global.fetch;
+    const yen = (Amount) => ({ CurrencyCode: 'JPY', Amount });
+    try {
+      for (const [perItem, tax] of [[0, 69], [100, 79]]) {
+        global.fetch = mockFetch({
+          feesEstimate: (u, init, ok) =>
+            feesEstimateOk(ok, [
+              { FeeType: 'ReferralFee', FeeAmount: yen(545) },
+              { FeeType: 'PerItemFee', FeeAmount: yen(perItem) },
+              { FeeType: 'VariableClosingFee', FeeAmount: yen(140) },
+              { FeeType: 'FBAFees', FeeAmount: yen(318) },
+            ]),
+        });
+        const res = createMockRes();
+        const route = routes.match('GET', '/api/fees-estimate');
+        await route.handler({ query: { asin: 'B000TEST', price: '3540', fba: '1' }, headers: PRO_HEADERS }, res);
+        const byType = Object.fromEntries(res.body.breakdown.map((r) => [r.type, r]));
+        assert.deepEqual(byType.perItem, perItem ? { type: 'perItem', label: '基本成約料', amount: 100 } : undefined);
+        assert.equal(byType.tax.amount, tax);
+        assert.equal(res.body.total, 545 + perItem + 140 + 318 + tax);
+      }
     } finally {
       global.fetch = originalFetch;
     }

@@ -79,7 +79,7 @@ struct PurchaseListItem: Codable, Equatable, Identifiable {
     /// 自分用の内部メモ(出品には使わない)。
     var memo: String?
     /// Keepa経路の手数料情報(追加時に検索結果から引き継ぐ)。手数料概算に使う。
-    /// 履歴や商品詳細経由の追加・旧データはnil(従来の15%+80円で概算)。
+    /// 履歴や商品詳細経由の追加・旧データはnil(書籍想定の15.4%+140円で概算)。
     var feeInfo: FeeInfo?
     /// Keepa経路の送料込み最安値。SP-APIのオファーが無いときの出品価格の自動入力に使う。
     var landedPrices: LandedPrices?

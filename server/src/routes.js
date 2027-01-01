@@ -843,11 +843,11 @@ function estimatePoints() {
  * Keepa Product本体の手数料情報からbreakEven(手数料控除後の売値)を計算する。
  * referralFeePercent/fbaFees.pickAndPackFeeはProduct本体の属性でoffersパラメータ不要なため、
  * respondKeepaSearchResultのprofitInputs算出にそのまま使える。
- * 取得できなければ書籍フォールバック(15%+80円、pricing.fallbackFeesと同一料率)で近似する。
+ * 取得できなければ書籍フォールバック(15.4%+140円、pricing.fallbackFees)で近似する。
  * @param {object|null} product Keepa Product Object
  * @param {number} landed 送料込み価格
- * @param {boolean|null} [hasClosingFee] 成約料80円の有無。true=メディア系/false=非メディア(成約料なし)/
- *   null・未指定=カテゴリ不明。不明時は従来どおり80円を引く(書籍中心のアプリのため書籍想定を維持)。
+ * @param {boolean|null} [hasClosingFee] 成約料140円の有無。true=メディア系/false=非メディア(成約料なし)/
+ *   null・未指定=カテゴリ不明。不明時は140円を引く(書籍中心のアプリのため書籍想定を維持)。
  * @returns {number} breakEven(小数あり得る)
  */
 function computeKeepaBreakEven(product, landed, hasClosingFee) {
@@ -860,12 +860,12 @@ function computeKeepaBreakEven(product, landed, hasClosingFee) {
 
   if (referralFeePercent != null && fbaPickAndPackFee != null) {
     const referralFee = landed * (referralFeePercent / 100);
-    // 成約料80円は日本ではメディア系カテゴリのみ。非メディアと判明しているときだけ0円にする。
-    const closingFee = hasClosingFee === false ? 0 : 80;
+    // 成約料140円は日本ではメディア系カテゴリのみ。非メディアと判明しているときだけ0円にする。
+    const closingFee = hasClosingFee === false ? 0 : pricing.FALLBACK_CLOSING_FEE;
     return Math.round((landed - referralFee - closingFee - fbaPickAndPackFee) * 100) / 100;
   }
-  // 書籍フォールバック: 15%手数料 + 成約料80円(pricing.fallbackFeesと同一料率)
-  return Math.round((landed - pricing.fallbackFees(landed)) * 100) / 100;
+  // 書籍フォールバック: 15.4%手数料 + 成約料140円(非メディアと判明していれば成約料なし)
+  return Math.round((landed - pricing.fallbackFees(landed, hasClosingFee)) * 100) / 100;
 }
 
 async function resolveAsinFromCode(codeType, converted) {
@@ -1700,6 +1700,7 @@ router.post('/api/admin/quota-reset', async (req, res) => {
 /**
  * FeeDetailListの1件(FeeType)を、アプリ向けのtype/labelに分類する。
  * ReferralFee→販売手数料 / VariableClosingFee・FixedClosingFee→カテゴリ成約料 /
+ * PerItemFee→基本成約料(小口出品の100円。大口は0円で返る) /
  * FBAFees・FBAPerUnitFulfillmentFee等FBA系(FeeTypeが"FBA"始まり)→FBA手数料。
  * 未知のFeeTypeは金額を落とさずother(labelはFeeType文字列そのまま)として扱う。
  */
@@ -1708,6 +1709,7 @@ function mapFeeDetailType(feeType) {
   if (feeType === 'VariableClosingFee' || feeType === 'FixedClosingFee') {
     return { type: 'closing', label: 'カテゴリ成約料' };
   }
+  if (feeType === 'PerItemFee') return { type: 'perItem', label: '基本成約料' };
   if (typeof feeType === 'string' && feeType.startsWith('FBA')) {
     return { type: 'fba', label: 'FBA手数料' };
   }
@@ -1736,14 +1738,16 @@ function extractFeesEstimateEntry(feesResp) {
 
 /**
  * FeeDetailListから /api/fees-estimate のレスポンス(total/breakdown)を組み立てる。
- * 消費税: 各FeeDetailのTaxAmountの合計。全て0/欠落の場合は手数料小計の10%(Math.round)を
- * 概算として計上する(実応答でのTaxAmountの返り方は本番デプロイ前に実データで要確認)。
+ * 消費税: 各FeeDetailのTaxAmountの合計。全て0/欠落の場合は、FBA手数料を除いた小計の
+ * 10%(Math.round)を概算として計上する。実応答ではTaxAmountは欠落する(2027-01-01確認)。
+ * FBA手数料は税込みの額で返る(公式料金表の税込み額と一致)ため、足すと二重になる。
+ * 基本成約料(PerItemFee)は0円なら行を出さない。
  * totalはbreakdown各行の合計値(SP-APIのTotalFeesEstimateはそのまま使わない。
  * 消費税を概算計上した場合でも整合させるため)。
  */
 function buildFeesBreakdown(feeDetailList) {
   const rows = new Map();
-  let feeSubtotal = 0;
+  let taxableSubtotal = 0;
   let taxSum = 0;
   let hasNonZeroTax = false;
 
@@ -1756,7 +1760,8 @@ function buildFeesBreakdown(feeDetailList) {
         : detail.FinalFee && typeof detail.FinalFee.Amount === 'number'
         ? detail.FinalFee.Amount
         : 0;
-    feeSubtotal += amount;
+    if (type !== 'fba') taxableSubtotal += amount;
+    if (type === 'perItem' && amount === 0) continue;
 
     const key = `${type}:${label}`;
     if (rows.has(key)) {
@@ -1772,7 +1777,7 @@ function buildFeesBreakdown(feeDetailList) {
   }
 
   const breakdown = Array.from(rows.values()).map((row) => ({ ...row, amount: Math.round(row.amount) }));
-  const taxAmount = hasNonZeroTax ? Math.round(taxSum) : Math.round(feeSubtotal * 0.1);
+  const taxAmount = hasNonZeroTax ? Math.round(taxSum) : Math.round(taxableSubtotal * 0.1);
   breakdown.push({ type: 'tax', label: '消費税', amount: taxAmount });
 
   const total = breakdown.reduce((sum, row) => sum + row.amount, 0);
