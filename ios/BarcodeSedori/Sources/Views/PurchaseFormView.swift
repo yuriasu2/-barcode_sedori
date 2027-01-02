@@ -782,15 +782,16 @@ final class PurchaseFormViewModel: ObservableObject {
     /// 明細に出す各項目(すべて数量倍済み)。入力欄の値は1個あたりなのでここで掛ける。
     var totalPrice: Int? { price.map { $0 * quantity } }
     var totalShippingIncome: Int { (shippingIncome ?? 0) * quantity }
-    var totalPurchasePrice: Int? { purchasePrice.map { $0 * quantity } }
+    /// 仕入れ価格が未入力なら0円として扱う(保存値は未入力のまま)。
+    var totalPurchasePrice: Int { (purchasePrice ?? 0) * quantity }
     var totalShippingCost: Int { (shippingCost ?? 0) * quantity }
 
     /// 粗利益(数量倍)。= 数量 × (出品価格 + 配送料 − 仕入れ価格 − 手数料 − 発送費用)。
-    /// 出品価格・仕入れ価格が未入力、または手数料が未取得(idle/loading/unavailable)の間は
+    /// 仕入れ価格が未入力なら0円として計算する。出品価格が未入力、または手数料が未取得(idle/loading/unavailable)の間は
     /// 計算せずnilを返す(呼び出し側は「—」表示にする)。
     var grossProfit: Int? {
-        guard let price, let purchasePrice, case .loaded(let display) = feesState else { return nil }
-        let perUnit = price + (shippingIncome ?? 0) - purchasePrice - display.total - (shippingCost ?? 0)
+        guard let price, case .loaded(let display) = feesState else { return nil }
+        let perUnit = price + (shippingIncome ?? 0) - (purchasePrice ?? 0) - display.total - (shippingCost ?? 0)
         return perUnit * quantity
     }
 
