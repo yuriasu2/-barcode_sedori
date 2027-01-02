@@ -56,6 +56,8 @@ enum BatteryDeclaration {
     static let unsupportedKindMessage = "この種類の電池はアプリからFBA出品できません。セラーセントラルから出品してください。"
     static let bulkConfirmMessage = "仕入れ内容を開いて電池の情報を確認してください。"
     static let bulkHazmatConfirmMessage = "仕入れ内容を開いて、危険物に該当するかを選んでください。"
+    static let bulkUnansweredMessage = "仕入れ内容を開いて、危険物・電池を確認してください。"
+    static let bulkUnansweredFetchFailedMessage = "Amazonの商品情報を取得できませんでした。時間をおいてもう一度出品するか、" + bulkUnansweredMessage
     static let filledFromCatalogNote = "上記はAmazonの商品情報から入力しました。実物と違うときは直してください。"
     /// リチウムは登録値を送り、アプリでは直せないため、別の文にする。
     static let lithiumSourceNote = "上記はAmazonの商品情報です。実物と違うときは、セラーセントラルから出品してください。"
@@ -414,6 +416,17 @@ enum BatteryDeclaration {
             return bulkConfirmMessage
         }
         return nil
+    }
+
+    /// 危険物・電池が未回答の商品を、一括出品で「該当しない・電池なし」として送らない理由。送ってよければnil。
+    /// 電池・危険物の登録が少しでもあるとき、電池を使いがちな種類で登録が無いとき、取得失敗(info==nil)は止める。
+    static func unansweredBulkBlockReason(_ info: DangerousGoodsInfo?) -> String? {
+        guard let info else { return bulkUnansweredFetchFailedMessage }
+        let hasBattery = catalogUsesBattery(info)
+            || info.battery?.composition != nil
+            || info.battery?.isBatteryProduct == true
+        let isHazmat = info.hazmat == "applicable" || info.hazmatUnknown == true
+        return hasBattery || isHazmat || info.caution ? bulkUnansweredMessage : nil
     }
 }
 

@@ -142,6 +142,26 @@ struct BatteryDeclarationTests {
         check(bulk("none", .noBattery, nil) == nil && bulk("none", .separate, nil) == nil, "一括: なし・別売りは送る")
         check(bulk("none", .included, "lithium_ion") == nil, "一括: リチウムは送る")
 
+        // 一括出品: 未回答の商品をカタログだけで出品してよいか
+        let unanswered = "仕入れ内容を開いて、危険物・電池を確認してください。"
+        func auto(_ i: DangerousGoodsInfo?) -> String? { B.unansweredBulkBlockReason(i) }
+        func cautionInfo(required: Bool? = nil, hazmat: String? = nil) -> DangerousGoodsInfo {
+            DangerousGoodsInfo(batteriesRequired: required, hazmat: hazmat, productType: "TOY", caution: true, battery: battery())
+        }
+        var unknownHazmat = info(required: false, hazmat: "applicable", battery())
+        unknownHazmat.hazmatUnknown = true
+        check(auto(info(battery())) == nil, "未回答: 登録なし・電池を使いがちでない商品は送る")
+        check(auto(info(required: false, hazmat: "not_applicable", battery())) == nil, "未回答: 電池なし・危険物でないは送る")
+        check(auto(info(required: false, hazmat: "not_applicable")) == nil, "未回答: batteryの無い古い応答も判定できる")
+        check(auto(info(required: true, battery())) == unanswered, "未回答: 電池ありは止める")
+        check(auto(info(battery(included: true))) == unanswered, "未回答: 電池付属は止める")
+        check(auto(info(battery(composition: "alkaline", kind: "dry"))) == unanswered, "未回答: 材質だけの登録も止める")
+        check(auto(info(battery(isBatteryProduct: true))) == unanswered, "未回答: 電池そのものは止める")
+        check(auto(info(required: false, hazmat: "applicable", battery())) == unanswered, "未回答: 危険物は止める")
+        check(auto(unknownHazmat) == unanswered, "未回答: 危険物が不明なら止める")
+        check(auto(cautionInfo()) == unanswered, "未回答: 電池を使いがちで登録なしは止める")
+        check(auto(nil) == "Amazonの商品情報を取得できませんでした。時間をおいてもう一度出品するか、" + unanswered, "未回答: 取得失敗は止める")
+
         // 旧データ・古い応答
         func decode<T: Decodable>(_ type: T.Type, _ text: String) -> T? {
             let decoder = JSONDecoder()

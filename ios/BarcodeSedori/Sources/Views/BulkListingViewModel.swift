@@ -143,6 +143,16 @@ final class BulkListingViewModel: ObservableObject {
                 continue
             }
 
+            // 未回答(無料プランや履歴からの追加・旧データ)は、そのままだと「なし」で申告してしまう。
+            // Amazonの商品情報を確かめ、問題なさそうな商品だけ送る。
+            if isFba, item.dgHazmat == nil {
+                let info = try? await apiClient.dangerousGoodsInfo(asin: item.asin)
+                if let reason = BatteryDeclaration.unansweredBulkBlockReason(info) {
+                    failures.append(FailureEntry(title: title, reason: reason))
+                    continue
+                }
+            }
+
             // 実際に出品を試みる分だけ「使用済みSKU」として記録する。
             usedSkus.insert(sku)
 
