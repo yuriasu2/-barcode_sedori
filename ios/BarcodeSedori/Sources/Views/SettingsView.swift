@@ -602,6 +602,9 @@ struct SettingsView: View {
                 .buttonStyle(.plain)
             }
 
+            // 検索タブの価格カードの粗利だけに効く。出品の「FBAを利用」とは連動しない。
+            Toggle("粗利からFBA手数料も引く", isOn: $settings.searchProfitSubtractsFba)
+
             // スキャン成功時の一瞬の振動(ScannerView.emit)。利益アラートの振動とは別設定で、
             // 誰でも(無料でも)発生するため常にここに出す。
             Toggle("バイブレーション", isOn: $settings.scanSuccessHapticsEnabled)

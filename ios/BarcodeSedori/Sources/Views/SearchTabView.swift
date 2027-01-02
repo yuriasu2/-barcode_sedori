@@ -1122,7 +1122,7 @@ struct SearchTabView: View {
             grossProfit: GrossProfit.calculate(
                 landed: price,
                 feeTable: viewModel.latestResult?.profitInputs?.feeTable,
-                useFba: settings.purchaseUseFbaDefault
+                useFba: settings.searchProfitSubtractsFba
             ),
             selectedIndex: index,
             onSelectOffer: { selectedIndex.wrappedValue = $0 }

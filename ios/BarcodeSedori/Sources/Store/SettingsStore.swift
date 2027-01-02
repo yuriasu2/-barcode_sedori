@@ -79,6 +79,9 @@ final class SettingsStore: ObservableObject {
         /// リンク検索を型番優先にするか。既定false(タイトル優先)。
         static let linkSearchByModelNumber = "settings.linkSearchByModelNumber"
 
+        /// 検索タブの価格カードの粗利からFBA手数料も引くか。既定false。
+        static let searchProfitSubtractsFba = "settings.searchProfitSubtractsFba"
+
         /// Keepaスロットルのデバッグ表示(開発者向け。DEBUGビルド専用)。既定false。
         static let keepaThrottleDebugEnabled = "settings.keepaThrottleDebugEnabled"
         /// Keepaスロットルのデモインスタンスを使うか(開発者向け。DEBUGビルド専用)。
@@ -385,8 +388,15 @@ final class SettingsStore: ObservableObject {
 
     // 仕入れ設定(PurchaseSettingsView)。
 
+    /// 検索タブの価格カードの粗利からFBA手数料も引くか。既定OFF。
+    /// 出品の「FBAを利用」(purchaseUseFbaDefault)とは連動しない。
+    @Published var searchProfitSubtractsFba: Bool {
+        didSet {
+            defaults.set(searchProfitSubtractsFba, forKey: Keys.searchProfitSubtractsFba)
+        }
+    }
+
     /// 仕入れフォームのFBA利用トグルの既定値。商品ごとに変更できる(PurchaseListItem.useFba)。既定OFF。
-    /// 検索タブの価格カードの粗利も、この値でFBA/自己発送の手数料を選ぶ。
     @Published var purchaseUseFbaDefault: Bool {
         didSet {
             defaults.set(purchaseUseFbaDefault, forKey: Keys.purchaseUseFbaDefault)
@@ -625,6 +635,7 @@ final class SettingsStore: ObservableObject {
             .flatMap(ListingConditionType.init(rawValue:))
 
         // 仕入れ設定(PurchaseSettingsView)。未設定時は既定値(FBA OFF・配送料/発送費用0円・仕入先リスト空)で読み込む。
+        self.searchProfitSubtractsFba = defaults.bool(forKey: Keys.searchProfitSubtractsFba)
         self.purchaseUseFbaDefault = defaults.bool(forKey: Keys.purchaseUseFbaDefault)
         self.purchaseSubtractShippingFromLowest = defaults.bool(forKey: Keys.purchaseSubtractShippingFromLowest)
         self.purchaseIgnoresConditionGrade = defaults.bool(forKey: Keys.purchaseIgnoresConditionGrade)
