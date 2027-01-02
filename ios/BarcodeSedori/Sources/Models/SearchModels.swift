@@ -41,6 +41,14 @@ struct ProfitInputs: Codable, Equatable {
     /// varにしているのは、メンバーワイズinitの既存呼び出しを変えずに済ませるため(既定nil)。
     var feeTable: [FeeEntry]? = nil
 
+    /// FBA手数料の目安(税込み、円)。手数料表のFBAがある最初の行の差額。無い・0以下ならnil。
+    var fbaFee: Int? {
+        guard let entry = feeTable?.first(where: { $0.fba != nil }), let fba = entry.fba, fba > entry.fbm else {
+            return nil
+        }
+        return fba - entry.fbm
+    }
+
     struct ConditionCounts: Codable, Equatable {
         let new: Int?
         let used: Int?

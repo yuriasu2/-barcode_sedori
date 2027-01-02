@@ -269,14 +269,14 @@ struct ProductsTabView: View {
         .padding(.vertical, 8)
     }
 
-    /// 選択中の履歴を仕入れリストへ追加する。ASINが無い項目・既に同じASINが仕入れリストに
-    /// 登録済みの項目はスキップする。終了後はアラートで件数を知らせ、選択モードを終了する。
+    /// 選択中の履歴を仕入れリストへ追加する。ASINが無い項目・同じASINの未出品の項目が
+    /// 仕入れリストにある項目はスキップする。終了後はアラートで件数を知らせ、選択モードを終了する。
     private func addSelectedToPurchaseList() {
         let targets = displayedItems.filter { selectedIds.contains($0.id) }
         var addedCount = 0
         var skippedCount = 0
         for item in targets {
-            guard let asin = item.asin, !purchaseListStore.contains(asin: asin) else {
+            guard let asin = item.asin, !purchaseListStore.containsUnlisted(asin: asin) else {
                 skippedCount += 1
                 continue
             }

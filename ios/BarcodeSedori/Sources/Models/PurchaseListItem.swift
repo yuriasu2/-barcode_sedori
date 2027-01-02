@@ -81,6 +81,9 @@ struct PurchaseListItem: Codable, Equatable, Identifiable {
     /// Keepa経路の手数料情報(追加時に検索結果から引き継ぐ)。手数料概算に使う。
     /// 履歴や商品詳細経由の追加・旧データはnil(書籍想定の15.4%+140円で概算)。
     var feeInfo: FeeInfo?
+    /// FBA手数料の目安(税込み・円)。追加時に検索応答の手数料表から引き継ぎ、実額を取れないときの概算に使う。
+    /// 履歴からの追加・旧データはnil。
+    var fbaFee: Int?
     /// Keepa経路の送料込み最安値。SP-APIのオファーが無いときの出品価格の自動入力に使う。
     var landedPrices: LandedPrices?
     /// Keepa経路の最安値(SearchPrices.new/used。日本では送料込み)。landedPricesも無いときの最後のフォールバック。
@@ -128,7 +131,8 @@ struct PurchaseListItem: Codable, Equatable, Identifiable {
         landedPrices: LandedPrices? = nil,
         plainPrices: LandedPrices? = nil,
         sellerCounts: ProfitInputs.ConditionCounts? = nil,
-        brand: String? = nil
+        brand: String? = nil,
+        fbaFee: Int? = nil
     ) {
         self.id = id
         self.addedAt = addedAt
@@ -169,6 +173,7 @@ struct PurchaseListItem: Codable, Equatable, Identifiable {
         self.plainPrices = plainPrices
         self.sellerCounts = sellerCounts
         self.brand = brand
+        self.fbaFee = fbaFee
     }
 
     /// 仕入れ内容で使う価格一式(保存値)。
@@ -209,7 +214,8 @@ struct PurchaseListItem: Codable, Equatable, Identifiable {
             landedPrices: result.landedPrices,
             plainPrices: result.prices.map { LandedPrices(new: $0.new, used: $0.used) },
             sellerCounts: result.profitInputs?.sellerCounts,
-            brand: result.brand
+            brand: result.brand,
+            fbaFee: result.profitInputs?.fbaFee
         )
     }
 }

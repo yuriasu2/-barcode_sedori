@@ -304,7 +304,7 @@ final class APIClient {
     }
 
     /// GET /api/listings/dangerous-goods?asin=
-    /// FBA出品フォームの危険物・電池の既定値決めに使う(Pro+SP-API連携必須)。
+    /// FBA出品フォームの危険物・電池の既定値決めに使う(SP-API連携必須。プランは問わない)。
     func dangerousGoodsInfo(asin: String) async throws -> DangerousGoodsInfo {
         let request = try makeRequest(path: "/api/listings/dangerous-goods", queryItems: [
             URLQueryItem(name: "asin", value: asin),

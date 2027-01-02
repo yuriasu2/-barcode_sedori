@@ -256,9 +256,8 @@ final class PurchaseFormViewModel: ObservableObject {
         let breakdown: [FeesEstimateResult.FeeLine]
         /// 概算フォールバックかどうか(合計行に「(概算)」を付記する)。
         let isEstimate: Bool
-        /// 概算フォールバックでFBAトグルONのとき、FBA手数料が算出不可であることを示す注記。
-        /// それ以外(実額取得時・自己発送時)はnil。
-        let fbaRequiresLinkNote: String?
+        /// 概算フォールバックでFBAトグルONだがFBA手数料の目安が無く、合計に含められていないか。
+        let excludesFbaFee: Bool
     }
     @Published private(set) var feesState: FeesState = .idle
     /// 手数料取得のリクエスト連番。制限チェック(restrictionCheckSequence)と同じガード方式で、
@@ -296,7 +295,7 @@ final class PurchaseFormViewModel: ObservableObject {
     private var appliedLatestPriceOnFetch = false
 
     let mode: PurchaseFormMode
-    /// 危険物・電池欄は出品専用。表示と保存が食い違わないよう、開いた時点の値で固定する。
+    /// 危険物・電池欄は出品専用で、Amazon連携中だけ出す。表示と保存が食い違わないよう、開いた時点の値で固定する。
     let showsDangerousGoods: Bool
 
     private let settings: SettingsStore
@@ -445,7 +444,7 @@ final class PurchaseFormViewModel: ObservableObject {
         self.purchaseList = purchaseList
         self.apiClient = apiClient
         self.entitlements = entitlements
-        self.showsDangerousGoods = entitlements.isPro
+        self.showsDangerousGoods = settings.isSpApiLinkUsable
 
         switch mode {
         case .add(let draft):
@@ -708,15 +707,15 @@ final class PurchaseFormViewModel: ObservableObject {
         startPriceRefresh()
     }
 
-    /// カタログの電池・危険物情報を取得する(Pro+SP-API連携済みのみ)。新規追加と未回答の商品では申告の既定を決め、
+    /// カタログの電池・危険物情報を取得する(SP-API連携済みのみ。プランは問わない)。新規追加と未回答の商品では申告の既定を決め、
     /// 回答済みの商品の編集では保存済みの選択を変えない(「未確認」の旧データだけ画面上でカタログの値を入れる)。
     /// 取得失敗は不明扱いで、注意の1行を出す。
     private func startDangerousGoodsCheck() {
         expandDgIfInputNeeded()
-        guard !hasStartedDgCheck, entitlements.isPro && settings.isListingReady else { return }
+        guard !hasStartedDgCheck, settings.isSpApiLinkUsable else { return }
         hasStartedDgCheck = true
         let checkAsin = asin
-        // 一度も回答していない商品(無料で保存したものなど)は、新規と同じくカタログの値を初期値にする。
+        // 一度も回答していない商品(未連携で保存したものなど)は、新規と同じくカタログの値を初期値にする。
         let isNewItem: Bool
         switch mode {
         case .add: isNewItem = true
@@ -795,6 +794,12 @@ final class PurchaseFormViewModel: ObservableObject {
         return perUnit * quantity
     }
 
+    /// 粗利益の下に「FBA手数料は含まれていません」を出すか。
+    var showsFbaFeeExcludedNote: Bool {
+        guard case .loaded(let display) = feesState else { return false }
+        return display.excludesFbaFee && grossProfit != nil
+    }
+
     /// フォーム表示時・FBAトグル切替時に呼ぶ即時実行版(デバウンスしない)。
     private func startFeesFetch() {
         feesDebounceTask?.cancel()
@@ -827,15 +832,20 @@ final class PurchaseFormViewModel: ObservableObject {
         let checkPrice = price
         let checkFba = useFba
         let checkFeeInfo: FeeInfo?
+        let checkFbaFee: Int?
         switch mode {
-        case .add(let draft): checkFeeInfo = draft.feeInfo
-        case .edit(let item): checkFeeInfo = item.feeInfo
+        case .add(let draft):
+            checkFeeInfo = draft.feeInfo
+            checkFbaFee = draft.fbaFee
+        case .edit(let item):
+            checkFeeInfo = item.feeInfo
+            checkFbaFee = item.fbaFee
         }
         // 販売手数料の計算基礎は「出品価格+配送料」であって発送費用ではない。
         let checkShipping = shippingIncome ?? 0
 
         guard settings.isSpApiLinkUsable else {
-            feesState = .loaded(Self.estimateFeesDisplay(price: checkPrice, shipping: checkShipping, fba: checkFba, feeInfo: checkFeeInfo))
+            feesState = .loaded(Self.estimateFeesDisplay(price: checkPrice, shipping: checkShipping, fba: checkFba, feeInfo: checkFeeInfo, fbaFee: checkFbaFee))
             return
         }
 
@@ -854,7 +864,7 @@ final class PurchaseFormViewModel: ObservableObject {
                     total: result.total,
                     breakdown: result.breakdown,
                     isEstimate: false,
-                    fbaRequiresLinkNote: nil
+                    excludesFbaFee: false
                 ))
             } catch {
                 guard sequence == self.feesCheckSequence else { return }
@@ -866,7 +876,7 @@ final class PurchaseFormViewModel: ObservableObject {
                 } else {
                     // それ以外のAPI失敗(通信断・quota等)は概算フォールバックに切り替える
                     // (「取得できません」で詰まらせない)。
-                    self.feesState = .loaded(Self.estimateFeesDisplay(price: checkPrice, shipping: checkShipping, fba: checkFba, feeInfo: checkFeeInfo))
+                    self.feesState = .loaded(Self.estimateFeesDisplay(price: checkPrice, shipping: checkShipping, fba: checkFba, feeInfo: checkFeeInfo, fbaFee: checkFbaFee))
                 }
             }
         }
@@ -874,9 +884,9 @@ final class PurchaseFormViewModel: ObservableObject {
 
     /// アプリ内概算: 販売手数料(Keepa経路ならカテゴリ料率、無ければ書籍想定の15.4%。出品価格+配送料が基礎) +
     /// カテゴリ成約料140円(メディア系または不明のときのみ。非メディアと判明していれば0円) +
-    /// 消費税(小計の10%)。FBA手数料は実額取得(SP-API連携)でしか算出できないため、
-    /// FBAトグルONのときは内訳に「連携が必要」の注記だけ出し、合計には含めない。
-    private static func estimateFeesDisplay(price: Int, shipping: Int, fba: Bool, feeInfo: FeeInfo?) -> FeesDisplay {
+    /// 消費税(小計の10%)。FBAトグルONで目安(fbaFee。税込み)があれば足す。
+    /// 無ければ合計に含めず、含まれていないことを画面に出す。
+    private static func estimateFeesDisplay(price: Int, shipping: Int, fba: Bool, feeInfo: FeeInfo?, fbaFee: Int?) -> FeesDisplay {
         let fees = ListingModels.estimateFees(price: price, shipping: shipping, feeInfo: feeInfo)
         let referral = fees.referral
         let closing = fees.closing
@@ -896,11 +906,17 @@ final class PurchaseFormViewModel: ObservableObject {
             breakdown.append(.init(type: "closing", label: "カテゴリ成約料", amount: closing))
         }
         breakdown.append(.init(type: "tax", label: "消費税", amount: tax))
+        // 税込みの額なので消費税の計算には含めない。
+        var total = fees.total
+        if fba, let fbaFee {
+            breakdown.append(.init(type: "fba", label: "FBA手数料", amount: fbaFee))
+            total += fbaFee
+        }
         return FeesDisplay(
-            total: fees.total,
+            total: total,
             breakdown: breakdown,
             isEstimate: true,
-            fbaRequiresLinkNote: fba ? "連携が必要" : nil
+            excludesFbaFee: fba && fbaFee == nil
         )
     }
 
@@ -927,18 +943,23 @@ final class PurchaseFormViewModel: ObservableObject {
         // 次回の新規追加で初期値にする。未入力で保存したら記憶も消し、次回も未入力で始める。
         settings.purchaseLastPurchasePrice = purchasePrice
 
-        // 欄を見せていないときは、利用者が回答していない値を保存しないよう元の値を引き継ぐ。
+        // 利用者が回答していない値は保存せず元の値を引き継ぐ。
         let original: PurchaseListItem
         switch mode {
         case .add(let draft): original = draft
         case .edit(let item): original = item
         }
-        let hazmatToSave = showsDangerousGoods ? dg.hazmat : original.dgHazmat
-        let hazmatConfirmedToSave = showsDangerousGoods ? dg.hazmatConfirmed : original.dgHazmatConfirmed
-        let batteriesToSave = showsDangerousGoods ? dg.batteries : original.dgBatteries
-        let batteriesIncludedToSave = showsDangerousGoods ? dg.batteriesIncluded : original.dgBatteriesIncluded
-        let cellCompositionToSave = showsDangerousGoods ? dg.cellComposition : original.dgCellComposition
-        let dgBatteryInputToSave = showsDangerousGoods ? batteryInputToSave : original.dgBatteryInput
+        // 欄を出していても、未回答の商品でカタログも取れず何も触っていなければ未回答のままにする
+        // (確認していない既定値を回答済みにすると、一括出品の直前の確認が働かなくなる)。
+        let isUntouchedUnanswered = original.dgHazmat == nil && !dgHazmatTouched && !dgBatteryTouched
+            && dgInfo == nil && batteryInputToSave == nil
+        let savesDangerousGoods = showsDangerousGoods && !isUntouchedUnanswered
+        let hazmatToSave = savesDangerousGoods ? dg.hazmat : original.dgHazmat
+        let hazmatConfirmedToSave = savesDangerousGoods ? dg.hazmatConfirmed : original.dgHazmatConfirmed
+        let batteriesToSave = savesDangerousGoods ? dg.batteries : original.dgBatteries
+        let batteriesIncludedToSave = savesDangerousGoods ? dg.batteriesIncluded : original.dgBatteriesIncluded
+        let cellCompositionToSave = savesDangerousGoods ? dg.cellComposition : original.dgCellComposition
+        let dgBatteryInputToSave = savesDangerousGoods ? batteryInputToSave : original.dgBatteryInput
 
         switch mode {
         case .add(let draft):
@@ -1464,10 +1485,17 @@ struct PurchaseFormView: View {
             }
             .padding(.top, 2)
         } label: {
-            HStack {
-                Text("粗利益")
-                Spacer()
-                Text(viewModel.grossProfit.map(Self.currencyText) ?? "—")
+            VStack(alignment: .leading, spacing: 2) {
+                HStack {
+                    Text("粗利益")
+                    Spacer()
+                    Text(viewModel.grossProfit.map(Self.currencyText) ?? "—")
+                }
+                if viewModel.showsFbaFeeExcludedNote {
+                    Text("FBA手数料は含まれていません")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
             }
         }
     }
@@ -1494,11 +1522,11 @@ struct PurchaseFormView: View {
                     ForEach(display.breakdown, id: \.type) { line in
                         profitDetailRow(line.label, viewModel.multiplied(line.amount), isCost: true)
                     }
-                    if let note = display.fbaRequiresLinkNote {
+                    if display.excludesFbaFee {
                         HStack {
                             Text("FBA手数料")
                             Spacer()
-                            Text(note)
+                            Text("不明")
                         }
                         .font(.footnote)
                         .foregroundColor(.red)

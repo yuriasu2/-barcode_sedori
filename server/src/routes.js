@@ -78,6 +78,8 @@ const SPAPI_CREDENTIALS_MISSING_MESSAGE = 'SP-API連携またはサーバーのK
 const PLAN_REQUIRED_MESSAGE = 'この機能はProプランでご利用いただけます。';
 const SPAPI_LINK_REQUIRED_MESSAGE = '出品にはSP-API連携が必要です。設定タブでAmazon連携を行ってください。';
 const FEES_LINK_REQUIRED_MESSAGE = '手数料の取得にはAmazon連携が必要です。設定タブでAmazon連携を行ってください。';
+const DANGEROUS_GOODS_LINK_REQUIRED_MESSAGE =
+  '危険物・電池の情報の取得にはAmazon連携が必要です。設定タブでAmazon連携を行ってください。';
 const SELLER_ID_REQUIRED_MESSAGE = '出品にはAmazon連携のやり直しが必要です。設定タブでAmazon連携を行い直してください。';
 
 /**
@@ -232,16 +234,17 @@ async function requireProByoCredentials(req, res) {
 }
 
 /**
- * 手数料見積りのゲート: BYOトークンだけを必須とし、Proかどうかは見ない。
- * 仕入れリストが無料でも使え、検索の粗利(feeTable)も連携だけで実額を返すため、条件をそろえて
- * 同じ商品で金額が食い違わないようにする。sellerIdは見積りに使わないので求めない。
+ * 手数料見積り・危険物/電池情報のゲート: BYOトークンだけを必須とし、Proかどうかは見ない。
+ * 仕入れリストが無料でも使え、その仕入れ内容画面がどちらも表示するため。手数料は検索の粗利
+ * (feeTable)も連携だけで実額を返すので、条件をそろえて同じ商品で金額が食い違わないようにする。
+ * どちらもsellerIdを使わないので求めない。
  * .envのトークンへはフォールバックしない(運営者のAmazon枠を使わせないため)。
  */
-function requireByoCredentials(req, res) {
+function requireByoCredentials(req, res, linkRequiredMessage = FEES_LINK_REQUIRED_MESSAGE) {
   const headerToken =
     req.headers && (req.headers['x-spapi-refresh-token'] || req.headers['X-Spapi-Refresh-Token']);
   if (!headerToken) {
-    res.status(403).json({ error: 'spapi_link_required', message: FEES_LINK_REQUIRED_MESSAGE });
+    res.status(403).json({ error: 'spapi_link_required', message: linkRequiredMessage });
     return null;
   }
   const credentials = resolveSpApiCredentials(req.headers);
@@ -1778,14 +1781,14 @@ router.get('/api/listings/restrictions', async (req, res) => {
   }
 });
 
-// GET /api/listings/dangerous-goods?asin= — カタログ上の電池・危険物情報(Pro+BYOトークン必須)
-// アプリのFBA出品フォームが既定値(なし/あり)と注意表示を決めるために使う。
+// GET /api/listings/dangerous-goods?asin= — カタログ上の電池・危険物情報(BYOトークン必須・プラン不問)
+// アプリの仕入れ内容画面とFBA出品フォームが、既定値(なし/あり)と注意表示を決めるために使う。
 router.get('/api/listings/dangerous-goods', async (req, res) => {
   const asin = String(req.query.asin || '').trim();
   if (!asin) {
     return res.status(400).json({ error: 'asin query parameter is required' });
   }
-  const credentials = await requireProByoCredentials(req, res);
+  const credentials = requireByoCredentials(req, res, DANGEROUS_GOODS_LINK_REQUIRED_MESSAGE);
   if (!credentials) return;
 
   try {

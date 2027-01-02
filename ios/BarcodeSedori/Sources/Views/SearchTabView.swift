@@ -869,7 +869,8 @@ struct SearchTabView: View {
                 scannedAt: Date(),
                 sellerCounts: selectedResult.profitInputs?.sellerCounts,
                 // 検索時に確認済みなら最初から出し、問い合わせ直さない。
-                isListingRestricted: viewModel.isListingRestricted
+                isListingRestricted: viewModel.isListingRestricted,
+                fbaFee: selectedResult.profitInputs?.fbaFee
             )
         } else {
             EmptyView()
@@ -1012,7 +1013,7 @@ struct SearchTabView: View {
                 scannedCode: viewModel.latestScannedCode ?? "",
                 profitVerdict: viewModel.profitAlertVerdict,
                 isListingRestricted: viewModel.isListingRestricted,
-                isInPurchaseList: result.asin.map { purchaseList.contains(asin: $0) } ?? false,
+                isInPurchaseList: result.asin.map { purchaseList.containsUnlisted(asin: $0) } ?? false,
                 onAddToPurchaseList: {
                     guard let asin = result.asin, !asin.isEmpty else { return }
                     // まだ仕入れリストへは登録せず、仕入れフォームの下書きとしてシート表示する。

@@ -51,6 +51,16 @@ struct GrossProfitTests {
         let current = decode(#"{"feeTable":[{"landed":1700,"fbm":442,"fba":760,"estimated":false},{"landed":900,"fbm":300,"fba":null,"estimated":true}]}"#)
         check(current?.feeTable == Array(table.prefix(2)), "feeTableのデコード(fba null含む)")
 
+        func fbaFee(_ entries: [FeeEntry]?) -> Int? {
+            ProfitInputs(listPrice: nil, sellerCounts: nil, breakEven: nil, feeTable: entries).fbaFee
+        }
+        let noFba = FeeEntry(landed: 900, fbm: 300, fba: nil, estimated: true)
+        check(fbaFee(table) == 318, "FBA手数料はfbaとfbmの差")
+        check(fbaFee([noFba, noFba]) == nil, "fbaが全部nullならnil")
+        check(fbaFee(nil) == nil, "feeTableなしはnil")
+        check(fbaFee([noFba, table[0]]) == 318, "先頭がnullなら次の行を使う")
+        check(fbaFee([FeeEntry(landed: 900, fbm: 300, fba: 300, estimated: false)]) == nil, "差が0ならnil")
+
         if failures > 0 { print("\(failures) failure(s)"); exit(1) }
         print("ALL PASS")
     }

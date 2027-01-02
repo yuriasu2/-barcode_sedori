@@ -976,15 +976,31 @@ test('dangerous-goods: 属性なしはnull、電池系productTypeならcaution�
   });
 });
 
-test('dangerous-goods: 非Proは403、asin無しは400', async () => {
-  await withEnv(ENV, async () => {
+test('dangerous-goods: トークン無しはProでも403 spapi_link_required(.envトークンにフォールバックしない)、asin無しは400', async () => {
+  await withEnv({ ...ENV, LWA_REFRESH_TOKEN: 'server-rt' }, async () => {
     const routes = freshRoutes();
-    const res = createMockRes();
-    await routes.match('GET', '/api/listings/dangerous-goods').handler({ query: { asin: 'B000TEST' }, headers: {} }, res);
-    assert.equal(res.statusCode, 403);
+    const route = routes.match('GET', '/api/listings/dangerous-goods');
+    for (const headers of [{}, { ...proHeaders() }]) {
+      const res = createMockRes();
+      await route.handler({ query: { asin: 'B000TEST' }, headers }, res);
+      assert.equal(res.statusCode, 403);
+      assert.equal(res.body.error, 'spapi_link_required');
+      assert.match(res.body.message, /危険物・電池/);
+    }
     const res2 = createMockRes();
-    await routes.match('GET', '/api/listings/dangerous-goods').handler({ query: {}, headers: PRO_HEADERS }, res2);
+    await route.handler({ query: {}, headers: PRO_HEADERS }, res2);
     assert.equal(res2.statusCode, 400);
+  });
+});
+
+test('dangerous-goods: 非Proでもseller-id無しでも、利用者自身のトークンがあれば200', async () => {
+  await withEnv(ENV, async () => {
+    const { res } = await getDangerousGoods(
+      { attributes: { batteries_required: [{ value: true }] } },
+      { 'x-spapi-refresh-token': 'rt' }
+    );
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.batteriesRequired, true);
   });
 });
 

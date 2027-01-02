@@ -175,6 +175,7 @@ struct BatteryDeclarationTests {
         let oldItem = decode(PurchaseListItem.self, #"{"id":"00000000-0000-0000-0000-000000000001","addedAt":"2026-01-01T00:00:00Z","asin":"A1","isListed":false,"dgBatteries":"required"}"#)
         check(oldItem != nil && oldItem?.dgBatteriesIncluded == nil && oldItem?.dgCellComposition == nil, "旧データが読める")
         check(oldItem != nil && oldItem?.dangerousGoods.batteryChoice == nil, "旧データの電池ありは未確認")
+        check(oldItem != nil && oldItem?.fbaFee == nil, "fbaFeeキーの無い旧データが読める")
         var saved = PurchaseListItem(asin: "A1", title: nil, imageUrl: nil, scannedCode: nil, isbn13: nil, salesRank: nil, dgBatteries: "required", dgBatteriesIncluded: true, dgCellComposition: "alkaline")
         let round = try? JSONDecoder().decode(PurchaseListItem.self, from: JSONEncoder().encode(saved))
         check(round?.dangerousGoods.batteriesIncluded == true && round?.dangerousGoods.cellComposition == "alkaline", "保存の往復")

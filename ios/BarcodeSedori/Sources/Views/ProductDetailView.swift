@@ -69,6 +69,8 @@ struct ProductDetailView: View {
     /// オファー一覧が無いとき(Keepa経路)に出品者数を出すためのフォールバック値。
     /// 検索画面のSearchTabViewModel.newSellerCount/usedSellerCountと同じ解決順にする。
     let sellerCounts: ProfitInputs.ConditionCounts?
+    /// FBA手数料の目安。仕入れ下書きに引き継ぐ。履歴から開いた場合はnil。
+    let fbaFee: Int?
 
     @ObservedObject private var entitlements = EntitlementStore.shared
     @ObservedObject private var purchaseList = PurchaseListStore.shared
@@ -94,7 +96,8 @@ struct ProductDetailView: View {
         prices: SearchPrices?,
         scannedAt: Date?,
         sellerCounts: ProfitInputs.ConditionCounts?,
-        isListingRestricted: Bool
+        isListingRestricted: Bool,
+        fbaFee: Int? = nil
     ) {
         _viewModel = StateObject(wrappedValue: ProductDetailViewModel(
             asin: asin,
@@ -112,6 +115,7 @@ struct ProductDetailView: View {
         self.prices = prices
         self.scannedAt = scannedAt
         self.sellerCounts = sellerCounts
+        self.fbaFee = fbaFee
     }
 
     var body: some View {
@@ -203,7 +207,8 @@ struct ProductDetailView: View {
             offersResult: viewModel.offers,
             plainPrices: prices.map { LandedPrices(new: $0.new, used: $0.used) },
             sellerCounts: sellerCounts,
-            brand: brand
+            brand: brand,
+            fbaFee: fbaFee
         )
     }
 
@@ -232,7 +237,7 @@ struct ProductDetailView: View {
     }
 
     private var isInPurchaseList: Bool {
-        purchaseList.contains(asin: viewModel.asin)
+        purchaseList.containsUnlisted(asin: viewModel.asin)
     }
 
     // MARK: - 価格推移グラフ

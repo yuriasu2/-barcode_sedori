@@ -202,9 +202,9 @@ final class PurchaseListStore: ObservableObject {
         save()
     }
 
-    /// 同一ASINが既にリストにあるか(追加ボタンの「追加済み」表示に使う)。
-    func contains(asin: String) -> Bool {
-        items.contains { $0.asin == asin }
+    /// 同一ASINの未出品の項目があるか(追加ボタンの「追加済み」表示に使う)。出品済みだけならもう一度追加できる。
+    func containsUnlisted(asin: String) -> Bool {
+        items.contains { $0.asin == asin && !$0.isListed }
     }
 
     private func load() {
